@@ -213,7 +213,15 @@ images stay clean.
   line only `id`, `cwd`, `originator`, `source` and `parent_thread_id`; from the rest only the type and time of
   `task_started`, `task_complete` and `turn_aborted`. Never message text. The terminal UI's background daemon
   (`--managed-daemon`) keeps a quit session's file open (seen on 0.163.0), so its session shows only while a turn runs or
-  a `codex` terminal is open in its folder. Approvals and questions aren't logged: waiting needs a hook, not built.
+  a `codex` terminal is open in its folder. Approvals and questions aren't logged, so waiting comes from the opt-in hook (`CodexBridge.swift`): Dashbar's
+  handlers in `$CODEX_HOME/hooks.json` beside the user's, all `"async": true` (Codex neither waits for them nor acts on
+  their output), on `UserPromptSubmit`, `PermissionRequest`, `PostToolUse`, `Stop` and `Interrupt` (never `PreToolUse`: it
+  fires with `PermissionRequest` and the two writes could race). Codex asks the user to trust new hooks at startup;
+  Dashbar never writes `hooks.state`. Add backs up the file and re-reads it before writing; an unreadable file is left
+  alone; Remove takes out only handlers running its script. The script writes exactly `sessionId`, `cwd`, `state` and
+  `timestamp` to `~/Library/Caches/Dashbar/codex-sessions/`. A `needsYou` counts only while the log's turn runs and
+  was written during it. Not checked: automatic review (`approvals_reviewer = "auto_review"`), where the hook fires
+  before the reviewer decides, and the ChatGPT app's Codex (0.171 alpha), which doesn't load `hooks.json` at all: its Hooks page showed none.
   Checked 27 Nov 2026 with Codex 0.163.0, a temp `CODEX_HOME` and a local stand-in model server; never test against the
   real `~/.codex`.
 - OpenCode (`OpenCode.swift`, `OpenCodeBridge.swift`; write the name "OpenCode" in anything people read, as opencode.ai/brand asks, and `opencode` only for the command, paths, the status file's tool id and identifiers): its database (`~/.local/share/opencode/opencode.db`, `$XDG_DATA_HOME`

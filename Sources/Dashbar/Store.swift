@@ -303,6 +303,7 @@ final class Store: ObservableObject {
         AntigravitySettings.shared.refresh()
         OpenCodeSettings.shared.refresh()
         CopilotSettings.shared.refresh()
+        CodexHookSettings.shared.refresh()
         // A tool switched off stops at once (its collectors skip, what it showed goes); switched on, the next refresh
         // brings everything back. The new value is passed in: `@Published` sends before the property changes.
         settings.$visibility.dropFirst().removeDuplicates()
@@ -349,7 +350,7 @@ final class Store: ObservableObject {
     private func watchFiles() {
         let v = settings.visibility
         var paths = claudeAccounts.flatMap { [$0.projectsDir.path, $0.sessionsDir.path] }
-        if v.shows(.codex) { paths += codexAccounts.map(\.sessionsDir.path) }
+        if v.shows(.codex) { paths += codexAccounts.map(\.sessionsDir.path) + [CodexBridge.statesDir.path] }
         // Each skipped while missing.
         if v.shows(.google) { paths += [GeminiUsageScanner.defaultRoot.path, AntigravityStatusLine.sessionsDir.path] }
         if v.shows(.opencode) { paths.append(OpenCodeBridge.statesDir.path) }
@@ -449,6 +450,7 @@ final class Store: ObservableObject {
             AntigravitySettings.shared.refresh() // …and the Antigravity CLI's status line
             OpenCodeSettings.shared.refresh()    // …and opencode's plugin
             CopilotSettings.shared.refresh()     // …and Copilot's hook
+            CodexHookSettings.shared.refresh()   // …and Codex's
             ToolPresence.shared.refresh()        // …and which tools are installed
             refreshClaudePlan()
         } else if minute {

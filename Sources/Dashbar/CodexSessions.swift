@@ -170,6 +170,10 @@ final class CodexCollector {
     }
 
     private var rollouts: [String: CodexRollout] = [:]
+    /// Where Dashbar's Codex hook saves states (`CodexBridge`).
+    let hookDir: URL
+
+    init(hookDir: URL = CodexBridge.statesDir) { self.hookDir = hookDir }
 
     private struct Found {
         var meta: CodexSessions.Meta
@@ -200,6 +204,10 @@ final class CodexCollector {
             (Self.realPath(account.sessionsDir.path) + "/", account)
         }
         var out = CodexSessions.Reading()
+        let hooked = FileManager.default.fileExists(atPath: hookDir.path)
+            ? Dictionary(CopilotBridge.readStates(dir: hookDir, maxAge: 12 * 3600, now: now).map { ($0.id, $0) },
+                         uniquingKeysWith: { $0.writtenAt > $1.writtenAt ? $0 : $1 })
+            : [:]
         var seen = Set<String>(), ids = Set<String>()
         var found: [Found] = []
         for process in processes.sorted(by: { $0.pid < $1.pid }) {
@@ -237,6 +245,14 @@ final class CodexCollector {
                                 entrypoint: CodexSessions.entrypoint(originator: f.meta.originator), root: root)
             s.agent = .codex
             s.account = accounts.count > 1 ? f.account.label : nil
+            // The hook saw an approval prompt during this turn, with nothing since: Codex is waiting for you.
+            if working, let h = hooked[f.meta.id], h.state == "needsYou",
+               h.writtenAt >= (f.turn?.at ?? .distantPast).addingTimeInterval(-1) {
+                s = LiveSession(id: s.id, pid: s.pid, name: s.name, cwd: s.cwd, status: "waiting", since: h.writtenAt,
+                                entrypoint: s.entrypoint, root: s.root, waitingFor: "permission prompt")
+                s.agent = .codex
+                s.account = accounts.count > 1 ? f.account.label : nil
+            }
             out.sessions.append(s)
         }
         rollouts = rollouts.filter { seen.contains($0.key) }

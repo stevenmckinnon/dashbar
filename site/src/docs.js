@@ -141,6 +141,20 @@ export const DOCS = {
       ],
     },
     {
+      id: "codex",
+      parent: "integrations",
+      heading: "Codex",
+      blocks: [
+        { text: "Dashbar shows Codex’s sessions as working or idle, and its usage and plan limits, without any setup. Codex doesn’t log when it’s waiting for your approval, so to see that, **Add to Codex** adds a hook, using Codex’s own hooks. Codex asks you to trust it the next time it starts. It works with Codex in the terminal; the ChatGPT app’s Codex doesn’t load it yet, so its sessions show working or idle only." },
+        { facts: [
+          ["Adds", "Dashbar’s entries to `~/.codex/hooks.json` (`$CODEX_HOME/hooks.json` if set), beside any hooks of yours. A copy of the file from before is kept in `~/Library/Application Support/Dashbar/Backups`."],
+          ["Saves", "Only each session’s id, folder, state and time, to `~/Library/Caches/Dashbar/codex-sessions/`. Never prompts, commands or output."],
+          ["Answers", "Never. Codex runs the hook without waiting for it and ignores anything it prints, so it can’t approve or deny anything."],
+          ["Remove", "Takes out only Dashbar’s entries, and deletes the file if they were all it held."],
+        ] },
+      ],
+    },
+    {
       id: "copilot",
       parent: "integrations",
       heading: "GitHub Copilot",
@@ -197,7 +211,7 @@ export const DOCS = {
           ["`⌃⌥D`", "Opens the Dashbar window. You can turn it off in Settings → General."],
           ["Your own", "Jumps to the agent that needs you: it brings forward the app of the session that has waited longest for you, or the one that finished last. It has no keys until you choose some in Settings → General."],
         ] } },
-        { text: "Codex sessions count once they finish. Dashbar can’t yet tell when Codex is waiting for you." },
+        { text: "Codex sessions count once they finish, and when they’re waiting for you once you’ve added Dashbar to Codex." },
       ],
     },
     {
@@ -232,7 +246,7 @@ export const DOCS_PAGES = [
   { slug: "cli", title: "The dashbar command", summary: "Plan limits and agents in tmux, your shell prompt, Starship or Claude Code’s status line, for scripts and for your agents.",
     sections: ["cli"] },
   { slug: "integrations", title: "Integrations", summary: "What each Add button in Settings changes, what it saves and how Remove puts it back: Claude plan limits, permission prompts, Antigravity CLI, OpenCode and GitHub Copilot.",
-    sections: ["integrations", "claude-limits", "permissions", "antigravity", "opencode", "copilot"] },
+    sections: ["integrations", "claude-limits", "permissions", "codex", "antigravity", "opencode", "copilot"] },
   { slug: "going-back", title: "Going back to a session", summary: "What a click opens in each app, from a terminal to Orca, T3 Code and the Claude app, and what Dashbar reads to do it.",
     sections: ["go-back"] },
   { slug: "window", title: "The window, widgets and shortcuts", summary: "Dashbar as a window with a page per workspace, its seven desktop widgets, and the two keyboard shortcuts.",

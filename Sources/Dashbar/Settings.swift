@@ -427,28 +427,6 @@ extension View {
     }
 }
 
-/// Integrations → Codex: whether it shows. Codex needs nothing added: Dashbar reads its session logs. Shown only when
-/// Codex is on this Mac, or it's switched off (so it can be switched back on).
-struct CodexSection: View {
-    @ObservedObject private var settings = AppSettings.shared
-    @ObservedObject private var presence = ToolPresence.shared
-
-    var body: some View {
-        if presence.found.contains(.codex) || !settings.visibility.shows(.codex) {
-            Section {
-                ShowInDashbarToggle(tool: .codex)
-                if settings.visibility.shows(.codex) {
-                    IntegrationDetails(text: "Dashbar reads Codex's session logs in each Codex folder (Settings → Accounts) for "
-                        + "tokens and plan limits. Nothing is added to Codex. Switched off, the Overview's limits, the Usage card, "
-                        + "History and the menu bar leave Codex out, and its logs aren't read.", label: "How it works")
-                }
-            } header: {
-                Text("Codex")
-            }
-        }
-    }
-}
-
 /// The long explanation of an integration (what it changes, what it saves, what Remove does), folded under its row and
 /// closed by default, so a tool's section stays a few compact rows. The wording is the explanation's own, moved here.
 struct IntegrationDetails: View {
@@ -789,6 +767,7 @@ private struct IntegrationSettings: View {
             AntigravitySettings.shared.refresh()
             OpenCodeSettings.shared.refresh()
             CopilotSettings.shared.refresh()
+            CodexHookSettings.shared.refresh()
             ToolPresence.shared.refresh()
         }
     }
