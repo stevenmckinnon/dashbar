@@ -3,6 +3,16 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.14.0</title>
+            <pubDate>Wed, 02 Dec 2026 22:38:06 +0000</pubDate>
+            <sparkle:version>287</sparkle:version>
+            <sparkle:shortVersionString>0.14.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- Dashbar can now show when a Codex session is waiting for your approval, as it does for Claude Code: the session turns amber, counts in the menu bar and the island, and you get a notification. It's opt-in: press Add to Codex in Settings, under Integrations, and Codex asks you to trust the hook the next time it starts. The hook saves only each session's folder and state, never your messages, and Codex doesn't wait for it. It works with Codex in the terminal; the ChatGPT app's Codex doesn't load hooks yet.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.14.0/Dashbar-0.14.0.dmg" length="11026567" type="application/octet-stream" sparkle:edSignature="bApOVLMS3xUQPQ1KUmulWKimYgT2UIji4wkDDHo9kuERLBa/exBKIsHb5yss4P6GbX/7yWbg5Xtu4DX9XlFiCQ=="/>
+        </item>
+        <item>
             <title>0.13.0</title>
             <pubDate>Fri, 27 Nov 2026 11:14:46 +0000</pubDate>
             <sparkle:version>284</sparkle:version>
@@ -26,18 +36,6 @@
 - Small polish on the action tiles: the icons read as one size, and a session's hover highlight has room around its text.
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.12.1/Dashbar-0.12.1.dmg" length="10860392" type="application/octet-stream" sparkle:edSignature="8DMQZzYU25Z6N79auU7Fte9YkVAGMJIQVrG6Jpfqp2/leIxT+bR3IP7XJseUe+1g90lzhWC/hangKEF5HOMBCg=="/>
-        </item>
-        <item>
-            <title>0.12.0</title>
-            <pubDate>Sat, 21 Nov 2026 17:55:09 +0000</pubDate>
-            <sparkle:version>266</sparkle:version>
-            <sparkle:shortVersionString>0.12.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- Weekly plan limits now show today's share: what was left at midnight, spread over the days until the reset, so you can see how much you can use today and still last the week. On the Usage tab the bar draws today's use lighter, with a tick where today's share ends, and the line under it reads like "Today 6% of about 21%". The History page says the same under each weekly chart. 5-hour limits are unchanged.
-- A new notification, off by default (Settings → Notifications → Today's share of weekly limits), tells you once a day when a weekly limit has used today's share, so you can ease off early. Going on is fine; tomorrow's share is just smaller.
-- `dashbar status` adds today's share to weekly limits, and `dashbar status --json` has `todayShare` and `usedToday` for them. The dashbar-status skill tells agents to mention it before heavy work.
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.12.0/Dashbar-0.12.0.dmg" length="10817904" type="application/octet-stream" sparkle:edSignature="T0jA99ZJ4eWT+ZH9GqHmhSYEk3uMUqlyD4iGG+cYfAJPDDfLpESkKM6DP1TZBCNbRonrF5l9eNBIF7mGJkilDg=="/>
         </item>
     </channel>
 </rss>
