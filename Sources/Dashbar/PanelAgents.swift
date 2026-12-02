@@ -101,8 +101,8 @@ extension Store {
     }
 }
 
-/// The Usage tab, in the panel and the window: one period choice for every card, a line across tools, then one card
-/// per tool, the one closest to running out first (`UsageRules`).
+/// The Usage tab, in the panel and the window: a headline across tools with the period choice beside it, then one
+/// section per tool, the one closest to running out first (`UsageRules`).
 struct UsageTab: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var settings = AppSettings.shared
@@ -122,131 +122,185 @@ struct UsageTab: View {
         // Which ticks the bars draw: the even pace, or on weekly rows today's share.
         let marks = ordered.filter { !idle.contains($0.service) }.flatMap { service in
             let history = store.shareHistory(for: service.service)
-            return service.limits.map { l in (l, history[l.label].flatMap { TodayShare.compute(l, samples: $0, now: now) } != nil) }
+            return service.limits.map { l in
+                (service: service.service, pace: l.paceMark(now: now) != nil,
+                 share: history[l.label].flatMap { TodayShare.compute(l, samples: $0, now: now) } != nil)
+            }
         }
-        VStack(alignment: .leading, spacing: UI.gap) {
-            controls(period: period, digests: digests,
-                     paceMark: marks.contains { !$0.1 && $0.0.paceMark(now: now) != nil },
-                     shareMark: marks.contains { $0.1 })
+        let key = LimitsKey(pace: marks.contains { !$0.share && $0.pace }, share: marks.contains { $0.share })
+        // The key sits once, at the foot of the first limits that draw a tick: beside the first ticks you read.
+        let keyed = marks.first { $0.share || $0.pace }?.service
+        VStack(alignment: .leading, spacing: UI.sectionGap) {
+            headline(period: period, digests: digests)
             if wide && ordered.count > 1 {
                 // Two columns when both fit at the panel's width or more; cards alternate so the first two sit side by side.
                 let left = ordered.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
                 let right = ordered.enumerated().filter { $0.offset % 2 == 1 }.map(\.element)
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: UI.gap) {
-                        VStack(spacing: UI.gap) { cards(left, period: period, idle: idle) }.frame(minWidth: 400)
-                        VStack(spacing: UI.gap) { cards(right, period: period, idle: idle) }.frame(minWidth: 400)
+                    HStack(alignment: .top, spacing: UI.Space.m) {
+                        VStack(spacing: UI.sectionGap) { cards(left, period: period, idle: idle, key: key, keyed: keyed) }.frame(minWidth: 400)
+                        VStack(spacing: UI.sectionGap) { cards(right, period: period, idle: idle, key: key, keyed: keyed) }.frame(minWidth: 400)
                     }
-                    VStack(spacing: UI.gap) { cards(ordered, period: period, idle: idle) }
+                    VStack(spacing: UI.sectionGap) { cards(ordered, period: period, idle: idle, key: key, keyed: keyed) }
                 }
             } else {
-                cards(ordered, period: period, idle: idle)
+                cards(ordered, period: period, idle: idle, key: key, keyed: keyed)
             }
         }
     }
 
-    private func cards(_ list: [ServiceUsage], period: UsagePeriod, idle: Set<UsageRules.Service>) -> some View {
-        ForEach(list) { ServiceUsageCard(service: $0, period: period, idle: idle.contains($0.service), detailed: wide) }
+    private func cards(_ list: [ServiceUsage], period: UsagePeriod, idle: Set<UsageRules.Service>,
+                       key: LimitsKey, keyed: UsageRules.Service?) -> some View {
+        ForEach(list) {
+            ServiceUsageCard(service: $0, period: period, idle: idle.contains($0.service), detailed: wide,
+                             key: $0.service == keyed ? key : nil)
+        }
     }
 
-    /// The period picker with the key to the meters' tick, and with two or more tools in use, their total.
-    private func controls(period: UsagePeriod, digests: [UsageRules.Digest], paceMark: Bool, shareMark: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Picker("Period", selection: $periodRaw) {
-                    ForEach(UsagePeriod.allCases) { Text($0.short).tag($0.rawValue) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 168)
-                .help("The span every card below shows: today, the last 7 days or the last 14")
-                Spacer(minLength: 8)
-                if paceMark { PaceKey() }
-                if shareMark { TodayShareKey() }
-            }
+    /// The tab's headline: with two or more tools in use, their total tokens and estimated cost for the period (with
+    /// one, the card below already says it), and at the right the period choice that drives every figure on the tab.
+    private func headline(period: UsagePeriod, digests: [UsageRules.Digest]) -> some View {
+        HStack(alignment: .center, spacing: UI.Space.m) {
             if UsageRules.showsSummary(digests) {
                 let totals = UsageRules.totals(digests)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(Fmt.tokens(totals.tokens)).font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit())
-                    Text("tokens \(period.span) across \(totals.tools) tools")
-                        .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
-                    Spacer(minLength: 6)
-                    if showCost && totals.cost > 0 {
-                        Text("\u{2248} \(Fmt.usd(totals.cost))").font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit())
-                        Text("at API prices").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
+                VStack(alignment: .leading, spacing: UI.Space.xxs) {
+                    HStack(alignment: .firstTextBaseline, spacing: UI.Space.xs) {
+                        Text(Fmt.tokens(totals.tokens))
+                            .font(.system(size: UI.Size.numeral, weight: .semibold, design: .rounded).monospacedDigit())
+                        Text("tokens \(period.span)").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
+                    }
+                    // The cost, then how many tools: "across 2 tools", or "2 tools" when a large cost leaves less room.
+                    ViewThatFits(in: .horizontal) {
+                        summaryLine(cost: totals.cost, tools: "across \(totals.tools) tools")
+                        summaryLine(cost: totals.cost, tools: "\(totals.tools) tools")
                     }
                 }
                 .lineLimit(1)
+                .layoutPriority(1)   // the figures take the room before the spacer does
                 .help(CostLine.help(note: nil, missing: []))
                 .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
             }
+            Spacer(minLength: UI.Space.s)
+            Picker("Period", selection: $periodRaw) {
+                ForEach(UsagePeriod.allCases) { Text($0.short).tag($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(width: 132)
+            .help("The span every figure on this tab shows: today, the last 7 days or the last 14")
+            .accessibilityLabel("Period")
+        }
+        .padding(.horizontal, UI.cardPadding)
+    }
+
+    /// "≈ $59.09 at API prices · across 2 tools" under the headline's figure.
+    private func summaryLine(cost: Double, tools: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: UI.Space.xs) {
+            if showCost && cost > 0 {
+                Text("\u{2248} \(Fmt.usd(cost))")
+                    .font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit())
+                Text("at API prices ·").foregroundStyle(UI.textSecondary)
+            }
+            Text(tools).foregroundStyle(UI.textSecondary)
+        }
+        .font(.system(size: UI.Size.caption))
+        .fixedSize()
+    }
+}
+
+/// The key to the ticks on limit bars, shown once under the first limits that draw one: the even pace, and on weekly
+/// bars today's share.
+struct LimitsKey: View {
+    var pace = false
+    var share = false
+    var isEmpty: Bool { !pace && !share }
+    var body: some View {
+        HStack(spacing: UI.Space.m) {
+            if pace { PaceKey() }
+            if share { TodayShareKey() }
         }
     }
 }
 
-/// One tool's card: its plan limits, then the period's tokens with a chart and where they went. The header opens the
-/// History page. An idle tool (no usage in the period, no limits) folds to the header alone.
+/// One tool's section: its label (the tool, its plan, any badge, and a way to History) above a card holding two
+/// groups, its plan limits, then the period's tokens with a chart and where they went. An idle tool (no usage in the
+/// period, no limits) folds to the label alone, which says so.
 struct ServiceUsageCard: View {
     @EnvironmentObject var store: Store
+    @ObservedObject private var antigravity = AntigravitySettings.shared
     let service: ServiceUsage
     let period: UsagePeriod
     var idle = false
     /// The window: the period's workspaces and models too.
     var detailed = false
+    /// The ticks' key, on the one card that carries it.
+    var key: LimitsKey? = nil
     @AppStorage(CostLine.showKey) private var showCost = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let limits = ServiceLimits.shows(service, store: store, antigravityInstalled: antigravity.status.isInstalled)
+        let usage = service.service == .claude || service.summary.found || service.summary.warning != nil
+            || service.unknownNote != nil
+        VStack(alignment: .leading, spacing: UI.labelGap) {
             header
-            if !idle {
-                // The limits and the tokens are two groups: more space between them than inside either.
-                VStack(alignment: .leading, spacing: 18) {
-                    ServiceLimits(service: service)
-                    if service.service == .claude || service.summary.found || service.summary.warning != nil
-                        || service.unknownNote != nil { tokens }
+            if !idle && (limits || usage) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if limits {
+                        VStack(alignment: .leading, spacing: UI.cardStack) {
+                            ServiceLimits(service: service)
+                            if let key, !key.isEmpty { key.padding(.top, UI.Space.xxs) }
+                        }
+                    }
+                    if limits && usage {
+                        // Limits, then the period's tokens: two groups with a hairline between them.
+                        Divider().opacity(UI.dividerOpacity).padding(.vertical, UI.Space.m)
+                    }
+                    if usage { tokens }
                 }
+                .padding(UI.cardPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .surface()
             }
         }
-        .padding(.horizontal, UI.cardPadding)
-        .padding(.vertical, idle ? 9 : UI.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
     }
 
+    /// The section's label. It opens the History page, as the card's title row always has.
     private var header: some View {
         Button { AppWindow.shared.show(store: store, page: .history) } label: {
-            HStack(spacing: 7) {
-                IconChip(symbol: service.icon, tint: service.tint)
-                Text(service.title).font(.system(size: UI.Size.body, weight: .semibold))
-                    .lineLimit(1).truncationMode(.tail)
-                if let badge = service.badge { ExperimentalBadge(text: badge) }
-                Spacer(minLength: 6)
-                if service.busy { ProgressView().controlSize(.mini) }
-                if idle {
-                    Text(period.noUsage).font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary).lineLimit(1)
+            SectionHeader(title: service.title, symbol: service.icon, tint: service.tint,
+                          trailing: idle ? period.noUsage : nil) {
+                HStack(spacing: UI.Space.s) {
+                    if let badge = service.badge { ExperimentalBadge(text: badge) }
+                    if service.busy { ProgressView().controlSize(.mini) }
+                    Image(systemName: "chevron.right").font(.system(size: UI.Size.micro, weight: .semibold))
+                        .foregroundStyle(UI.textSecondary)
+                        .frame(width: UI.Row.chevron)
+                        .accessibilityHidden(true)
                 }
-                Image(systemName: "chevron.right").font(.system(size: UI.Size.micro, weight: .semibold))
-                    .foregroundStyle(UI.textSecondary)
-                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .help("Open History: 30 days of usage and how full each plan window got")
-        .accessibilityLabel(idle ? "\(service.title), \(period.noUsage)" : service.title)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([service.title, service.badge, idle ? period.noUsage : nil] as [String?]).compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint("Opens the History page")
-        .accessibilityAddTraits(.isHeader)   // the headings rotor still jumps between tools
+        .accessibilityAddTraits([.isHeader, .isButton])   // the headings rotor still jumps between tools
     }
 
     @ViewBuilder private var tokens: some View {
         let summary = service.summary
         if service.loading {
-            HStack { ProgressView().controlSize(.small); Text("Scanning transcripts…").font(.caption).foregroundStyle(UI.textSecondary) }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: UI.Space.s) {
+                ProgressView().controlSize(.small)
+                Text("Scanning transcripts…").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else if let warning = summary.warning {
             // Never a quiet zero: say the figure is unknown, with the reason in the tooltip.
-            HStack(alignment: .top, spacing: 6) {
+            HStack(alignment: .top, spacing: UI.Space.xs + UI.Space.xxs) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(UI.textDanger).accessibilityHidden(true)
                 Text("Usage unknown: Dashbar can't read these logs.").fixedSize(horizontal: false, vertical: true)
             }
@@ -258,9 +312,9 @@ struct ServiceUsageCard: View {
             if let note = service.unknownNote { UnknownUsageNote(text: note) } else { EmptyRow(text: "No transcripts found") }
         } else {
             let usage = summary.period(period)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: UI.Space.m) {
                 headline(usage)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: UI.Space.xs) {
                     Text(period == .today ? "By hour, last 24 hours · \(Self.sessions(summary.sessions24))" : "By day, last \(period.days) days")
                         .font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
                     if period == .today {
@@ -270,37 +324,35 @@ struct ServiceUsageCard: View {
                                 label: "\(service.title) tokens by day, last \(period.days) days")
                     }
                 }
-                Text(Self.split(usage.totals))
-                    .font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
-                    .lineLimit(1).minimumScaleFactor(0.9)
-                    .help("Input, output, and cache reads and writes, which together make the total")
-                if let premium = service.premiumRequests, premium.indices.contains(period.rawValue),
-                   let line = CopilotUsageText.premiumLine(premium[period.rawValue], period: period) {
-                    Text(line)
-                        .font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
-                        .help(service.costNote ?? "")
+                // Where the tokens went, then the notes that go with them: quiet captions on one rhythm.
+                VStack(alignment: .leading, spacing: UI.Space.xs) {
+                    Text(Self.split(usage.totals))
+                        .lineLimit(1).minimumScaleFactor(0.9)
+                        .help("Input, output, and cache reads and writes, which together make the total")
+                    if usage.subagentTokens > 0 { SubagentShare(usage: usage, showCost: showCost) }
+                    if let premium = service.premiumRequests, premium.indices.contains(period.rawValue),
+                       let line = CopilotUsageText.premiumLine(premium[period.rawValue], period: period) {
+                        Text(line).help(service.costNote ?? "")
+                    }
+                    if let caption = service.caption {
+                        Text(caption).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let note = service.unknownNote { UnknownUsageNote(text: note) }
+                    if showCost && !service.planBilled && usage.totals.total > 0 && !usage.unpriced.isEmpty {
+                        Text("No price for \(usage.unpriced.joined(separator: ", ")), so it's left out of the cost")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                if let caption = service.caption {
-                    Text(caption).font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let note = service.unknownNote { UnknownUsageNote(text: note) }
-                if showCost && !service.planBilled && usage.totals.total > 0 && !usage.unpriced.isEmpty {
-                    Text("No price for \(usage.unpriced.joined(separator: ", ")), so it's left out of the cost")
-                        .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if usage.subagentTokens > 0 { SubagentShare(usage: usage, showCost: showCost) }
+                .font(.system(size: UI.Size.caption).monospacedDigit())
+                .foregroundStyle(UI.textSecondary)
                 if detailed && !usage.projects.isEmpty {
-                    HStack(alignment: .top, spacing: 14) {
+                    HStack(alignment: .top, spacing: UI.Space.l) {
                         RankList(title: "Workspaces", items: usage.projects, tint: service.fill, showCost: showCost)
                         RankList(title: "Models", items: RankList.shortModels(usage.models), tint: service.fill, showCost: showCost)
                     }
-                    .padding(.top, 4)
                 }
                 if service.accounts.count > 1 {
                     RankList(title: "Accounts", items: Self.byAccount(service.accounts, period), tint: service.fill, showCost: showCost)
-                        .padding(.top, 4)
                 }
             }
         }
@@ -308,12 +360,12 @@ struct ServiceUsageCard: View {
 
     /// "153M tokens today" with the estimated cost on the right.
     private func headline(_ usage: PeriodUsage) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
+        HStack(alignment: .firstTextBaseline, spacing: UI.Space.xs) {
             Text(Fmt.tokens(usage.totals.total))
                 .font(.system(size: UI.Size.numeral, weight: .semibold, design: .rounded).monospacedDigit()).lineLimit(1)
-            Text("tokens \(period.span)").font(.system(size: UI.Size.caption, weight: .semibold)).foregroundStyle(UI.textSecondary)
+            Text("tokens \(period.span)").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
                 .fixedSize()
-            Spacer(minLength: 6)
+            Spacer(minLength: UI.Space.s)
             if showCost && usage.cost > 0 {
                 Text("\u{2248} \(Fmt.usd(usage.cost))").font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit())
                 Text("at API prices").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary).fixedSize()
@@ -397,7 +449,7 @@ struct SubagentShare: View {
 
     var body: some View {
         let share = Int((Double(usage.subagentTokens) / Double(max(usage.totals.total, 1)) * 100).rounded())
-        HStack(spacing: 5) {
+        HStack(spacing: UI.Space.xs + UI.Space.xxs) {
             Image(systemName: "arrow.triangle.branch").font(.system(size: UI.Size.micro, weight: .semibold)).accessibilityHidden(true)
             Text(([("Of which subagents " + Fmt.tokens(usage.subagentTokens)),
                    showCost && usage.subagentCost > 0 ? "\u{2248} " + Fmt.usd(usage.subagentCost) : nil,
@@ -437,16 +489,16 @@ struct RankList: View {
     var showCost = false
     var body: some View {
         let maxV = Double(items.first?.value ?? 1)
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).textCase(.uppercase).tracking(0.5).font(.system(size: UI.Size.micro, weight: .semibold)).foregroundStyle(UI.textSecondary)
+        VStack(alignment: .leading, spacing: UI.Space.xs) {
+            Text(title).font(.system(size: UI.Size.caption, weight: .semibold)).foregroundStyle(UI.textSecondary)
             ForEach(items) { item in
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: UI.Space.xxs) {
                     HStack {
                         Text(item.name).font(.system(size: UI.Size.caption)).lineLimit(1)
                             .minimumScaleFactor(0.85).truncationMode(.middle).help(item.name)
-                        Spacer(minLength: 4)
+                        Spacer(minLength: UI.Space.xs)
                         Text(Fmt.tokens(item.value) + (showCost ? item.cost.map { " \u{00B7} " + Fmt.usd($0) } ?? "" : ""))
-                            .font(.system(size: UI.Size.micro).monospacedDigit()).foregroundStyle(UI.textSecondary)
+                            .font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
                             .fixedSize()
                     }
                     GeometryReader { g in
@@ -482,9 +534,10 @@ struct LimitBar: View {
         // The even-pace mark only where there's a pace reading to go with it (never on a row whose caption is hidden).
         let mark = share == nil ? limit.paceMark(now: now) : nil
         let fillState = Self.fillState(used: used, pace: pace)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(limit.label).font(.system(size: UI.Size.caption, weight: .medium))
+        return VStack(alignment: .leading, spacing: UI.Space.xxs) {
+            // Name and reset on one line, the percentage at the right; then the bar, then its caption.
+            HStack(alignment: .firstTextBaseline, spacing: UI.Space.s) {
+                Text(limit.label).font(.system(size: UI.Size.body, weight: .semibold))
                 if let r = limit.resetsAt {
                     Text(Fmt.resets(r, now: now))
                         .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
@@ -493,12 +546,14 @@ struct LimitBar: View {
                         .font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
                         .lineLimit(1)
                 }
-                Spacer()
+                Spacer(minLength: UI.Space.s)
                 Text(Fmt.usedPercent(limit.usedPercent))
-                    .font(.system(size: UI.Size.caption, weight: .semibold).monospacedDigit())
+                    .font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit())
                     .foregroundStyle(used >= 90 ? UI.textDanger : Color.primary)
+                    .fixedSize()
             }
-            .padding(.bottom, 2)
+            .lineLimit(1)
+            .padding(.bottom, UI.Space.xxs)
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(UI.track).frame(height: 6)
@@ -621,7 +676,7 @@ struct LimitList: View {
     var body: some View {
         let fold = RateLimit.fold(limits)
         // Rows sit apart from each other while each pace caption stays tight under its own bar.
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: UI.Space.m) {
             ForEach(expanded ? limits : fold.shown) { LimitBar(limit: $0, tint: tint, samples: history[$0.label]) }
             if !fold.folded.isEmpty {
                 Button { expanded.toggle() } label: {
@@ -639,11 +694,11 @@ struct LimitList: View {
     }
 }
 
-/// The key to the mark on limit bars: a tick, then "even pace". Shown once, at the top of the Usage tab, only when a bar draws the mark.
+/// The key to the mark on limit bars: a tick, then "even pace". Shown once on the Usage tab (`LimitsKey`), under the first limits that draw it.
 struct PaceKey: View {
     static let color = Color.primary.opacity(0.55)
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: UI.Space.xs) {
             Capsule().fill(Self.color).frame(width: 2, height: 9)
             Text("even pace").font(.system(size: UI.Size.micro)).foregroundStyle(UI.textSecondary)
         }
@@ -660,7 +715,7 @@ struct TodayShareKey: View {
     /// Today's part of a weekly bar's fill: lighter than the rest, still clear on the dark track.
     static let todayOpacity = 0.5
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: UI.Space.xs) {
             Capsule().fill(Self.color).frame(width: 2, height: 9)
             Text("today's share").font(.system(size: UI.Size.micro)).foregroundStyle(UI.textSecondary)
         }
@@ -694,16 +749,26 @@ struct ServiceLimits: View {
     @ObservedObject private var antigravity = AntigravitySettings.shared
     let service: ServiceUsage
 
+    /// Whether `body` draws anything for this tool, so its card knows whether it has a limits group at all.
+    @MainActor static func shows(_ service: ServiceUsage, store: Store, antigravityInstalled: Bool) -> Bool {
+        switch service.service {
+        case .claude: return true
+        case .codex: return !store.codexAccountLimits.isEmpty || store.codex.found
+        case .google: return store.antigravityLimits != nil || antigravityInstalled
+        case .opencode, .copilot: return false
+        }
+    }
+
     var body: some View {
         switch service.service {
         case .claude:
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: UI.Space.l) {
                 ClaudeLimitsSection()
                 ForEach(store.claudeAccountLimits) { ClaudeAccountLimitsView(account: $0) }
             }
         case .codex:
             if !store.codexAccountLimits.isEmpty {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: UI.Space.l) {
                     ForEach(store.codexAccountLimits) { CodexLimitsSection(label: $0.label, limits: $0.limits, history: store.shareHistory(codexAccount: $0)) }
                 }
             } else if store.codex.found {
@@ -731,8 +796,8 @@ struct LimitsSubheader: View {
     var busy = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(text).font(.system(size: UI.Size.body, weight: .semibold)).lineLimit(1)
+        HStack(spacing: UI.Space.xs + UI.Space.xxs) {
+            Text(text).font(.system(size: UI.Size.emphasis, weight: .semibold)).lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
             if let badge { ExperimentalBadge(text: badge) }
             Spacer(minLength: 4)
@@ -747,7 +812,7 @@ struct ClaudeLimitsSection: View {
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: UI.cardStack) {
             // With one account the card's title names the plan and carries the badge; with more, the account does.
             if let label = store.claudePlanLabel {
                 let experimental = store.claudePlan.map { $0.source == .endpoint } ?? (!settings.claudeStatusLine && settings.claudeLimits)
@@ -773,7 +838,7 @@ struct ClaudeLimitsSection: View {
             // A temporary wait (rate limited, server trouble, offline) gets a quiet clock and a countdown under
             // the message; a problem the user has to fix keeps the red triangle and its action on the right.
             let waiting = store.claudePlan?.transient == true
-            HStack(alignment: .top, spacing: 6) {
+            HStack(alignment: .top, spacing: UI.Space.xs + UI.Space.xxs) {
                 Image(systemName: waiting ? "clock" : "exclamationmark.triangle.fill")
                     .foregroundStyle(waiting ? AnyShapeStyle(UI.textSecondary) : AnyShapeStyle(UI.textDanger))
                     .accessibilityHidden(true)
@@ -790,7 +855,7 @@ struct ClaudeLimitsSection: View {
                 .font(.system(size: UI.Size.caption))
                 Spacer(minLength: 4)
                 if store.claudeSigningIn {
-                    HStack(spacing: 4) { ProgressView().controlSize(.mini); Text("Refreshing…").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary) }
+                    HStack(spacing: UI.Space.xs) { ProgressView().controlSize(.mini); Text("Refreshing…").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary) }
                 } else if store.claudePlan?.needsSignIn == true {
                     Button("Refresh") { store.refreshClaudeSignIn() }
                         .buttonStyle(.link).font(.system(size: UI.Size.caption, weight: .medium))
@@ -805,7 +870,7 @@ struct ClaudeLimitsSection: View {
             if let stale = store.claudePlan?.stale, let fetched = store.claudePlan?.fetchedAt {
                 // Worked out live, so "2m ago" keeps counting and the countdown says when it will refresh.
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    HStack(spacing: 5) {
+                    HStack(spacing: UI.Space.xs + UI.Space.xxs) {
                         Image(systemName: "clock").accessibilityHidden(true)
                         Text(PlanLimitsText.staleLine(fetched: fetched, retryAt: store.claudePlanRetryAt, now: ctx.date))
                             .monospacedDigit().lineLimit(1)
@@ -816,7 +881,7 @@ struct ClaudeLimitsSection: View {
             } else if store.claudePlan?.source == .statusLine, let fetched = store.claudePlan?.fetchedAt {
                 TimelineView(.periodic(from: .now, by: 30)) { ctx in
                     if let line = ClaudeStatusLine.ageLine(writtenAt: fetched, now: ctx.date) {
-                        HStack(spacing: 5) {
+                        HStack(spacing: UI.Space.xs + UI.Space.xxs) {
                             Image(systemName: "clock").accessibilityHidden(true)
                             Text(line).fixedSize(horizontal: false, vertical: true)
                         }
@@ -841,7 +906,7 @@ struct CodexLimitsSection: View {
     var history: [String: [PlanHistory.Sample]] = [:]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: UI.cardStack) {
             if let label { LimitsSubheader(text: label) }
             if limits.isEmpty {
                 Text("Codex hasn't reported limits yet. They appear after your next Codex session.")
@@ -860,10 +925,10 @@ struct ClaudeAccountLimitsView: View {
     let account: AccountLimits
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: UI.cardStack) {
             LimitsSubheader(text: ([account.label, account.plan] as [String?]).compactMap { $0 }.joined(separator: " · "))
             if let problem = account.problem {
-                HStack(alignment: .top, spacing: 6) {
+                HStack(alignment: .top, spacing: UI.Space.xs + UI.Space.xxs) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(UI.textDanger).accessibilityHidden(true)
                     Text(problem).fixedSize(horizontal: false, vertical: true)
                 }
@@ -873,7 +938,7 @@ struct ClaudeAccountLimitsView: View {
                 if let fetched = account.fetchedAt {
                     TimelineView(.periodic(from: .now, by: 30)) { ctx in
                         if let line = ClaudeStatusLine.ageLine(writtenAt: fetched, now: ctx.date) {
-                            HStack(spacing: 5) {
+                            HStack(spacing: UI.Space.xs + UI.Space.xxs) {
                                 Image(systemName: "clock").accessibilityHidden(true)
                                 Text(line).fixedSize(horizontal: false, vertical: true)
                             }
@@ -925,7 +990,7 @@ enum CopilotUsageText {
 struct UnknownUsageNote: View {
     let text: String
     var body: some View {
-        HStack(alignment: .top, spacing: 6) {
+        HStack(alignment: .top, spacing: UI.Space.xs + UI.Space.xxs) {
             Image(systemName: "questionmark.circle").foregroundStyle(UI.textSecondary).accessibilityHidden(true)
             Text(text).fixedSize(horizontal: false, vertical: true)
         }
