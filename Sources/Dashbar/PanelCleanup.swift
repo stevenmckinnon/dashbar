@@ -15,10 +15,9 @@ struct CleanupCard: View {
     }
 
     var body: some View {
-        Card(title: "Clean-up", icon: "shippingbox", tint: .orange, count: nil,
-             trailing: store.cleanupScanned ? Fmt.diskBytes(store.cleanupTotal) : nil) {
+        Card(title: "Clean-up", count: nil, trailing: store.cleanupScanned ? Fmt.diskBytes(store.cleanupTotal) : nil) {
             if !store.cleanupScanned {
-                HStack(spacing: 8) {
+                HStack(spacing: UI.Space.s) {
                     ProgressView().controlSize(.small)
                     Text("Measuring cache folders…").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
                 }
@@ -31,60 +30,60 @@ struct CleanupCard: View {
                 EmptyRow(text: "No folders match “\(query)”")
             } else {
                 let items = showAll || !query.isEmpty ? matching : Array(matching.prefix(8))
-                VStack(spacing: 1) { ForEach(items) { CleanupRow(item: $0) } }
-                HStack {
+                VStack(spacing: 0) { ForEach(items) { CleanupRow(item: $0) } }
+                HStack(alignment: .firstTextBaseline, spacing: UI.Space.s) {
                     Text(CleanupNote.text)
-                        .font(.system(size: UI.Size.micro)).foregroundStyle(UI.textSecondary)
-                    Spacer()
+                        .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                     if query.isEmpty && store.cleanup.count > 8 {
                         Button(showAll ? "Show less" : "Show all \(store.cleanup.count)") { showAll.toggle() }
                             .buttonStyle(PressStyle()).font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textInfo)
+                            .fixedSize()
                     }
                 }
-                .padding(.top, 4)
             }
         }
     }
 }
 
+/// One rebuildable folder as a `ListRow`: what kind it is, the project over the folder's name, its size, and a button
+/// that moves it to the Trash after an inline confirmation. Nothing is ever deleted outright.
 struct CleanupRow: View {
     @EnvironmentObject var store: Store
     let item: CleanupItem
-    @State private var hover = false
     @State private var confirm = debugConfirm
     @FocusState private var focusedAction: Int?
 
-    @Environment(\.inWindow) private var inWindow
-    @Environment(\.touchFriendly) private var touch
-    /// The window and touch Macs always show the Trash button; otherwise the panel shows it on hover or focus.
-    private var revealed: Bool { inWindow || touch || hover || confirm || focusedAction != nil }
-
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textSecondary).frame(width: 16)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(item.project).font(.system(size: UI.Size.body, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                    .help(item.path)
-                Text(item.kind).font(.system(size: UI.Size.micro, design: .monospaced)).foregroundStyle(UI.textSecondary)
-            }
-            Spacer(minLength: 6)
-            if confirm {
-                ConfirmButton(title: "Move to Trash") { store.trash(item); confirm = false }
-                    .focused($focusedAction, equals: 1)
-                IconButton(symbol: "xmark", help: "Cancel") { confirm = false }
-            } else {
-                Text(Fmt.diskBytes(item.size)).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
-                IconButton(symbol: "trash", help: "Move \(item.kind) in \(item.project) to the Trash") { confirm = true }
-                    .focused($focusedAction, equals: 0)
-                    .opacity(revealed ? 1 : 0)
-                    .allowsHitTesting(revealed)
+        ListRow(title: item.project, titleTruncation: .middle) {
+            Image(systemName: icon)
+                .font(.system(size: UI.Size.emphasis, weight: .medium))
+                .foregroundStyle(UI.textSecondary)
+                .accessibilityHidden(true)
+        } caption: {
+            // The folder's literal name, so monospace.
+            Text(item.kind).font(.system(size: UI.Size.caption, design: .monospaced))
+        } trailing: {
+            if !confirm { Text(Fmt.diskBytes(item.size)) }
+        } actions: { revealed in
+            HStack(spacing: UI.Space.xxs) {
+                if confirm {
+                    ConfirmButton(title: "Move to Trash") { store.trash(item); confirm = false }
+                        .focused($focusedAction, equals: 1)
+                    IconButton(symbol: "xmark", help: "Cancel") { confirm = false }
+                } else {
+                    // The window and touch Macs always show it; the panel on hover or keyboard focus.
+                    let shown = revealed || focusedAction != nil
+                    IconButton(symbol: "trash", help: "Move \(item.kind) in \(item.project) to the Trash") { confirm = true }
+                        .focused($focusedAction, equals: 0)
+                        .opacity(shown ? 1 : 0)
+                        .allowsHitTesting(shown)
+                }
             }
         }
-        .padding(.vertical, 3).padding(.horizontal, 4)
-        .background(RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous)
-            .fill(Color.primary.opacity(hover ? UI.rowHover : 0)))
-        .contentShape(Rectangle())
-        .onHover { hover = $0; if !$0 && focusedAction == nil { confirm = false } }
+        .help(item.path)
+        .onHover { if !$0 && focusedAction == nil { confirm = false } }
         .contextMenu {
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) }
             Divider()

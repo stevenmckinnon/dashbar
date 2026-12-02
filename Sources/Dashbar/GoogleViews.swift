@@ -29,12 +29,12 @@ struct AntigravityLimitsBlock: View {
     var showsHeader = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: UI.cardStack) {
             if showsHeader {
                 LimitsSubheader(text: ["Antigravity", limits?.planTier].compactMap { $0 }.joined(separator: " · "))
             }
             if let problem = limits?.problem {
-                HStack(alignment: .top, spacing: 6) {
+                HStack(alignment: .top, spacing: UI.Space.xs + UI.Space.xxs) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(UI.textDanger).accessibilityHidden(true)
                     Text(problem).fixedSize(horizontal: false, vertical: true)
                 }
@@ -44,7 +44,7 @@ struct AntigravityLimitsBlock: View {
                 if let fetched = limits.fetchedAt {
                     TimelineView(.periodic(from: .now, by: 30)) { ctx in
                         if let line = Self.ageLine(writtenAt: fetched, now: ctx.date) {
-                            HStack(spacing: 5) {
+                            HStack(spacing: UI.Space.xs + UI.Space.xxs) {
                                 Image(systemName: "clock").accessibilityHidden(true)
                                 Text(line).fixedSize(horizontal: false, vertical: true)
                             }
