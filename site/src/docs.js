@@ -172,9 +172,10 @@ export const DOCS = {
       id: "go-back",
       heading: "Going back to a session",
       blocks: [
-        { text: "Click a session, its app’s button beside a workspace, a notification or the island, or press the jump shortcut, and Dashbar brings back the app the session runs in. In three apps it goes further and opens that session’s own workspace or conversation. There’s nothing to set up." },
+        { text: "Click a session, its app’s button beside a workspace, a notification or the island, or press the jump shortcut, and Dashbar brings back the app the session runs in. In six apps it goes further and opens that session’s own tab, workspace or conversation. There’s nothing to set up." },
         { table: { head: ["Runs in", "A click opens", "How"], rows: [
-          ["A terminal, VS Code or another app", "That app. An editor opens the project’s folder.", "Dashbar finds the app above the session’s process."],
+          ["VS Code, another terminal or another app", "That app. An editor opens the project’s folder.", "Dashbar finds the app above the session’s process."],
+          ["Terminal, iTerm2 or Ghostty", "That session’s tab", "AppleScript: Dashbar asks the terminal to select the tab whose terminal device is the session’s. macOS asks once whether Dashbar may control it; if you say no, the app still comes forward."],
           ["Orca", "That session’s workspace", "Dashbar runs Orca’s own `orca` command, `orca worktree activate`, from inside Orca."],
           ["T3 Code", "That thread", "A `t3code://` link. Dashbar reads T3’s environment id and, from its database opened read-only, only the id of the thread that belongs to the session."],
           ["Claude, the app", "That Code conversation", "A `claude://` link. Dashbar finds which of the app’s Code session files holds the session’s id, without reading the rest of the file."],

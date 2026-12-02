@@ -95,6 +95,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>When you click a session, Dashbar asks your terminal to show that session’s tab.</string>
 __UPDATES__
 </dict>
 </plist>
@@ -160,7 +161,8 @@ with open(path, "wb") as f:
     plistlib.dump(info, f)
 PY
 
-# Entitlements: the widget is sandboxed (WidgetKit requires it) with only its App Group; the app has only the group.
+# Entitlements: the widget is sandboxed (WidgetKit requires it) with only its App Group; the app has the group and
+# Apple Events.
 ENTITLEMENTS="build/entitlements"
 mkdir -p "$ENTITLEMENTS"
 python3 - "$ENTITLEMENTS" "$APP_GROUP" <<'PY'
@@ -169,8 +171,10 @@ folder, group = sys.argv[1:]
 groups = {"com.apple.security.application-groups": [group]} if group else {}
 with open(f"{folder}/widgets.plist", "wb") as f:
     plistlib.dump({"com.apple.security.app-sandbox": True, **groups}, f)
+# Apple Events: TerminalFocus asks Terminal, iTerm2 or Ghostty to show a session's tab (through osascript, which
+# macOS counts as Dashbar's); the hardened runtime refuses them to a process without this.
 with open(f"{folder}/app.plist", "wb") as f:
-    plistlib.dump(groups, f)
+    plistlib.dump({"com.apple.security.automation.apple-events": True, **groups}, f)
 PY
 
 # Nested code is signed first (inside out), then the app, so every signature covers what's inside it.

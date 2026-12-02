@@ -248,8 +248,14 @@ final class JumpShortcut: ObservableObject {
 
 extension HostApp {
     /// Brings a session's app forward, as clicking its row in the panel does.
+    /// In Terminal, iTerm2 or Ghostty, the session's own tab then comes forward too (`TerminalFocus`).
     @MainActor static func open(_ session: LiveSession) {
-        open(info(for: session)?.bundle, root: session.root, session: session.agent == .claude ? session.id : nil)
+        let bundle = info(for: session)?.bundle
+        open(bundle, root: session.root, session: session.agent == .claude ? session.id : nil)
+        if let bundle, FileManager.default.fileExists(atPath: bundle),
+           let id = Bundle(url: URL(fileURLWithPath: bundle))?.bundleIdentifier {
+            TerminalFocus.focus(bundleID: id, pid: session.pid)
+        }
     }
 
     /// A workspace's host button: the most urgent of its sessions that runs in that app.
