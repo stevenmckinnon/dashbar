@@ -136,14 +136,9 @@ struct DashboardView: View {
             switch forcedTab ?? tab {
             case .overview:
                 // In order: does anything need me, what is working, will I run out. No summary tiles: the header's pills
-                // already say what is working or waiting, and the tabs above lead to the rest.
-                // Every prompt the Now card won't show, so each one waiting is in view without opening a row.
-                let nowCard = settings.showNow && query.isEmpty ? store.nowWorkspace : nil
-                PermissionPromptList(requests: store.permissionRequests.filter { r in
-                    !(nowCard?.sessions.contains { $0.id == r.sessionId } ?? false)
-                })
-                if let nowCard { NowCard(workspace: nowCard) }
-                WorkspacesCard(query: query, clearQuery: { query = "" }, excluding: nowCard?.id)
+                // already say what is working or waiting, and the tabs above lead to the rest. Workspaces come grouped
+                // by state, each prompt with its workspace (or at the top, where no card shows it).
+                OverviewWorkspaces(query: query, clearQuery: { query = "" }, showsActive: settings.showNow)
                 if (settings.showServers && OverviewRules.showsServersCard(looseServers: store.looseServers)) || !query.isEmpty {
                     ServersCard(query: query)
                 }

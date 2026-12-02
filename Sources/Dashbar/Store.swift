@@ -170,10 +170,10 @@ final class Store: ObservableObject {
     }
     var cleanupTotal: UInt64 { cleanup.reduce(0) { $0 + $1.size } }
 
-    /// The workspace the Now card features (`OverviewRules.nowWorkspace`): waiting, then working (its agent, or its
-    /// subagents while the agent waits for them), then one whose agent went idle in the last 10 minutes. Nil otherwise.
-    var nowWorkspace: Workspace? {
-        OverviewRules.nowWorkspace(workspaces, now: Date()) { [subagents] w in
+    /// Overview's workspaces grouped by state (`OverviewRules.groups`): needs you, working (its agent, or its subagents
+    /// while the agent waits for them), just finished (idle under 10 minutes), idle. Empty groups are left out.
+    var workspaceGroups: [OverviewRules.GroupedWorkspaces] {
+        OverviewRules.groups(workspaces, now: Date()) { [subagents] w in
             w.isBusy || w.sessions.contains { s in !(subagents[s.id] ?? []).running.isEmpty }
         }
     }

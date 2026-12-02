@@ -5,21 +5,76 @@ import Foundation
 /// The Overview answers three questions in order: does anything need me, what is working, will I run out of plan.
 /// On a quiet day it should say so in one look, so anything that only restates "nothing is happening" stays hidden.
 enum OverviewRules {
-    /// How long after its agent goes idle a workspace keeps the Now card, so a finished turn is still in view.
+    /// How long after its agents go idle a workspace stays under "Just finished", so a finished turn is still in view.
     static let recentIdle: TimeInterval = 10 * 60
     /// The clean-up line shows from 1 GB (decimal, as the Clean-up tab counts it).
     static let cleanupThreshold: UInt64 = 1_000_000_000
 
-    /// The workspace the Now card features: one whose agent is waiting for you, then one that is working, then the one
-    /// whose agent went idle most recently, but only within `recentIdle`. Nil when everything has been idle for longer:
-    /// then every workspace is an ordinary row.
-    static func nowWorkspace(_ workspaces: [Workspace], now: Date,
-                             working: (Workspace) -> Bool = { $0.isBusy }) -> Workspace? {
-        if let waiting = workspaces.first(where: \.isWaiting) { return waiting }
-        if let busy = workspaces.first(where: working) { return busy }
-        guard let recent = workspaces.filter({ !$0.sessions.isEmpty }).max(by: { latest($0) < latest($1) }),
-              now.timeIntervalSince(latest(recent)) < recentIdle else { return nil }
-        return recent
+    /// Overview's groups of workspaces, in the order they show. Every workspace in a group gets the same treatment, so
+    /// two working workspaces always look like equals; the group's label says the state in words.
+    enum Group: Int, CaseIterable, Identifiable {
+        /// An agent here is waiting for you (a permission prompt, a question).
+        case needsYou
+        /// An agent is busy, or its subagents are running while it waits for them.
+        case working
+        /// Every agent idle, the latest change under `recentIdle` ago.
+        case justFinished
+        /// Everything else, including workspaces with only dev servers.
+        case idle
+
+        var id: Int { rawValue }
+
+        var title: String {
+            switch self {
+            case .needsYou: return "Needs you"
+            case .working: return "Working"
+            case .justFinished: return "Just finished"
+            case .idle: return "Idle"
+            }
+        }
+
+        /// Shown as a card per workspace, with its sessions and actions; idle ones share one card of compact rows.
+        var isActive: Bool { self != .idle }
+    }
+
+    /// One group and its workspaces, in the order they came in.
+    struct GroupedWorkspaces: Identifiable {
+        let group: Group
+        var workspaces: [Workspace]
+        var id: Group { group }
+    }
+
+    /// Which group a workspace belongs in. Waiting beats working (someone has to act), working beats a recent finish.
+    /// `working` says whether it counts as working: its agent busy, or its subagents running (the store's rule).
+    static func group(of w: Workspace, now: Date, working: (Workspace) -> Bool = { $0.isBusy }) -> Group {
+        if w.isWaiting { return .needsYou }
+        if working(w) { return .working }
+        if !w.sessions.isEmpty, now.timeIntervalSince(latest(w)) < recentIdle { return .justFinished }
+        return .idle
+    }
+
+    /// The workspaces in their groups, in `Group` order, leaving out empty groups. Within a group the input order is
+    /// kept, so a workspace doesn't jump about between refreshes.
+    static func groups(_ workspaces: [Workspace], now: Date,
+                       working: (Workspace) -> Bool = { $0.isBusy }) -> [GroupedWorkspaces] {
+        var buckets: [Group: [Workspace]] = [:]
+        for w in workspaces { buckets[group(of: w, now: now, working: working), default: []].append(w) }
+        return Group.allCases.compactMap { g in buckets[g].map { GroupedWorkspaces(group: g, workspaces: $0) } }
+    }
+
+    /// How many sessions an active workspace's card lists before a "2 more agents" line takes over.
+    static let cardSessions = 3
+
+    /// The sessions an active workspace's card lists: waiting first, then working, then the rest (each kept in its own
+    /// order), up to `limit`. A session with a permission prompt is always listed, past the limit if need be, since its
+    /// prompt sits under it and every prompt must be in view.
+    static func shownSessions(_ w: Workspace, prompted: Set<String>, limit: Int = cardSessions) -> [LiveSession] {
+        let sorted = w.sessions.enumerated()
+            .sorted { ($0.element.urgency, $0.offset) < ($1.element.urgency, $1.offset) }
+            .map(\.element)
+        var shown = Set(sorted.filter { prompted.contains($0.id) }.map(\.id))
+        for s in sorted where shown.count < limit { shown.insert(s.id) }
+        return sorted.filter { shown.contains($0.id) }
     }
 
     /// When the workspace's agents last changed state.

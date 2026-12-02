@@ -3,7 +3,7 @@ import Testing
 import SwiftUI
 @testable import Dashbar
 
-/// What the panel's Overview shows, and when: the Now card, the Servers card, the clean-up line and the plan strip.
+/// What the panel's Overview shows, and when: workspaces grouped by state, the Servers card, the clean-up line and the plan strip.
 @Suite struct OverviewRulesTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -18,33 +18,85 @@ import SwiftUI
         return Workspace(root: root, sessions: [session(name, status, minutesAgo: minutesAgo, root: root)])
     }
 
-    // MARK: Now card
+    // MARK: Workspace groups
 
-    @Test func nowCardFeaturesAWaitingAgentFirstThenAWorkingOne() {
-        let ws = [workspace("a", "busy", minutesAgo: 1), workspace("b", "waiting", minutesAgo: 5), workspace("c", "idle", minutesAgo: 0.5)]
-        #expect(OverviewRules.nowWorkspace(ws, now: now)?.name == "b")
-        let noWait = [workspace("a", "idle", minutesAgo: 0.5), workspace("b", "busy", minutesAgo: 40)]
-        #expect(OverviewRules.nowWorkspace(noWait, now: now)?.name == "b")
+    /// Each group's title and its workspaces' names, in order.
+    private func grouped(_ ws: [Workspace], working: (Workspace) -> Bool = { $0.isBusy }) -> [String: [String]] {
+        Dictionary(uniqueKeysWithValues: OverviewRules.groups(ws, now: now, working: working).map {
+            ($0.group.title, $0.workspaces.map(\.name))
+        })
     }
 
-    @Test func nowCardKeepsAnAgentThatWentIdleInTheLastTenMinutes() {
-        let ws = [workspace("old", "idle", minutesAgo: 95), workspace("recent", "idle", minutesAgo: 3)]
-        #expect(OverviewRules.nowWorkspace(ws, now: now)?.name == "recent")
-        #expect(OverviewRules.nowWorkspace([workspace("edge", "idle", minutesAgo: 9.9)], now: now)?.name == "edge")
+    @Test func groupsComeInStateOrderAndEmptyOnesAreLeftOut() {
+        let ws = [workspace("idle", "idle", minutesAgo: 60), workspace("busy", "busy", minutesAgo: 1),
+                  workspace("waits", "waiting", minutesAgo: 5), workspace("done", "idle", minutesAgo: 2)]
+        #expect(OverviewRules.groups(ws, now: now).map(\.group) == [.needsYou, .working, .justFinished, .idle])
+        let quiet = [workspace("a", "idle", minutesAgo: 30), workspace("b", "idle", minutesAgo: 45)]
+        #expect(OverviewRules.groups(quiet, now: now).map(\.group) == [.idle])
+        #expect(OverviewRules.groups([], now: now).isEmpty)
+        #expect(OverviewRules.Group.allCases.map(\.title) == ["Needs you", "Working", "Just finished", "Idle"])
+        #expect(OverviewRules.Group.allCases.filter(\.isActive) == [.needsYou, .working, .justFinished])
     }
 
-    @Test func noNowCardWhenEverythingHasBeenIdleLonger() {
-        let ws = [workspace("a", "idle", minutesAgo: 30), workspace("b", "idle", minutesAgo: 10)]
-        #expect(OverviewRules.nowWorkspace(ws, now: now) == nil)
-        #expect(OverviewRules.nowWorkspace([], now: now) == nil)
-        // A workspace with only a dev server has no agent to feature.
-        #expect(OverviewRules.nowWorkspace([Workspace(root: "/tmp/demo/server-only")], now: now) == nil)
+    /// The complaint this design answers: two workspaces working at once must be equals, not one featured over the other.
+    @Test func twoWorkingWorkspacesShareTheWorkingGroup() {
+        let ws = [workspace("storefront", "busy", minutesAgo: 4), workspace("billing", "busy", minutesAgo: 1)]
+        #expect(grouped(ws) == ["Working": ["storefront", "billing"]])
+    }
+
+    @Test func waitingBeatsWorkingInTheSameWorkspace() {
+        let root = "/tmp/demo/both"
+        let both = Workspace(root: root, sessions: [session("x", "busy", minutesAgo: 1, root: root),
+                                                    session("y", "waiting", minutesAgo: 3, root: root)])
+        #expect(OverviewRules.group(of: both, now: now) == .needsYou)
+        // Waiting comes first even when another workspace is working.
+        #expect(grouped([workspace("other", "busy", minutesAgo: 1), both]) == ["Needs you": ["both"], "Working": ["other"]])
     }
 
     @Test func subagentsAtWorkCountAsWorking() {
         let ws = [workspace("recent", "idle", minutesAgo: 1), workspace("helpers", "idle", minutesAgo: 50)]
-        let featured = OverviewRules.nowWorkspace(ws, now: now) { $0.isBusy || $0.name == "helpers" }
-        #expect(featured?.name == "helpers")
+        let groups = grouped(ws) { $0.isBusy || $0.name == "helpers" }
+        #expect(groups == ["Working": ["helpers"], "Just finished": ["recent"]])
+    }
+
+    @Test func justFinishedLastsTenMinutes() {
+        #expect(OverviewRules.group(of: workspace("a", "idle", minutesAgo: 0.5), now: now) == .justFinished)
+        #expect(OverviewRules.group(of: workspace("b", "idle", minutesAgo: 9.9), now: now) == .justFinished)
+        #expect(OverviewRules.group(of: workspace("c", "idle", minutesAgo: 10), now: now) == .idle)
+        #expect(OverviewRules.group(of: workspace("d", "idle", minutesAgo: 95), now: now) == .idle)
+        // The latest change in the workspace counts: one recent session keeps it in view.
+        let root = "/tmp/demo/mixed"
+        let mixed = Workspace(root: root, sessions: [session("old", "idle", minutesAgo: 80, root: root),
+                                                     session("new", "idle", minutesAgo: 4, root: root)])
+        #expect(OverviewRules.group(of: mixed, now: now) == .justFinished)
+    }
+
+    @Test func aWorkspaceWithOnlyDevServersIsIdle() {
+        var server = Listener(pid: 2, port: 3000, command: "node", address: "127.0.0.1")
+        server.isDev = true
+        let w = Workspace(root: "/tmp/demo/server-only", servers: [server])
+        #expect(OverviewRules.group(of: w, now: now) == .idle)
+    }
+
+    @Test func orderWithinAGroupIsTheOrderTheyCameIn() {
+        let ws = [workspace("zeta", "busy", minutesAgo: 1), workspace("alpha", "busy", minutesAgo: 30),
+                  workspace("mid", "idle", minutesAgo: 90), workspace("beta", "busy", minutesAgo: 5),
+                  workspace("aaa", "idle", minutesAgo: 60)]
+        #expect(grouped(ws) == ["Working": ["zeta", "alpha", "beta"], "Idle": ["mid", "aaa"]])
+    }
+
+    @Test func aCardListsThreeSessionsWaitingFirstAndEverySessionWithAPrompt() {
+        let root = "/tmp/demo/many"
+        let statuses = ["idle", "busy", "idle", "waiting", "busy", "idle"]
+        let w = Workspace(root: root, sessions: statuses.enumerated().map { i, st in
+            session("s\(i)", st, minutesAgo: Double(i), root: root)
+        })
+        #expect(OverviewRules.shownSessions(w, prompted: []).map(\.id) == ["s3", "s1", "s4"])
+        // A prompt under an idle-looking session (its status not written yet) still gets its line.
+        #expect(OverviewRules.shownSessions(w, prompted: ["s5"]).map(\.id) == ["s3", "s1", "s5"])
+        let prompted: Set<String> = ["s0", "s2", "s3", "s5"]
+        #expect(OverviewRules.shownSessions(w, prompted: prompted).map(\.id) == ["s3", "s0", "s2", "s5"])
+        #expect(OverviewRules.shownSessions(workspace("one", "busy", minutesAgo: 1), prompted: []).count == 1)
     }
 
     // MARK: Servers card and clean-up line

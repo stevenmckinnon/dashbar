@@ -129,8 +129,8 @@ import Testing
     }
 
     @Test func smallLabels() {
-        #expect(NowSessionLine.moreAgents(1) == "1 more agent")
-        #expect(NowSessionLine.moreAgents(3) == "3 more agents")
+        #expect(SessionLine.moreAgents(1) == "1 more agent")
+        #expect(SessionLine.moreAgents(3) == "3 more agents")
         #expect(PermissionPrompt.remaining(now.addingTimeInterval(26), now: now) == "0:26 left")
         #expect(AntigravityLimitsBlock.ageLine(writtenAt: now.addingTimeInterval(-7 * 60), now: now)
                 == "Updated 7m ago · refreshes next time you use the Antigravity CLI")

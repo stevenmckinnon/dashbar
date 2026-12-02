@@ -570,7 +570,7 @@ private struct GeneralSettings: View {
             }
             // Split by where each toggle applies: the first two change only the panel, the token totals only the window.
             Section("Overview in the panel") {
-                Toggle("Current workspace", isOn: $settings.showNow)
+                Toggle("Active workspaces in full", isOn: $settings.showNow)
                 Toggle("Servers outside projects", isOn: $settings.showServers)
             }
             Section("Overview in the window") {

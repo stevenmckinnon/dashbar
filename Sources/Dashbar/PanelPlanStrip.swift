@@ -20,7 +20,7 @@ struct PlanStripCard: View {
                 // Measured from the text rather than laid out as a SwiftUI Grid, whose wrapping captions sized it wrongly.
                 TimelineView(.periodic(from: .now, by: 30)) { ctx in
                     let columns = PlanStripRow.Columns(rows, now: ctx.date)
-                    VStack(alignment: .leading, spacing: 9) {
+                    VStack(alignment: .leading, spacing: UI.cardStack) {
                         ForEach(rows) { PlanStripRow(row: $0, now: ctx.date, columns: columns) }
                     }
                 }
@@ -130,7 +130,7 @@ struct PlanStripRow: View {
                 if let at = l.resetsAt { reset = max(reset, width(Fmt.resets(at, now: now), digits)) }
             }
             let gap = PlanStripRow.spacing
-            let lead = PlanStripRow.glyph + 6
+            let lead = PlanStripRow.glyph + PlanStripRow.glyphGap
             let figures = gap + self.figure + (reset > 0 ? gap + reset : 0)
             /// Each row's own limit name where it fits in `room`, else its short one; the column as wide as the widest.
             func fit(_ room: CGFloat) -> ([String: String], CGFloat) {
@@ -165,11 +165,11 @@ struct PlanStripRow: View {
         static let labelLimit: CGFloat = 110
 
         /// Where the limit's name starts: past the glyph, then on a one-line row past the agent's name too.
-        var captionInset: CGFloat { PlanStripRow.glyph + 6 + (stacked ? 0 : name + PlanStripRow.spacing) }
+        var captionInset: CGFloat { PlanStripRow.glyph + PlanStripRow.glyphGap + (stacked ? 0 : name + PlanStripRow.spacing) }
 
         /// How wide a row's widest line is, for checking it fits the card.
         var lineWidth: CGFloat {
-            let lead = PlanStripRow.glyph + 6, gap = PlanStripRow.spacing
+            let lead = PlanStripRow.glyph + PlanStripRow.glyphGap, gap = PlanStripRow.spacing
             let figures = gap + figure + (reset > 0 ? gap + reset : 0)
             return stacked ? max(lead + name + figures, lead + label + gap + Self.minimumMeter)
                            : lead + name + gap + label + gap + Self.minimumMeter + figures
@@ -180,7 +180,9 @@ struct PlanStripRow: View {
     let now: Date
     let columns: Columns
     static let glyph: CGFloat = 14
-    static let spacing: CGFloat = 8
+    /// From the glyph to the name; the clean-up line's text starts the same distance in, so the two line up.
+    static let glyphGap: CGFloat = UI.Space.xs + UI.Space.xxs
+    static let spacing: CGFloat = UI.Space.s
 
     /// The limit on one line (name, limit, meter, figure, reset), or on two when the card is too narrow for that (see
     /// `Columns`), then a caption under the limit's name only when it is running out, used up or kept through a wait. VoiceOver hears the line and its caption as one sentence.
@@ -230,7 +232,7 @@ struct PlanStripRow: View {
     }
 
     private var name: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Self.glyphGap) {
             Image(systemName: row.symbol).font(.system(size: UI.Size.caption, weight: .bold)).foregroundStyle(row.tint)
                 .frame(width: Self.glyph).accessibilityHidden(true)
             Text(row.name).font(.system(size: UI.Size.body, weight: .medium)).lineLimit(1).truncationMode(.tail)
@@ -324,15 +326,17 @@ struct CleanupLine: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 6) {
-                Image(systemName: "shippingbox").font(.system(size: UI.Size.caption)).frame(width: 16, alignment: .leading)
+            HStack(spacing: PlanStripRow.glyphGap) {
+                // As wide as the plan strip's glyphs, so this text starts where the agents' names above it do.
+                Image(systemName: "shippingbox").font(.system(size: UI.Size.caption)).frame(width: PlanStripRow.glyph)
                     .accessibilityHidden(true)
                 Text(Self.text(total)).font(.system(size: UI.Size.caption).monospacedDigit())
-                Spacer(minLength: 6)
-                Image(systemName: "chevron.right").font(.system(size: UI.Size.micro, weight: .semibold)).accessibilityHidden(true)
+                Spacer(minLength: UI.Row.trailingGap)
+                Image(systemName: "chevron.right").font(.system(size: UI.Size.micro, weight: .semibold))
+                    .frame(width: UI.Row.chevron).accessibilityHidden(true)
             }
             .foregroundStyle(hover ? AnyShapeStyle(.primary) : AnyShapeStyle(UI.textSecondary))
-            .padding(.horizontal, UI.cardPadding).padding(.vertical, 4)
+            .padding(.horizontal, UI.cardPadding).padding(.vertical, UI.Space.xs)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())

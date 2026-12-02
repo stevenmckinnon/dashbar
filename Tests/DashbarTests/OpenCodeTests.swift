@@ -618,12 +618,13 @@ enum OpenCodeFixture {
         #expect(order([digest(.opencode), digest(.codex, tokens: 1)]) == [.codex, .opencode])
     }
 
-    @Test func aWaitingOpencodeSessionTakesTheNowCard() {
+    @Test func aWaitingOpencodeSessionComesFirstUnderNeedsYou() {
         var s = LiveSession(id: "opencode-a", pid: 1, name: "app", cwd: "/p/app", status: "waiting", since: now, entrypoint: "cli", root: "/p/app")
         s.agent = .opencode
         let busy = LiveSession(id: "c", pid: 2, name: "Claude work", cwd: "/p/site", status: "busy", since: now, entrypoint: "cli", root: "/p/site")
         let ws = Workspace.build(sessions: [busy, s], servers: [])
-        #expect(OverviewRules.nowWorkspace(ws, now: now)?.root == "/p/app")
+        let first = OverviewRules.groups(ws, now: now).first
+        #expect(first?.group == .needsYou && first?.workspaces.map(\.root) == ["/p/app"])
     }
 
     @MainActor @Test func theUsageCardShowsOnlyForOpencodeUsersAndHasNoLimits() {

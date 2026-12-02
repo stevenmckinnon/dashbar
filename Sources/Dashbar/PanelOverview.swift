@@ -1,69 +1,147 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Now: the workspace that matters right now
+// MARK: - Workspaces, grouped by state
 
-struct NowCard: View {
+/// Overview's workspaces in groups that say their state in words: Needs you, Working, Just finished (each workspace a
+/// card of its own, so two working at once look like the equals they are), then Idle (one card of compact rows). With a
+/// filter, or with Settings' "Active workspaces in full" off, every workspace is a compact row in one list, in the same
+/// order. Every permission prompt is on screen once: in its workspace's card, or else listed at the top.
+struct OverviewWorkspaces: View {
     @EnvironmentObject var store: Store
-    let workspace: Workspace
-
-    @Environment(\.openWorkspace) private var openWorkspace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let query: String
+    var clearQuery: () -> Void = {}
+    /// Settings → Overview in the panel → "Active workspaces in full" (`showNow`).
+    let showsActive: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Button { openWorkspace?(workspace.root) } label: { title }
-                    .buttonStyle(PressStyle())
-                    .help("Show \(workspace.name) in the Dashbar window")
-                Spacer(minLength: 6)
-                StatusPill(workspace: workspace)
-            }
-            VStack(spacing: 2) {   // each line carries its own room for the hover fill
-                ForEach(workspace.sessions.prefix(2)) { s in
-                    NowSessionLine(session: s, context: store.contexts[s.id],
-                                   extra: s.id == workspace.sessions.first?.id ? max(0, workspace.sessions.count - 2) : 0)
-                    let agents = store.subagents(for: s)
-                    if !agents.isEmpty {
-                        SubagentSummary(agents: agents, startsExpanded: DemoData.subagentsOpen)
-                            .padding(.leading, 33)   // under the session's name, past its tile
+        let groups = store.workspaceGroups
+        let filtering = !query.isEmpty
+        let full = showsActive && !filtering
+        let active = full ? groups.filter(\.group.isActive) : []
+        let rows = full ? groups.first { $0.group == .idle }?.workspaces ?? []
+                        : groups.flatMap(\.workspaces).filter { $0.matches(query) }
+        let prompted = Set(store.permissionRequests.map(\.sessionId))
+        let inCards = Set(active.flatMap(\.workspaces).flatMap { OverviewRules.shownSessions($0, prompted: prompted) }.map(\.id))
+        let chips = filtering ? [] : AgentChips.items(store.otherAgents, sessions: store.sessions)
+        VStack(spacing: UI.sectionGap) {
+            PermissionPromptList(requests: store.permissionRequests.filter { !inCards.contains($0.sessionId) })
+            ForEach(active) { g in
+                VStack(alignment: .leading, spacing: UI.labelGap) {
+                    SectionHeader(title: g.group.title, count: g.workspaces.count)
+                    VStack(spacing: UI.gap) {
+                        ForEach(g.workspaces) { ActiveWorkspaceCard(workspace: $0).transition(.opacity) }
                     }
                 }
+                .transition(.opacity)
             }
-            ForEach(workspace.sessions.compactMap(store.permissionRequest(for:))) { PermissionPrompt(request: $0) }
-            // Labelled, and without the window button: tapping the title does that. With one session, its line names
-            // the app it runs in and opens it, so the host button would only repeat it.
+            if !rows.isEmpty || filtering || active.isEmpty {
+                WorkspaceList(title: full && !rows.isEmpty ? OverviewRules.Group.idle.title : "Workspaces", workspaces: rows,
+                              query: query, clearQuery: clearQuery, chips: chips)
+            } else if !chips.isEmpty {
+                // No idle card to hold them: under the groups, on the labels' edge.
+                AgentChips(items: chips)
+                    .padding(.horizontal, UI.cardPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        // A workspace moving between groups fades across. Keyed on which workspace is in which group, so the clock
+        // ticking inside the cards never animates anything.
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2),
+                   value: groups.flatMap { g in g.workspaces.map { "\(g.group.rawValue):\($0.root)" } })
+    }
+}
+
+/// An active workspace (needing you, working or just finished) as a card of its own: its row (tile, name, dev servers or
+/// folder) that opens the Dashbar window, up to three sessions with their subagents and prompts, and its actions in one
+/// slim row. No status pill: the group's label and the session lines say the state.
+struct ActiveWorkspaceCard: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.openWorkspace) private var openWorkspace
+    let workspace: Workspace
+
+    var body: some View {
+        let shown = OverviewRules.shownSessions(workspace, prompted: Set(store.permissionRequests.map(\.sessionId)))
+        let more = workspace.sessions.count - shown.count
+        VStack(alignment: .leading, spacing: 0) {
+            Button { openWorkspace?(workspace.root) } label: { header }
+                .buttonStyle(PressStyle())
+                .help("Show \(workspace.name) in the Dashbar window")
+                .accessibilityHint("Shows it in the Dashbar window")
+            ForEach(shown) { SessionBlock(session: $0, titleLines: 2) }
+            if more > 0 { moreLine(more) }
+            // Labelled, and without the window button: the header does that. With one session, its line names the app
+            // it runs in and opens it, so the host button would only repeat it.
             QuickActions(workspace: workspace, showDetails: false, labelled: true, hostTile: workspace.sessions.count > 1)
+                .padding(.top, UI.cardStack)
         }
         .padding(UI.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .surface()
+        .accessibilityElement(children: .contain)
     }
 
-    private var title: some View {
-            HStack(spacing: 10) {
-                Monogram(name: workspace.name, root: workspace.root, active: workspace.isBusy, waiting: workspace.isWaiting, size: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(workspace.name).font(.system(size: UI.Size.title, weight: .semibold)).lineLimit(1)
-                        .help("\(workspace.name) — \(Fmt.tilde(workspace.root))")
-                    Text(subtitle).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary).lineLimit(1)
-                        .help(workspace.memory > 0 ? "Its dev servers and the memory they use. The Dashbar window shows the whole workspace's." : "")
-                }
-                // Not a chevron: a row's chevron opens it in place, this opens the Dashbar window (the header's glyph for it).
-                Image(systemName: "arrow.up.forward").font(.system(size: UI.Size.micro, weight: .semibold)).foregroundStyle(UI.textSecondary)
-                    .accessibilityHidden(true)
-            }
-            .contentShape(Rectangle())
+    private var header: some View {
+        ListRow(title: workspace.name, titleTruncation: .middle) {
+            // No status dot: the group's label already says it.
+            Monogram(name: workspace.name, root: workspace.root, active: false, size: UI.Row.leading)
+        } caption: {
+            Text(subtitle)
+                .help(workspace.memory > 0 ? "Its dev servers and the memory they use. The Dashbar window shows the whole workspace's." : "")
+        } trailing: {
+            // Not a chevron: a row's chevron opens it in place, this opens the Dashbar window (the header's glyph for it).
+            Image(systemName: "arrow.up.forward")
+                .font(.system(size: UI.Size.micro, weight: .semibold))
+                .frame(width: UI.Row.chevron)
+                .accessibilityHidden(true)
+        }
     }
 
+    /// "node :3000 · 412 MB", or its folder when it runs no dev server.
     private var subtitle: String {
-        let servers = workspace.servers.prefix(2).map { l -> String in
+        var parts = workspace.servers.prefix(2).map { l -> String in
             let name = l.hint.split(separator: " ").first.map(String.init) ?? l.command
             return "\(name) :" + String(l.port)
         }
-        var parts = servers
         // Straight after the server's name, so it reads as that server's memory (the tooltip says so too).
         if workspace.memory > 0 { parts.append(Fmt.bytes(workspace.memory)) }
         return parts.isEmpty ? Fmt.tilde(workspace.root) : parts.joined(separator: " · ")
+    }
+
+    /// "2 more agents ↗": the rest are on the workspace's page in the Dashbar window.
+    private func moreLine(_ n: Int) -> some View {
+        MoreAgentsLine(count: n) { openWorkspace?(workspace.root) }
+    }
+}
+
+/// The line under an active workspace's sessions when it has more than the card lists. Starts where their titles do.
+private struct MoreAgentsLine: View {
+    let count: Int
+    let open: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: UI.Space.xs) {
+                Text(SessionLine.moreAgents(count)).font(.system(size: UI.Size.caption, weight: .medium))
+                Image(systemName: "arrow.up.forward").font(.system(size: UI.Size.micro, weight: .semibold))
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(hover ? AnyShapeStyle(.primary) : AnyShapeStyle(UI.textSecondary))
+            .padding(.leading, UI.Row.textInset)
+            .padding(.vertical, UI.Row.vertical)
+            .background(RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous)
+                .fill(Color.primary.opacity(hover ? UI.rowHover : 0))
+                .padding(.horizontal, -UI.Row.bleed))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+        .help("Show every agent in the Dashbar window")
+        .accessibilityLabel(SessionLine.moreAgents(count))
+        .accessibilityHint("Shows them in the Dashbar window")
     }
 }
 
@@ -86,57 +164,6 @@ struct StatusPill: View {
                                        : (busy != nil ? UI.working : Color.primary).opacity(busy != nil ? 0.12 : 0.06)))
             .accessibilityElement(children: .combine)   // "Working, 4m" as one, not a bare time
         }
-    }
-}
-
-struct NowSessionLine: View {
-    @EnvironmentObject var store: Store
-    let session: LiveSession
-    let context: ContextInfo?
-    let extra: Int
-
-    var body: some View {
-        HStack(spacing: 9) {
-            Image(systemName: session.agent.symbol)
-                .font(.system(size: UI.Size.caption, weight: .semibold))
-                .foregroundStyle(session.agent.tint)
-                .accessibilityLabel(session.agent.name)   // the tile is what names the agent; VoiceOver hears it too
-                .frame(width: 24, height: 24)
-                .background(RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous).fill(session.agent.tint.opacity(0.12)))
-                .help(session.agent.name)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(session.title).font(.system(size: UI.Size.body, weight: .medium)).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .help("\(session.name)\n\(OpenSession.hint(session))")
-                Text(subtitle)
-                    .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary).lineLimit(1)
-                    .help(store.spawned[session.pid]?.tooltip ?? "")
-            }
-            Spacer(minLength: 6)
-            if let context {
-                HStack(spacing: 8) {
-                    ContextBar(fraction: context.fraction).frame(width: 56)
-                    ContextLabel(context: context)
-                }
-                .help(context.explanation)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(context.accessibilityText)
-            }
-        }
-        .padding(.vertical, 5)   // room above and below the text when the hover fill shows
-        .modifier(OpenSession(session: session))
-    }
-
-    /// "1 more agent", "2 more agents".
-    static func moreAgents(_ n: Int) -> String { n == 1 ? "1 more agent" : "\(n) more agents" }
-
-    /// "Work · Terminal · runs :3000 · 1 more agent". The account leads, so it survives a narrow panel; the Claude tile
-    /// already says which agent it is, so the line doesn't spend room on "Claude Code".
-    private var subtitle: String {
-        let host = HostApp.info(for: session)?.name ?? session.surface
-        let agent = session.agentNote.flatMap { $0 == host ? nil : $0 }
-        return ([session.account, agent, host, store.spawned[session.pid]?.portsText, extra > 0 ? Self.moreAgents(extra) : nil] as [String?])
-            .compactMap { $0 }.joined(separator: " · ")
     }
 }
 

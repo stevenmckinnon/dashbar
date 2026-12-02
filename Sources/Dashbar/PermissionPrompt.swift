@@ -174,20 +174,29 @@ private struct PromptButton: View {
     }
 }
 
-/// A session's row, with its permission prompt under it while one is waiting.
+/// A session's line, its subagents under its title, and its permission prompt while one is waiting.
 struct SessionBlock: View {
     @EnvironmentObject var store: Store
     @Environment(\.inWindow) private var inWindow
     let session: LiveSession
+    /// Off where the page lists the prompt somewhere else (the panel's compact rows), so it shows once.
+    var showsPrompt = true
+    /// Two in an active workspace's card.
+    var titleLines = 1
     var body: some View {
-        SessionLine(session: session, context: store.contexts[session.id])
+        SessionLine(session: session, context: store.contexts[session.id], titleLines: titleLines)
         let agents = store.subagents(for: session)
         if !agents.isEmpty {
-            // The window lists each one; the panel says how many, and opens into the list.
-            if inWindow { SubagentList(agents: agents) } else { SubagentSummary(agents: agents).padding(.leading, 1) }
+            // The window lists each one; the panel says how many, and opens into the list. Both start under the title.
+            Group {
+                if inWindow { SubagentList(agents: agents) }
+                else { SubagentSummary(agents: agents, startsExpanded: DemoData.subagentsOpen) }
+            }
+            .padding(.leading, UI.Row.textInset)
+            .padding(.bottom, UI.Space.xs)
         }
-        if let request = store.permissionRequest(for: session) {
-            PermissionPrompt(request: request).padding(.bottom, 4)
+        if showsPrompt, let request = store.permissionRequest(for: session) {
+            PermissionPrompt(request: request).padding(.vertical, UI.Space.xs)
         }
     }
 }
@@ -197,7 +206,7 @@ struct PermissionPromptList: View {
     let requests: [PermissionRequest]
     var body: some View {
         if !requests.isEmpty {
-            VStack(spacing: 8) {
+            VStack(spacing: UI.gap) {
                 ForEach(requests) { PermissionPrompt(request: $0, showsProject: true) }
             }
         }
