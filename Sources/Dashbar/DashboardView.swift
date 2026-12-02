@@ -127,7 +127,8 @@ struct DashboardView: View {
     }
 
     private var cards: some View {
-        VStack(spacing: UI.gap) {
+        // Label-and-card groups: `sectionGap` between them is wider than a label's gap to its own card.
+        VStack(spacing: UI.sectionGap) {
             if let notice = store.notice { NoticeBanner(text: notice) { store.notice = nil }.transition(.opacity) }
             if let warning = store.formatWarning, tab == .overview || tab == .agents {
                 NoticeBanner(text: warning, dismiss: nil)
@@ -165,8 +166,8 @@ struct DashboardView: View {
             }
         }
         .padding(.horizontal, UI.gutter)
-        .padding(.top, 2)
-        .padding(.bottom, 20)
+        .padding(.top, UI.Space.xs)
+        .padding(.bottom, UI.Space.xl)
     }
 }
 
@@ -241,7 +242,7 @@ struct TabBar: View {
     @Namespace private var pill
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: UI.Space.xxs) {
             ForEach(PanelTab.allCases) { t in
                 let selected = t == selection
                 Button {
@@ -251,12 +252,12 @@ struct TabBar: View {
                     Text(t.title).font(.system(size: UI.Size.caption, weight: selected ? .semibold : .medium))
                     .lineLimit(1)
                     .foregroundStyle(selected ? Color.primary : UI.textSecondary)
-                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .padding(.horizontal, UI.Space.s).padding(.vertical, UI.TabTrack.vertical)
                     .frame(maxWidth: .infinity)
                     .background {
                         if selected {
                             RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous)
-                                .fill(Color.primary.opacity(0.1))
+                                .fill(UI.fillSelected)
                                 .matchedGeometryEffect(id: "pill", in: pill)
                         }
                     }
@@ -268,11 +269,11 @@ struct TabBar: View {
                 .help("\(t.title) (⌘\((PanelTab.allCases.firstIndex(of: t) ?? 0) + 1))")
             }
         }
-        .padding(3)
-        // Kept solid: on the panel's flat background a glass track only adds a faint rim.
-        .background(RoundedRectangle(cornerRadius: UI.innerRadius + 3, style: .continuous).fill(Color.primary.opacity(0.05)))
+        .padding(UI.TabTrack.inset)
+        // Kept solid: on the panel's flat background a glass track only adds a faint rim. Concentric with the pill.
+        .background(RoundedRectangle(cornerRadius: UI.innerRadius + UI.TabTrack.inset, style: .continuous).fill(UI.fillTrack))
         .padding(.horizontal, UI.gutter)
-        .padding(.bottom, 8)
+        .padding(.bottom, UI.Space.s)
     }
 }
 
@@ -359,30 +360,30 @@ struct LiveControls: View {
     /// The window draws pause and refresh itself, grouped with its pin.
     var buttons = true
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: UI.Header.spacing) {
             if store.paused {
                 Text("Paused").font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textSecondary)
             }
             if !store.paused, store.waitingCount > 0 {
-                HStack(spacing: 5) {
+                HStack(spacing: UI.Pill.dotGap) {
                     StatusDot(active: false, waiting: true, size: 6)
                     Text("\(store.waitingCount) \(store.waitingCount == 1 ? "needs" : "need") you")
                 }
                 .font(.system(size: UI.Size.caption, weight: .medium))
                 .foregroundStyle(UI.textAttention)
-                .padding(.horizontal, 8).padding(.vertical, 3)
+                .padding(.horizontal, UI.Pill.horizontal).padding(.vertical, UI.Pill.vertical)
                 .background(Capsule().fill(UI.attention.opacity(0.14)))
                 .fixedSize()
                 .help("An agent has stopped to ask for permission or an answer")
             }
             if !store.paused, store.busyCount > 0 {
-                HStack(spacing: 5) {
+                HStack(spacing: UI.Pill.dotGap) {
                     StatusDot(active: true, size: 6)
                     Text("\(store.busyCount) working")
                 }
                 .font(.system(size: UI.Size.caption, weight: .medium))
                 .foregroundStyle(UI.textSecondary)
-                .padding(.horizontal, 8).padding(.vertical, 3)
+                .padding(.horizontal, UI.Pill.horizontal).padding(.vertical, UI.Pill.vertical)
                 .background(Capsule().fill(UI.working.opacity(0.12)))
                 .fixedSize()   // with two status pills, the title gives way rather than a pill wrapping
             }
@@ -397,7 +398,7 @@ struct LiveButtons: View {
     @Environment(\.touchFriendly) private var touch
     var body: some View {
         // On a touch Mac each button's 30-point hit area already holds the gap, so they sit edge to edge.
-        HStack(spacing: touch ? 0 : 7) {
+        HStack(spacing: touch ? 0 : UI.Header.spacing) {
             IconButton(symbol: store.paused ? "play.fill" : "pause.fill",
                        help: store.paused ? "Resume live updates" : "Pause live updates") {
                 store.paused.toggle()
@@ -412,13 +413,13 @@ struct Header: View {
     @EnvironmentObject var store: Store
     @Environment(\.touchFriendly) private var touch
     var body: some View {
-        HStack(spacing: 7) {
-            BrandMarkView(size: 18)
+        HStack(spacing: UI.Header.spacing) {
+            BrandMarkView(size: UI.Header.brandMark)
             Text("Dashbar").font(.system(size: UI.Size.title, weight: .semibold)).lineLimit(1)
             if BuildInfo.isLocal {
                 Text("Local").font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textSecondary)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(Capsule().fill(Color.primary.opacity(0.1)))
+                    .padding(.horizontal, UI.Pill.horizontal).padding(.vertical, UI.Pill.vertical)
+                    .background(Capsule().fill(UI.fillSelected))
                     .help("A local build, not the installed release")
             }
             Spacer()
@@ -429,11 +430,12 @@ struct Header: View {
                 AppWindow.shared.show(store: store)
                 panel?.orderOut(nil)          // the window takes over from it
             }
-            .padding(.leading, touch ? -7 : 0)   // as in LiveButtons: its hit area holds the gap
+            .padding(.leading, touch ? -UI.Header.spacing : 0)   // as in LiveButtons: its hit area holds the gap
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        // On the surfaces' edge: the brand mark lines up with the tab track and the cards below it.
+        .padding(.horizontal, UI.gutter)
+        .padding(.top, UI.Space.m)
+        .padding(.bottom, UI.Space.s + UI.Space.xxs)
     }
 }
 
@@ -447,8 +449,8 @@ struct BottomBar: View {
     @ObservedObject private var updater = Updater.shared
 
     var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 7) {
+        HStack(spacing: UI.Space.s) {
+            HStack(spacing: UI.Header.spacing) {
                 Image(systemName: "magnifyingglass").font(.system(size: UI.Size.body)).foregroundStyle(UI.textSecondary)
                 TextField(prompt, text: $query)
                     .textFieldStyle(.plain)
@@ -457,8 +459,8 @@ struct BottomBar: View {
                     .onExitCommand { query = "" }
                 if query.isEmpty {
                     Text("⌘K").font(.system(size: UI.Size.micro, weight: .medium, design: .rounded)).foregroundStyle(UI.textSecondary)
-                        .padding(.horizontal, 5).padding(.vertical, 1.5)
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.15)))
+                        .padding(.horizontal, UI.Field.keyCapHorizontal).padding(.vertical, UI.Field.keyCapVertical)
+                        .overlay(RoundedRectangle(cornerRadius: UI.keyCapRadius).strokeBorder(UI.strokeKeyCap))
                 } else {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(UI.textSecondary) }
                         .buttonStyle(PressStyle())
@@ -467,7 +469,7 @@ struct BottomBar: View {
                         .touchTarget()
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
+            .padding(.horizontal, UI.Field.horizontal).padding(.vertical, UI.Field.vertical)
             .modifier(SearchFieldSurface())
             // On a tab with nothing to filter the field steps aside but keeps its room, so the bar (and the panel) stay
             // the same height on every tab.
@@ -503,7 +505,7 @@ struct BottomBar: View {
             .foregroundStyle(UI.textSecondary)
         }
         .padding(.horizontal, UI.gutter)
-        .padding(.vertical, 10)
-        .overlay(alignment: .top) { Divider().opacity(0.5) }
+        .padding(.vertical, UI.Space.s + UI.Space.xxs)
+        .overlay(alignment: .top) { Divider().opacity(UI.dividerOpacity) }
     }
 }

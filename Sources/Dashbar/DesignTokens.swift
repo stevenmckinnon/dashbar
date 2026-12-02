@@ -20,6 +20,86 @@ enum UI {
     /// Two equal columns across the panel.
     static let half: CGFloat = (panelWidth - 2 * gutter - gap) / 2
 
+    /// The spacing scale: every gap and inset in a view comes from here (or from a token built on it).
+    enum Space {
+        static let xxs: CGFloat = 2
+        static let xs: CGFloat = 4
+        static let s: CGFloat = 8
+        static let m: CGFloat = 12
+        static let l: CGFloat = 16
+        static let xl: CGFloat = 20
+    }
+
+    /// The panel's two edges. Surfaces (the tab track, cards, the filter field) and the header's controls sit on
+    /// `gutter`; text inside a card, and the section label above it, start at `contentInset`.
+    static let contentInset: CGFloat = gutter + cardPadding
+    /// From one section's card to the next section's label: larger than `labelGap`, so a label reads with its card.
+    static let sectionGap: CGFloat = Space.l
+    /// From a section label to the top of its card.
+    static let labelGap: CGFloat = 6
+    /// Between blocks inside one card (a list and its footnote, a heading and its rows).
+    static let cardStack: CGFloat = Space.s
+
+    /// One row anatomy for every list: a leading slot, a title over a caption, a trailing value, then a chevron or actions.
+    enum Row {
+        /// The leading slot (monogram, symbol, app icon). Wider content (a port pill) may grow it.
+        static let leading: CGFloat = 28
+        /// From the leading slot to the title.
+        static let leadingGap: CGFloat = 10
+        /// Where a row's title starts, from the card's content edge; dividers between rows start here.
+        static let textInset: CGFloat = leading + leadingGap
+        /// Above and below a row's content.
+        static let vertical: CGFloat = 6
+        /// How far the hover fill reaches past the content on each side, into the card's padding.
+        static let bleed: CGFloat = 6
+        /// Between the title and the caption.
+        static let lineSpacing: CGFloat = Space.xxs
+        /// Between the text, the trailing value, and the chevron or actions.
+        static let trailingGap: CGFloat = Space.s
+        /// A disclosure or forward chevron's width, so trailing values line up whether a row has one or not.
+        static let chevron: CGFloat = 10
+    }
+
+    /// The header's status pills and the "Local" marker.
+    enum Pill {
+        static let horizontal: CGFloat = Space.s
+        static let vertical: CGFloat = 3
+        static let dotGap: CGFloat = 5
+    }
+
+    /// The panel's header: brand mark, title, status pills and buttons.
+    enum Header {
+        /// Between the header's items (and the filter field's).
+        static let spacing: CGFloat = 7
+        static let brandMark: CGFloat = 18
+    }
+
+    /// The tab bar's track and its selected pill (concentric: the track's radius is the pill's plus `inset`).
+    enum TabTrack {
+        static let inset: CGFloat = 3
+        static let vertical: CGFloat = 6
+    }
+
+    /// The filter field in the bottom bar.
+    enum Field {
+        static let horizontal: CGFloat = 10
+        static let vertical: CGFloat = 7
+        static let keyCapHorizontal: CGFloat = 5
+        static let keyCapVertical: CGFloat = 1.5
+    }
+
+    /// Quiet neutral fills and strokes for chrome (never for data or status).
+    /// The tab track and an unfocused field.
+    static let fillTrack = Color.primary.opacity(0.05)
+    /// The selected tab, the "Local" pill.
+    static let fillSelected = Color.primary.opacity(0.10)
+    /// A key cap's outline (⌘K).
+    static let strokeKeyCap = Color.primary.opacity(0.15)
+    /// A key cap's corner.
+    static let keyCapRadius: CGFloat = 4
+    /// A hairline divider's opacity, between rows and above the bottom bar.
+    static let dividerOpacity = 0.5
+
     /// Claude brand only (icons, charts of Claude's data). Never used for status.
     static let claude = Color(red: 0.85, green: 0.47, blue: 0.34)
     /// Claude's colour for meter fills: a deeper step in light mode so the fill keeps 3:1 against `track`

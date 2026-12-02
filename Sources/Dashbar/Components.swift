@@ -82,34 +82,195 @@ private struct KeyboardFocusRing: ViewModifier {
     }
 }
 
+/// A section: its label above a card surface holding only `content`. The signature is the one every card has always
+/// used; `icon` is drawn only when it names an agent (see `IconChip.namesAnAgent`), since a label needs no picture.
 struct Card<Content: View>: View {
     let title: String
     var icon: String? = nil
     var tint: Color = .secondary
     var count: Int?
     var trailing: String?
-    /// A small view at the right of the title row, after `trailing` (the plan limits card's pace key).
+    /// A small view at the right of the label, after `trailing` (the plan limits card's link to Usage).
     var accessory: AnyView? = nil
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
-                if let icon { IconChip(symbol: icon, tint: tint) }
-                Text(title).font(.system(size: UI.Size.body, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)   // VoiceOver's headings rotor jumps between cards
-                if let count, count > 0 { Text("\(count)").font(.system(size: UI.Size.body).monospacedDigit()).foregroundStyle(UI.textSecondary) }
-                Spacer()
-                if let trailing {
-                    Text(trailing).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
-                }
+        VStack(alignment: .leading, spacing: UI.labelGap) {
+            SectionHeader(title: title, count: count, symbol: icon, tint: tint, trailing: trailing) {
                 if let accessory { accessory }
             }
-            content
+            VStack(alignment: .leading, spacing: UI.cardStack) { content }
+                .padding(UI.cardPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .surface()
         }
-        .padding(UI.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
+    }
+}
+
+/// A section's label, outside and above its surface: the title (with a count), and at the right a quiet note and an
+/// optional accessory (a link, a key). Its text starts where the text inside the card below starts (`UI.cardPadding`
+/// in from the card's edge). A symbol is drawn only when it names an agent, in that agent's colour.
+struct SectionHeader<Accessory: View>: View {
+    let title: String
+    var count: Int? = nil
+    var symbol: String? = nil
+    var tint: Color = .secondary
+    var trailing: String? = nil
+    @ViewBuilder var accessory: Accessory
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: UI.Space.xs + UI.Space.xxs) {
+            if let symbol, IconChip.namesAnAgent(symbol) {
+                Image(systemName: symbol)
+                    .font(.system(size: UI.Size.caption, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .accessibilityHidden(true)
+            }
+            Text(title).font(.system(size: UI.Size.body, weight: .semibold))
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)   // VoiceOver's headings rotor jumps between sections
+            if let count, count > 0 {
+                Text("\(count)").font(.system(size: UI.Size.body).monospacedDigit()).foregroundStyle(UI.textSecondary)
+            }
+            Spacer(minLength: UI.Space.s)
+            if let trailing {
+                Text(trailing).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
+                    .lineLimit(1)
+            }
+            accessory
+        }
+        .padding(.horizontal, UI.cardPadding)
+        .frame(maxWidth: .infinity, minHeight: UI.Space.l, alignment: .leading)
+    }
+}
+
+extension SectionHeader where Accessory == EmptyView {
+    init(title: String, count: Int? = nil, symbol: String? = nil, tint: Color = .secondary, trailing: String? = nil) {
+        self.init(title: title, count: count, symbol: symbol, tint: tint, trailing: trailing) { EmptyView() }
+    }
+}
+
+/// One row of a list, the same anatomy everywhere: a leading slot (`UI.Row.leading` wide, or wider when its content
+/// is), a title over a caption, a trailing value in monospaced digits, then actions and a chevron. The whole row takes
+/// a hover fill and a click shape. It is a label, not a button: wrap it in one (or add a gesture) to act on a click.
+/// Its content lines up with the card's content edge; the hover fill reaches `UI.Row.bleed` past it on each side.
+///
+/// `actions` gets whether row actions should show: while hovered, always on a touch Mac (`\.touchFriendly`), and
+/// always in the Dashbar window (`\.inWindow`). Keep their room when hidden (`.opacity`) so the trailing value
+/// doesn't jump.
+struct ListRow<Leading: View, Caption: View, Trailing: View, Actions: View>: View {
+    @Environment(\.touchFriendly) private var touch
+    @Environment(\.inWindow) private var inWindow
+    let title: String
+    var titleTruncation: Text.TruncationMode = .tail
+    var chevron: Chevron = .none
+    /// Draw the hover fill. Off for a row inside something that already highlights.
+    var hovers = true
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var caption: Caption
+    @ViewBuilder var trailing: Trailing
+    @ViewBuilder var actions: (_ revealed: Bool) -> Actions
+    @State private var hover = false
+
+    enum Chevron: Equatable {
+        case none
+        /// Leads somewhere else (another tab, the window).
+        case forward
+        /// Opens in place: points right, turns down while `expanded`.
+        case disclosure(expanded: Bool)
+    }
+
+    var body: some View {
+        HStack(spacing: UI.Row.trailingGap) {
+            HStack(spacing: UI.Row.leadingGap) {
+                leading.frame(minWidth: UI.Row.leading, minHeight: UI.Row.leading)
+                VStack(alignment: .leading, spacing: UI.Row.lineSpacing) {
+                    Text(title).font(.system(size: UI.Size.emphasis, weight: .semibold))
+                        .lineLimit(1).truncationMode(titleTruncation)
+                    caption
+                        .font(.system(size: UI.Size.caption).monospacedDigit())
+                        .foregroundStyle(UI.textSecondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            trailing
+                .font(.system(size: UI.Size.caption).monospacedDigit())
+                .foregroundStyle(UI.textSecondary)
+                .multilineTextAlignment(.trailing)
+                .fixedSize()
+            actions(hover || touch || inWindow)
+            chevronView
+        }
+        .padding(.vertical, UI.Row.vertical)
+        .padding(.horizontal, UI.Row.bleed)
+        .background(RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous)
+            .fill(Color.primary.opacity(hovers && hover ? UI.rowHover : 0)))
+        .contentShape(Rectangle())
+        .padding(.horizontal, -UI.Row.bleed)
+        .onHover { hover = $0 }
+    }
+
+    @ViewBuilder private var chevronView: some View {
+        switch chevron {
+        case .none: EmptyView()
+        case .forward, .disclosure:
+            Image(systemName: "chevron.right")
+                .font(.system(size: UI.Size.micro, weight: .semibold))
+                .foregroundStyle(UI.textSecondary)
+                .rotationEffect(.degrees(chevron == .disclosure(expanded: true) ? 90 : 0))
+                .frame(width: UI.Row.chevron)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension ListRow {
+    /// A row with a plain caption in secondary ink, or in `captionTint` (status colours: working, needs you).
+    init(title: String, caption: String?, captionTint: Color? = nil, titleTruncation: Text.TruncationMode = .tail,
+         chevron: Chevron = .none, hovers: Bool = true,
+         @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing,
+         @ViewBuilder actions: @escaping (_ revealed: Bool) -> Actions) where Caption == ListRowCaption {
+        self.init(title: title, titleTruncation: titleTruncation, chevron: chevron, hovers: hovers,
+                  leading: leading, caption: { ListRowCaption(text: caption, tint: captionTint) },
+                  trailing: trailing, actions: actions)
+    }
+
+    /// The same, with no actions.
+    init(title: String, caption: String?, captionTint: Color? = nil, titleTruncation: Text.TruncationMode = .tail,
+         chevron: Chevron = .none, hovers: Bool = true,
+         @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) where Caption == ListRowCaption, Actions == EmptyView {
+        self.init(title: title, caption: caption, captionTint: captionTint, titleTruncation: titleTruncation,
+                  chevron: chevron, hovers: hovers, leading: leading, trailing: trailing, actions: { _ in EmptyView() })
+    }
+}
+
+extension ListRow where Actions == EmptyView {
+    /// A row with a caption view and no actions.
+    init(title: String, titleTruncation: Text.TruncationMode = .tail, chevron: Chevron = .none, hovers: Bool = true,
+         @ViewBuilder leading: () -> Leading, @ViewBuilder caption: () -> Caption, @ViewBuilder trailing: () -> Trailing) {
+        self.init(title: title, titleTruncation: titleTruncation, chevron: chevron, hovers: hovers,
+                  leading: leading, caption: caption, trailing: trailing, actions: { _ in EmptyView() })
+    }
+}
+
+/// A `ListRow`'s plain caption: nothing when there is no text, so the title centres on the leading slot.
+struct ListRowCaption: View {
+    let text: String?
+    var tint: Color? = nil
+    var body: some View {
+        if let text {
+            if let tint { Text(text).foregroundStyle(tint) } else { Text(text) }
+        }
+    }
+}
+
+/// The hairline between `ListRow`s, starting at the rows' title so the leading slots read as one column.
+struct RowDivider: View {
+    /// From the card's content edge; the default is a `ListRow`'s title.
+    var inset: CGFloat = UI.Row.textInset
+    var body: some View {
+        Divider().opacity(UI.dividerOpacity).padding(.leading, inset)
     }
 }
 
@@ -118,7 +279,12 @@ struct Card<Content: View>: View {
 struct IconChip: View {
     let symbol: String
     let tint: Color
-    private var namesAnAgent: Bool { symbol == "asterisk" || symbol.hasPrefix("chevron.left.forwardslash") || symbol == UI.googleSymbol || symbol == UI.openCodeSymbol || symbol == UI.copilotSymbol }
+    /// Whether `symbol` is an agent's own mark, the only symbol worth colour (and a place beside a section label).
+    static func namesAnAgent(_ symbol: String) -> Bool {
+        symbol == "asterisk" || symbol.hasPrefix("chevron.left.forwardslash") || symbol == UI.googleSymbol
+            || symbol == UI.openCodeSymbol || symbol == UI.copilotSymbol
+    }
+    private var namesAnAgent: Bool { Self.namesAnAgent(symbol) }
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: UI.Size.body, weight: .semibold))
