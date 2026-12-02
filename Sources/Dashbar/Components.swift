@@ -166,6 +166,8 @@ struct ListRow<Leading: View, Caption: View, Trailing: View, Actions: View>: Vie
     var chevron: Chevron = .none
     /// Draw the hover fill. Off for a row inside something that already highlights.
     var hovers = true
+    /// `.monospaced` only when the title is a literal command or folder name.
+    var titleDesign: Font.Design = .default
     @ViewBuilder var leading: Leading
     @ViewBuilder var caption: Caption
     @ViewBuilder var trailing: Trailing
@@ -185,7 +187,7 @@ struct ListRow<Leading: View, Caption: View, Trailing: View, Actions: View>: Vie
             HStack(spacing: UI.Row.leadingGap) {
                 leading.frame(minWidth: UI.Row.leading, minHeight: UI.Row.leading)
                 VStack(alignment: .leading, spacing: UI.Row.lineSpacing) {
-                    Text(title).font(.system(size: UI.Size.emphasis, weight: .semibold))
+                    Text(title).font(.system(size: UI.Size.emphasis, weight: .semibold, design: titleDesign))
                         .lineLimit(1).truncationMode(titleTruncation)
                     caption
                         .font(.system(size: UI.Size.caption).monospacedDigit())

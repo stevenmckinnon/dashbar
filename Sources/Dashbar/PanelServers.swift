@@ -14,22 +14,23 @@ struct ServersCard: View {
         let loose = (includeProjects ? store.devListeners : store.looseServers).filter { matches($0) }
         let others = store.otherListeners.filter { matches($0) }
         if !loose.isEmpty || !others.isEmpty || includeProjects {
-            Card(title: includeProjects ? "Dev servers" : "Servers", icon: "server.rack", tint: .secondary, count: Set(loose.map(\.pid)).count) {
+            Card(title: includeProjects ? "Dev servers" : "Servers", count: Set(loose.map(\.pid)).count) {
                 if loose.isEmpty {
                     EmptyRow(text: query.isEmpty ? "No dev servers running" : "No servers match “\(query)”")
-                }
-                VStack(spacing: 2) {
-                    ForEach(groupedByProcess(loose), id: \.first!.id) { group in
-                        ServerRow(listener: group[0], extraPorts: group.dropFirst().map(\.port))
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(groupedByProcess(loose), id: \.first!.id) { group in
+                            ServerRow(listener: group[0], extraPorts: group.dropFirst().map(\.port))
+                        }
                     }
                 }
                 if !others.isEmpty {
                     DisclosureGroup(isExpanded: Binding(get: { showOthers || !query.isEmpty }, set: { showOthers = $0 })) {
-                        VStack(spacing: 2) { ForEach(others) { ServerRow(listener: $0, compact: true) } }.padding(.top, 4)
+                        VStack(spacing: 0) { ForEach(others) { ServerRow(listener: $0, compact: true) } }
+                            .padding(.top, UI.Space.xs)
                     } label: {
                         Text("Other apps listening (\(others.count))").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
                     }
-                    .padding(.top, loose.isEmpty ? 0 : 4)
                 }
             }
         }
@@ -51,17 +52,22 @@ struct ServersCard: View {
     }
 }
 
+/// One listening process as a `ListRow`: its ports leading (links to localhost), its name over what it is doing, the
+/// memory it holds, then open and stop (stop asks first). `compact` is a non-dev app: grey ports, no caption, stop only.
+/// `inWorkspace` is a row under its project, so the command is the title.
 struct ServerRow: View {
     @EnvironmentObject var store: Store
     let listener: Listener
     var compact = false
     var inWorkspace = false
     var extraPorts: [Int] = []
-    @State private var hover = false
     @State private var confirmStop = false
     @FocusState private var focusedAction: Int?
     @Environment(\.inWindow) private var inWindow
     @Environment(\.touchFriendly) private var touch
+
+    /// The window has room for both, and a touch display has no hover to wait for.
+    private var alwaysShowsActions: Bool { inWindow || touch }
 
     private var starter: LiveSession? {
         listener.startedBy.flatMap { pid in store.sessions.first { $0.pid == pid } }
@@ -87,75 +93,35 @@ struct ServerRow: View {
         ports.count <= max ? (ports, 0) : (Array(ports.prefix(max)), ports.count - max)
     }
 
-    /// The window has room for them, and a touch display has no hover to wait for.
-    private var alwaysShowsActions: Bool { inWindow || touch }
-    /// Actions show on hover, and also whenever one of them holds keyboard focus. The window and touch Macs always show them.
-    private var revealed: Bool { alwaysShowsActions || hover || confirmStop || focusedAction != nil }
+    private var showsMemory: Bool { listener.memory > 0 && !compact }
 
-    private var memoryText: some View {
-        Text(Fmt.bytes(listener.memory)).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
-            .help("Memory this server is using")
+    private var memory: some View {
+        Text(Fmt.bytes(listener.memory)).help("Memory this server is using")
     }
 
+    private var showsCaption: Bool { !compact && (!inWorkspace || listener.isIdle || listener.startedBy != nil) }
+
     var body: some View {
-        HStack(spacing: 9) {
-            // The first two ports and "+N", as workspace rows do, so a server on many ports never pushes its name out.
-            let ports = [listener.port] + extraPorts
-            let chips = Self.portChips(ports)
-            HStack(spacing: 4) {
-                ForEach(chips.shown.map { ":" + String($0) } + (chips.more > 0 ? ["+\(chips.more)"] : []), id: \.self) { label in
-                    Text(verbatim: label)
-                        .font(.system(size: UI.Size.caption, weight: .semibold, design: .rounded).monospacedDigit())
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill((compact ? Color.secondary : UI.textInfo).opacity(compact ? 0.14 : 0.12)))
-                        .foregroundStyle(compact ? UI.textSecondary : UI.textInfo)
-                }
-            }
-            .fixedSize()
-            .help(chips.more > 0 ? "Ports " + ports.map { ":" + String($0) }.joined(separator: ", ") : "")
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel((ports.count == 1 ? "Port " : "Ports ") + ports.map(String.init).joined(separator: ", "))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(inWorkspace ? listener.hint : listener.title)
-                    .font(.system(size: UI.Size.body, weight: .medium, design: inWorkspace ? .monospaced : .default))
-                    .lineLimit(1)
-                if !compact && (!inWorkspace || listener.isIdle || listener.startedBy != nil) {
-                    details.font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary).lineLimit(1)
-                }
-            }
-            Spacer(minLength: 4)
-            if alwaysShowsActions && listener.memory > 0 && !compact && !confirmStop {
-                memoryText.padding(.trailing, 4)
-            }
+        ListRow(title: inWorkspace ? listener.hint : listener.title, titleDesign: inWorkspace ? .monospaced : .default) {
+            ports
+        } caption: {
+            if showsCaption { details }
+        } trailing: {
+            // Beside the actions where they always show; otherwise the actions take its place on hover (below).
+            if alwaysShowsActions && showsMemory && !confirmStop { memory }
+        } actions: { revealed in
+            let shown = revealed || confirmStop || focusedAction != nil
             ZStack(alignment: .trailing) {
-                if listener.memory > 0 && !compact && !alwaysShowsActions {
-                    memoryText.opacity(revealed ? 0 : 1)
+                if !alwaysShowsActions && showsMemory {
+                    memory
+                        .font(.system(size: UI.Size.caption).monospacedDigit())
+                        .foregroundStyle(UI.textSecondary)
+                        .opacity(shown ? 0 : 1)
                 }
-                HStack(spacing: 2) {
-                    if !compact {
-                        IconButton(symbol: "arrow.up.right.square", help: "Open localhost:" + String(listener.port)) {
-                            Launcher.browse(port: listener.port)
-                        }
-                        .focused($focusedAction, equals: 0)
-                    }
-                    if confirmStop {
-                        ConfirmButton(title: "Stop process") { store.stop(listener); confirmStop = false }
-                            .focused($focusedAction, equals: 2)
-                        IconButton(symbol: "xmark", help: "Cancel") { confirmStop = false }
-                    } else {
-                        IconButton(symbol: "stop.circle", help: "Stop process \(listener.pid) on port " + String(listener.port)) { confirmStop = true }
-                            .focused($focusedAction, equals: 1)
-                    }
-                }
-                .opacity(revealed ? 1 : 0)
-                .allowsHitTesting(revealed)
+                actions(revealed: shown)
             }
         }
-        .padding(.vertical, compact ? 2 : 4).padding(.horizontal, 4)
-        .background(RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous)
-            .fill(Color.primary.opacity(hover ? UI.rowHover : 0)))
-        .contentShape(Rectangle())
-        .onHover { hover = $0; if !$0 && focusedAction == nil { confirmStop = false } }
+        .onHover { if !$0 && focusedAction == nil { confirmStop = false } }
         .help("\(listener.cmdline)\n\(listener.cwd)\nPID \(listener.pid) · \(listener.address)"
               + (starter.map { "\nStarted by Claude Code: \($0.name)" } ?? "")
               + (listener.isIdle ? "\nUp over an hour and barely using any CPU, so it's probably safe to stop." : ""))
@@ -167,5 +133,68 @@ struct ServerRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Open in browser") { Launcher.browse(port: listener.port) }
         .accessibilityAction(named: "Stop process") { confirmStop = true }
+    }
+
+    /// The first two ports and "+N", as workspace rows do, so a server on many ports never pushes its name out. A dev
+    /// server's ports are links (blue) to localhost; another app's are grey labels.
+    private var ports: some View {
+        let all = [listener.port] + extraPorts
+        let chips = Self.portChips(all)
+        return HStack(spacing: UI.Space.xs) {
+            ForEach(chips.shown, id: \.self) { port in
+                if compact {
+                    PortPill(label: ":" + String(port), link: false)
+                } else {
+                    Button { Launcher.browse(port: port) } label: { PortPill(label: ":" + String(port), link: true) }
+                        .buttonStyle(PressStyle())
+                        .linkPointer()
+                        .help("Open localhost:" + String(port))
+                        .accessibilityLabel("Port \(port)")
+                        .accessibilityHint("Opens localhost:\(port) in your browser")
+                        .accessibilityAddTraits(.isLink)
+                }
+            }
+            if chips.more > 0 {
+                PortPill(label: "+\(chips.more)", link: false)
+                    .help("Ports " + all.map { ":" + String($0) }.joined(separator: ", "))
+                    .accessibilityLabel("and \(chips.more) more ports: " + all.dropFirst(chips.shown.count).map(String.init).joined(separator: ", "))
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: compact ? .combine : .contain)
+    }
+
+    @ViewBuilder private func actions(revealed: Bool) -> some View {
+        HStack(spacing: UI.Space.xxs) {
+            if !compact {
+                IconButton(symbol: "arrow.up.right.square", help: "Open localhost:" + String(listener.port)) {
+                    Launcher.browse(port: listener.port)
+                }
+                .focused($focusedAction, equals: 0)
+            }
+            if confirmStop {
+                ConfirmButton(title: "Stop process") { store.stop(listener); confirmStop = false }
+                    .focused($focusedAction, equals: 2)
+                IconButton(symbol: "xmark", help: "Cancel") { confirmStop = false }
+            } else {
+                IconButton(symbol: "stop.circle", help: "Stop process \(listener.pid) on port " + String(listener.port)) { confirmStop = true }
+                    .focused($focusedAction, equals: 1)
+            }
+        }
+        .opacity(revealed ? 1 : 0)
+        .allowsHitTesting(revealed)
+    }
+}
+
+/// A port as a small capsule: blue when it opens localhost (blue is kept for links), grey otherwise.
+private struct PortPill: View {
+    let label: String
+    let link: Bool
+    var body: some View {
+        Text(verbatim: label)
+            .font(.system(size: UI.Size.caption, weight: .semibold, design: .rounded).monospacedDigit())
+            .padding(.horizontal, UI.Space.xs + UI.Space.xxs).padding(.vertical, UI.Space.xxs)
+            .background(Capsule().fill((link ? UI.textInfo : Color.secondary).opacity(link ? 0.12 : 0.14)))
+            .foregroundStyle(link ? UI.textInfo : UI.textSecondary)
     }
 }

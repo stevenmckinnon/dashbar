@@ -3,6 +3,9 @@ import AppKit
 
 // MARK: - System tab
 
+/// The Mac at a glance, in a grid of two: CPU and Memory, Network and GPU, Disk and Battery, each a label above a small
+/// surface (its figure, recent samples, then its details), and below them the busiest apps. Compact enough to read
+/// without scrolling far, and every figure the tab has always shown is still here.
 struct SystemPage: View {
     @EnvironmentObject var store: Store
     let query: String
@@ -10,58 +13,60 @@ struct SystemPage: View {
     var body: some View {
         let s = store.system
         let h = store.history
-        VStack(spacing: UI.gap) {
-            // CPU
-            MetricCard(title: "CPU", icon: "cpu", tint: .secondary, trailing: "up \(Fmt.ago(Date().addingTimeInterval(-s.uptime)))",
-                       caption: "\(s.cores) cores · \(s.chip)",
-                       value: "\(Int((s.cpu * 100).rounded()))", unit: "%") {
-                StatRow([("User", "\(Int((s.cpuUser * 100).rounded()))%"),
-                         ("System", "\(Int((s.cpuSystem * 100).rounded()))%"),
-                         ("Load", String(format: "%.2f", s.load[0]))])
-                BarHistory(values: h.cpu, maxValue: 1, label: "CPU, last \(h.cpu.count) samples")
-            }
-            // Memory
-            MetricCard(title: "Memory", icon: "memorychip", tint: .secondary, trailing: nil,
-                       caption: "In use of \(Fmt.bytes(s.memTotal))",
-                       value: Fmt.bytesSplit(s.memUsed, style: .memory).0, unit: Fmt.bytesSplit(s.memUsed, style: .memory).1,
-                       badge: PressureBadge(pressure: s.pressure)) {
-                StatRow([("App", Fmt.bytes(s.memApp)), ("Wired", Fmt.bytes(s.memWired)),
-                         ("Compressed", Fmt.bytes(s.memCompressed))] + (s.swapUsed > 0 ? [("Swap", Fmt.bytes(s.swapUsed))] : []))
-                BarHistory(values: h.memory, maxValue: 1, label: "Memory, last \(h.memory.count) samples")
-            }
-            // Network
-            MetricCard(title: "Network", icon: "network", tint: .secondary, trailing: nil,
-                       caption: "Download", value: Fmt.rate(s.netDown).split(separator: " ").first.map(String.init) ?? "0",
-                       unit: Fmt.rate(s.netDown).split(separator: " ").dropFirst().joined(separator: " ")) {
-                StatRow([("Upload", Fmt.rate(s.netUp)),
-                         ("Peak download", Fmt.rate(h.down.max() ?? 0))])
-                BarHistory(values: h.down, maxValue: nil, label: "Download, last \(h.down.count) samples")
-            }
-            // GPU
-            if let gpu = s.gpu {
-                MetricCard(title: "GPU", icon: "square.stack.3d.up.fill", tint: .secondary, trailing: nil,
-                           caption: s.chip, value: "\(Int((gpu * 100).rounded()))", unit: "%") {
-                    StatRow([("Average", "\(Int(((h.gpu.reduce(0, +) / Double(max(h.gpu.count, 1))) * 100).rounded()))%"),
-                             ("Peak", "\(Int(((h.gpu.max() ?? 0) * 100).rounded()))%")])
-                    BarHistory(values: h.gpu, maxValue: 1, label: "GPU, last \(h.gpu.count) samples")
+        VStack(spacing: UI.sectionGap) {
+            MetricPair {
+                MetricCard(title: "CPU", trailing: s.chip,
+                           value: Self.percent(s.cpu), unit: "%", note: "of \(s.cores) cores",
+                           spoken: "\(Self.percent(s.cpu)) percent of \(s.cores) cores") {
+                    BarHistory(values: h.cpu, maxValue: 1, label: "CPU, last \(h.cpu.count) samples", framed: false)
+                    StatRow([("User", "\(Self.percent(s.cpuUser))%"),
+                             ("System", "\(Self.percent(s.cpuSystem))%"),
+                             ("Load", String(format: "%.2f", s.load[0])),
+                             ("Uptime", Fmt.ago(Date().addingTimeInterval(-s.uptime)))])
+                }
+                let (used, usedUnit) = Fmt.bytesSplit(s.memUsed, style: .memory)
+                MetricCard(title: "Memory", trailing: "in use of \(Fmt.bytes(s.memTotal))",
+                           value: used, unit: usedUnit, spoken: "\(used) \(usedUnit) in use of \(Fmt.bytes(s.memTotal))",
+                           badge: PressureBadge(pressure: s.pressure)) {
+                    BarHistory(values: h.memory, maxValue: 1, label: "Memory, last \(h.memory.count) samples", framed: false)
+                    StatRow([("App", Fmt.bytes(s.memApp)), ("Wired", Fmt.bytes(s.memWired)),
+                             ("Compressed", Fmt.bytes(s.memCompressed))] + (s.swapUsed > 0 ? [("Swap", Fmt.bytes(s.swapUsed))] : []))
                 }
             }
-            // Disk and battery
-            HStack(spacing: UI.gap) {
-                if s.diskTotal > 0 {
-                    // The figure is the free space, so the bar fills the free share, as Battery's fills the charge left.
-                    let free = Double(s.diskFree) / Double(s.diskTotal)
-                    MiniMetric(title: "Disk", icon: "internaldrive", tint: free < 0.10 ? UI.textDanger : UI.meterFill,
-                               value: Self.split(Fmt.driveBytes(s.diskFree)).0, unit: Self.split(Fmt.driveBytes(s.diskFree)).1 + " free",
-                               fraction: free, detail: "of \(Fmt.driveBytes(s.diskTotal))",
-                               spokenValue: "\(Fmt.driveBytes(s.diskFree)) free of \(Fmt.driveBytes(s.diskTotal))")
+            MetricPair {
+                let (down, downUnit) = Self.split(Fmt.rate(s.netDown))
+                MetricCard(title: "Network", trailing: nil, value: down, unit: downUnit, note: "down",
+                           spoken: "Download \(down) \(downUnit)") {
+                    BarHistory(values: h.down, maxValue: nil, label: "Download, last \(h.down.count) samples", framed: false)
+                    StatRow([("Upload", Fmt.rate(s.netUp)), ("Peak download", Fmt.rate(h.down.max() ?? 0))])
                 }
-                if let b = s.battery {
-                    MiniMetric(title: s.charging ? "Battery · charging" : "Battery", icon: s.charging ? "battery.100.bolt" : "battery.75",
-                               tint: b < 20 && !s.charging ? UI.textDanger : UI.meterFill,
-                               value: "\(b)", unit: "%", fraction: Double(b) / 100,
-                               detail: s.batteryMinutes.map { Fmt.minutes($0) + (s.charging ? " to full" : " left") }
-                                   ?? (s.onAC ? "On power" : "Estimating…"))
+                if let gpu = s.gpu {
+                    MetricCard(title: "GPU", trailing: s.chip, value: Self.percent(gpu), unit: "%",
+                               spoken: "\(Self.percent(gpu)) percent") {
+                        BarHistory(values: h.gpu, maxValue: 1, label: "GPU, last \(h.gpu.count) samples", framed: false)
+                        StatRow([("Average", "\(Self.percent(h.gpu.reduce(0, +) / Double(max(h.gpu.count, 1))))%"),
+                                 ("Peak", "\(Self.percent(h.gpu.max() ?? 0))%")])
+                    }
+                }
+            }
+            if s.diskTotal > 0 || s.battery != nil {
+                MetricPair {
+                    if s.diskTotal > 0 {
+                        // The figure is the free space, so the bar fills the free share, as Battery's fills the charge left.
+                        let free = Double(s.diskFree) / Double(s.diskTotal)
+                        let (value, unit) = Self.split(Fmt.driveBytes(s.diskFree))
+                        MiniMetric(title: "Disk", tint: free < 0.10 ? UI.textDanger : UI.meterFill,
+                                   value: value, unit: unit + " free",
+                                   fraction: free, detail: "of \(Fmt.driveBytes(s.diskTotal))",
+                                   spokenValue: "\(Fmt.driveBytes(s.diskFree)) free of \(Fmt.driveBytes(s.diskTotal))")
+                    }
+                    if let b = s.battery {
+                        MiniMetric(title: s.charging ? "Battery · charging" : "Battery",
+                                   tint: b < 20 && !s.charging ? UI.textDanger : UI.meterFill,
+                                   value: "\(b)", unit: "%", fraction: Double(b) / 100,
+                                   detail: s.batteryMinutes.map { Fmt.minutes($0) + (s.charging ? " to full" : " left") }
+                                       ?? (s.onAC ? "On power" : "Estimating…"))
+                    }
                 }
             }
             BusiestApps(apps: store.topApps, query: query)
@@ -75,40 +80,77 @@ extension SystemPage {
         let parts = s.split(separator: " ", maxSplits: 1)
         return (String(parts.first ?? ""), parts.count > 1 ? String(parts[1]) : "")
     }
+
+    /// 0.342 → "34".
+    static func percent(_ fraction: Double) -> String { "\(Int((fraction * 100).rounded()))" }
 }
 
+/// Two tiles side by side at the same height (the taller one's); one tile alone takes the whole width.
+private struct MetricPair<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        HStack(alignment: .top, spacing: UI.gap) { content }
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// One system figure as a section: its label (with the hardware it measures at the right) above a surface holding the
+/// figure, its recent samples and its details (`content`). Fills its row's height, so tiles side by side line up.
 struct MetricCard<Badge: View, Content: View>: View {
     let title: String
-    let icon: String
-    let tint: Color
     let trailing: String?
-    let caption: String
     let value: String
     let unit: String
+    /// A quiet word after the unit ("down").
+    var note: String?
+    /// The figure as VoiceOver reads it.
+    let spoken: String
     var badge: Badge
     @ViewBuilder var content: Content
 
-    init(title: String, icon: String, tint: Color, trailing: String?, caption: String, value: String, unit: String,
+    init(title: String, trailing: String?, value: String, unit: String, note: String? = nil, spoken: String,
          badge: Badge = EmptyView(), @ViewBuilder content: () -> Content) {
-        self.title = title; self.icon = icon; self.tint = tint; self.trailing = trailing
-        self.caption = caption; self.value = value; self.unit = unit; self.badge = badge; self.content = content()
+        self.title = title; self.trailing = trailing; self.value = value; self.unit = unit
+        self.note = note; self.spoken = spoken; self.badge = badge; self.content = content()
     }
 
     var body: some View {
-        Card(title: title, icon: icon, tint: tint, count: nil, trailing: trailing) {
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(caption).font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary).lineLimit(1)
-                    HStack(alignment: .lastTextBaseline, spacing: 3) {
-                        Text(value).font(.system(size: 30, weight: .semibold, design: .rounded).monospacedDigit())
-                        Text(unit).font(.system(size: UI.Size.emphasis, weight: .semibold)).foregroundStyle(UI.textSecondary)
-                        Spacer()
-                        badge
-                    }
+        VStack(alignment: .leading, spacing: UI.labelGap) {
+            SectionHeader(title: title, trailing: trailing)
+            VStack(alignment: .leading, spacing: UI.cardStack) {
+                HStack(alignment: .center, spacing: UI.Space.s) {
+                    MetricFigure(value: value, unit: unit, note: note)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(title)
+                        .accessibilityValue(spoken)
+                    Spacer(minLength: 0)
+                    badge
                 }
                 content
             }
+            .padding(UI.cardPadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .surface()
         }
+        .frame(minWidth: 0, maxWidth: .infinity)   // equal halves, whatever each label's length
+    }
+}
+
+/// A figure in the tile style: the number large, its unit (and a note) small beside it on the same baseline.
+private struct MetricFigure: View {
+    let value: String
+    let unit: String
+    var note: String? = nil
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: UI.Space.xs) {
+            Text(value).font(.system(size: UI.Size.numeral, weight: .semibold, design: .rounded).monospacedDigit())
+            Text(unit).font(.system(size: UI.Size.caption, weight: .semibold)).foregroundStyle(UI.textSecondary)
+            if let note {
+                Text(note).font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 
@@ -127,23 +169,29 @@ struct PressureBadge: View {
         Label(pressure.label, systemImage: symbol)
             .font(.system(size: UI.Size.caption, weight: .semibold))
             .foregroundStyle(color)
-            .padding(.horizontal, 8).padding(.vertical, 3)
+            .padding(.horizontal, UI.Pill.horizontal).padding(.vertical, UI.Pill.vertical)
             .background(Capsule().fill(pressure == .warning ? UI.attention.opacity(0.16) : pressure == .normal ? Color.primary.opacity(0.07) : color.opacity(0.14)))
+            .fixedSize()
             .help("Memory pressure: how hard macOS is working to find free memory. Normal is fine even when usage looks high.")
+            .accessibilityLabel("Memory pressure \(pressure.label)")
     }
 }
 
+/// A tile's details as a short table: the name at the left, its value at the right in monospaced digits.
 struct StatRow: View {
     let items: [(String, String)]
     init(_ items: [(String, String)]) { self.items = items }
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        VStack(alignment: .leading, spacing: UI.Space.xxs) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.0).font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
-                    Text(item.1).font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit()).lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: UI.Space.s) {
+                    Text(item.0).foregroundStyle(UI.textSecondary)
+                    Spacer(minLength: 0)
+                    Text(item.1).fontWeight(.semibold).monospacedDigit()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .font(.system(size: UI.Size.caption))
+                .lineLimit(1)
+                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -156,13 +204,15 @@ struct BarHistory: View {
     /// Fixed scale (e.g. 1 for percentages); nil scales to the largest value shown.
     let maxValue: Double?
     let label: String
-    var height: CGFloat = 32
+    var height: CGFloat = 24
+    /// Drawn on its own quiet well; off where the chart already sits on a tile's surface.
+    var framed = true
 
     var body: some View {
         let n = SystemHistory.length
         let peak = maxValue ?? max(values.max() ?? 0, 1)
         GeometryReader { g in
-            let spacing: CGFloat = 2
+            let spacing: CGFloat = UI.Space.xxs
             let w = max(1, (g.size.width - spacing * CGFloat(n - 1)) / CGFloat(n))
             HStack(alignment: .bottom, spacing: spacing) {
                 ForEach(0..<n, id: \.self) { i in
@@ -176,16 +226,18 @@ struct BarHistory: View {
             .frame(height: height, alignment: .bottom)
         }
         .frame(height: height)
-        .padding(.horizontal, 8).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous).fill(Color.primary.opacity(0.04)))
+        .padding(.horizontal, framed ? UI.Space.s : 0).padding(.vertical, framed ? UI.Space.xs + UI.Space.xxs : 0)
+        .background(RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous).fill(Color.primary.opacity(framed ? 0.04 : 0)))
         .accessibilityElement()
         .accessibilityLabel(label)
     }
 }
 
+/// Disk or battery: a label above a surface with the figure, a note at the right ("of 994 GB", "5h 20m left") and a
+/// meter. `tint` is the meter's fill: neutral, red when nearly out.
 struct MiniMetric: View {
     let title: String
-    let icon: String
+    var icon: String? = nil
     let tint: Color
     let value: String
     let unit: String
@@ -195,63 +247,75 @@ struct MiniMetric: View {
     var spokenValue: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
-                IconChip(symbol: icon, tint: tint)
-                Text(title).font(.system(size: UI.Size.body, weight: .semibold)).lineLimit(1)
-            }
-            HStack(alignment: .lastTextBaseline, spacing: 3) {
-                Text(value).font(.system(size: UI.Size.numeral, weight: .semibold, design: .rounded).monospacedDigit())
-                Text(unit).font(.system(size: UI.Size.caption, weight: .semibold)).foregroundStyle(UI.textSecondary).lineLimit(1)
-            }
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(UI.track)
-                    Capsule().fill(tint).frame(width: Meter.width(fraction, in: g.size.width, minimum: 3))
+        VStack(alignment: .leading, spacing: UI.labelGap) {
+            SectionHeader(title: title)
+            VStack(alignment: .leading, spacing: UI.cardStack) {
+                HStack(alignment: .firstTextBaseline, spacing: UI.Space.s) {
+                    MetricFigure(value: value, unit: unit)
+                    Spacer(minLength: 0)
+                    Text(detail).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
+                        .lineLimit(1)
                 }
+                MetricMeter(fraction: fraction, tint: tint)
             }
-            .frame(height: 5)
-            Text(detail).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary).lineLimit(1)
+            .padding(UI.cardPadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .surface()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue((spokenValue ?? "\(value) \(unit)") + ", " + detail)
         }
-        .padding(UI.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue((spokenValue ?? "\(value) \(unit)") + ", " + detail)
+        .frame(minWidth: 0, maxWidth: .infinity)   // equal halves beside the other tile
     }
 }
 
+/// A thin neutral meter on the track colour.
+private struct MetricMeter: View {
+    let fraction: Double
+    var tint: Color = UI.meterFill
+    static let thickness: CGFloat = 5
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(UI.track)
+                Capsule().fill(tint).frame(width: Meter.width(fraction, in: g.size.width, minimum: 3))
+            }
+        }
+        .frame(height: Self.thickness)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The apps using the most CPU right now, as `ListRow`s: the app's icon, its name, and its share of all CPU as a meter
+/// (scaled to the busiest) and a figure.
 struct BusiestApps: View {
     let apps: [AppUsage]
     let query: String
+    /// The meter's length, so the figures line up down the list.
+    private static let meterWidth: CGFloat = 64
 
     var body: some View {
         let q = query.lowercased().trimmingCharacters(in: .whitespaces)
         let shown = q.isEmpty ? apps : apps.filter { $0.name.lowercased().contains(q) }
         let peak = max(shown.first?.cpu ?? 0, 0.01)
-        Card(title: "Busiest right now", icon: "flame", tint: .secondary, count: nil, trailing: "share of all CPU") {
+        Card(title: "Busiest right now", count: nil, trailing: "share of all CPU") {
             if apps.isEmpty {
                 EmptyRow(text: "Measuring… this fills in after a few seconds.")
             } else if shown.isEmpty {
                 EmptyRow(text: "No busy apps match “\(query)”")
             } else {
-                VStack(spacing: 6) {
+                VStack(spacing: 0) {
                     ForEach(shown) { app in
-                        HStack(spacing: 9) {
-                            AppIcon(path: app.appPath)
-                            Text(app.name).font(.system(size: UI.Size.body, weight: .medium)).lineLimit(1)
-                            Spacer(minLength: 8)
-                            GeometryReader { g in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(UI.track)
-                                    Capsule().fill(UI.meterFill).frame(width: Meter.width(app.cpu / peak, in: g.size.width, minimum: 3))
-                                }
+                        ListRow(title: app.name, caption: nil, hovers: false) {
+                            AppIcon(path: app.appPath, size: UI.Row.leading - UI.Space.xs)
+                        } trailing: {
+                            HStack(spacing: UI.Space.s) {
+                                MetricMeter(fraction: app.cpu / peak).frame(width: Self.meterWidth)
+                                Text(String(format: "%.1f%%", app.cpu * 100))
+                                    .font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(.primary)
+                                    .frame(minWidth: UI.Row.leading + UI.Space.l, alignment: .trailing)
                             }
-                            .frame(width: 70, height: 5)
-                            Text(String(format: "%.1f%%", app.cpu * 100))
-                                .font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit())
-                                .frame(width: 48, alignment: .trailing)
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(String(format: "%@, %.1f percent of CPU", app.name, app.cpu * 100))
@@ -265,6 +329,7 @@ struct BusiestApps: View {
 /// The app's own icon when it lives in a bundle, a terminal glyph for command-line tools.
 struct AppIcon: View {
     let path: String?
+    var size: CGFloat = 20
     private static var cache: [String: NSImage] = [:]
 
     var body: some View {
@@ -272,13 +337,14 @@ struct AppIcon: View {
             if let path {
                 Image(nsImage: Self.icon(for: path)).resizable()
             } else {
+                // Inset like an app icon's own artwork, so the glyph's tile sits with the icons around it.
                 Image(systemName: "terminal").font(.system(size: UI.Size.caption, weight: .semibold))
                     .foregroundStyle(UI.textSecondary)
-                    .frame(width: 20, height: 20)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.08)))
+                    .frame(width: size * 0.82, height: size * 0.82)
+                    .background(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous).fill(Color.primary.opacity(0.08)))
             }
         }
-        .frame(width: 20, height: 20)
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 
