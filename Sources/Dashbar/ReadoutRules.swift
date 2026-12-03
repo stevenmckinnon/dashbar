@@ -696,6 +696,8 @@ enum ReadoutRules {
         var watts: Double? = nil
         var averageWatts: Double? = nil
         var cpuTrace: [Double] = []
+        /// Fewer than two CPU samples yet: the CPU cell says so rather than show a zero.
+        var measuring = false
     }
 
     /// "Three subagents running, one done.", "One subagent running.", "Two subagents done.", or "".
@@ -735,7 +737,8 @@ enum ReadoutRules {
         let cells = [
             w.started.map { Readout.Cell(label: "Uptime", value: Fmt.span(Int(now.timeIntervalSince($0))), note: "since \(format.time($0))") }
                 ?? Readout.Cell(label: "Uptime", value: "—"),
-            Readout.Cell(label: "CPU", value: "\(Int(w.cpu.rounded()))", unit: "%", note: "peak \(Int(w.cpuPeak.rounded()))%"),
+            w.measuring ? Readout.Cell(label: "CPU", value: "—", note: "measuring")
+                : Readout.Cell(label: "CPU", value: "\(Int(w.cpu.rounded()))", unit: "%", note: "peak \(Int(w.cpuPeak.rounded()))%"),
             Readout.Cell(label: "Memory", value: mv, unit: mu, note: "\(w.processes) \(w.processes == 1 ? "process" : "processes")"),
             w.watts.map { wt in
                 Readout.Cell(label: "Energy", value: watts(wt), unit: "W",
@@ -767,6 +770,21 @@ enum ReadoutRules {
         var days: [Day]
         /// The day picked on the chart (an index into `days`), or nil for the whole range.
         var selected: Int? = nil
+
+        /// The days, newest first, from each shown tool's day ledger (`UsageHistory.days`, oldest first), in the order
+        /// given. `priced` false is a plan-billed tool (GitHub Copilot): its tokens count, its cost is always 0.
+        static func days(_ tools: [(name: String, history: UsageHistory, priced: Bool)]) -> [Day] {
+            let longest = tools.map(\.history.days.count).max() ?? 0
+            return (0..<longest).map { back in
+                var date: Date?
+                let parts = tools.map { t -> Tool in
+                    let d = t.history.days.count > back ? t.history.days[t.history.days.count - 1 - back] : nil
+                    if date == nil { date = d?.date }
+                    return Tool(name: t.name, tokens: d?.tokens ?? 0, cost: t.priced ? d?.cost ?? 0 : 0)
+                }
+                return Day(date: date ?? .distantPast, tools: parts, cost: parts.reduce(0) { $0 + $1.cost })
+            }
+        }
     }
 
     static func history(_ h: HistoryInput, format: ReadoutFormat = .current) -> Readout {

@@ -213,6 +213,39 @@ import Testing
         #expect(h.models.first?.name == "Opus" && h.models.first?.cost == 5.5)
         #expect(h.unpriced == ["mystery"])
         #expect(book.summary(found: true).history == h)
+
+        // The 7-day ranking counts only its own days: "a" (today) and "b" (today and 2 days ago), not day 29's mystery.
+        let week = h.ranks(days: 7)
+        #expect(week.projects.map(\.name) == ["b", "a"] && week.projects.first?.value == 350)
+        #expect(week.unpriced.isEmpty && week.models.map(\.name) == ["Opus", "Sonnet"])
+        #expect(h.ranks(days: 30) == UsageHistory.Ranks(projects: h.projects, models: h.models, unpriced: h.unpriced))
+        #expect(h.newestFirst(3).map(\.tokens) == [150, 0, 300])
+    }
+
+    /// History offers only ranges its data covers: usage is kept 30 days, so never 90.
+    @Test func historyRangesAreOnlyThoseTheDataCovers() {
+        #expect(HistoryRange.offered() == [7, 30])
+        #expect(HistoryRange.offered(usageDays: 90, planDays: 90) == [7, 30, 90])
+        #expect(HistoryRange.offered(usageDays: 90, planDays: 30) == [7, 30])
+        #expect(HistoryRange.clamp(90) == 30 && HistoryRange.clamp(7) == 7)
+    }
+
+    @Test func perDayScaleIsARoundFigure() {
+        #expect(HistoryRange.niceScale(0) == 1)
+        #expect(HistoryRange.niceScale(170_000_000) == 200_000_000)
+        #expect(HistoryRange.niceScale(200_000_000) == 200_000_000)
+        #expect(HistoryRange.niceScale(210_000_000) == 500_000_000)
+        #expect(HistoryRange.niceScale(600) == 1000)
+        #expect(HistoryRange.niceScale(1) == 1)
+    }
+
+    @Test func peakSummaryWords() {
+        let hit = PlanHistory.Summary(count: 58, hits: 2, near: 0, medianPeak: 48)
+        #expect(hit.words.map(\.text).joined() == "58 windows · hit the limit in 2 · typical peak 48%")
+        #expect(hit.words[1].tone == .problem)
+        let near = PlanHistory.Summary(count: 1, hits: 0, near: 1, medianPeak: 92.4)
+        #expect(near.words.map(\.text).joined() == "1 window · never hit the limit · came within 10% in 1 · typical peak 92%")
+        #expect(near.words.contains { $0.tone == .attention } && !near.words.contains { $0.tone == .problem })
     }
 
     /// Each calendar day gets its own bar across a clock change, late in the evening and just after midnight. Pinned
