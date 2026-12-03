@@ -6,10 +6,10 @@
     overflow: hidden;
     background: transparent;
     border-radius: 14px 14px 0 0;
-    --dp-bar: #1f2427;
+    /* The page's neutral menu bar (styles.css --menubar), dark in both themes as the Mac's is over a dark desktop */
+    --dp-bar: var(--menubar);
     --dp-bar-ink: rgba(255, 255, 255, 0.3);
   }
-  & .ss-stage[data-theme="dark"] { --dp-bar: #0d1011; }
 
   /* ---------- The menu bar ---------- */
   .dp-menubar {
