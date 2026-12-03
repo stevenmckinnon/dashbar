@@ -1,266 +1,119 @@
-/* Layout for the five feature demos. Cards, limits and servers come from dashbar-demo.css. */
+/* The six feature demos (FeatureDemos.tsx): each a crop of the Instrument panel. The panel's parts come from
+   instrument.css (in- classes); this file only frames the crop and stages each story (fd- classes). */
+
+/* The stage grows to fill its column, but not past about 1.3 times the panel's points: on a one-column page the
+   demo would otherwise double in size. */
+.fd.ss-fit { max-width: 600px; }
+
 .fd {
   & .ss-stage {
     overflow: hidden;
     background: transparent;
   }
-  .fd-box {
+
+  /* The panel: 420 wide, 16 in from the stage's edges so it lines up with the copy. Its edge is a hairline, nothing
+     at rest. Without a set height it runs off the bottom of the stage: a crop of a longer tab. */
+  .fd-panel {
     position: absolute;
-    inset: 16px 16px auto;
-    display: grid;
-    gap: 8px;
-    align-content: start;
-  }
-  .fd-box { grid-template-rows: none; }
-  .fd-pct {
-    opacity: 0;
-    transition: opacity 0.3s ease;
-  }
-  .fd-pct[data-show] { opacity: 1; }
-
-  .fd-in {
-    opacity: 0;
-    transform: translateY(8px);
-    will-change: transform;
-    transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.25, 0.8, 0.25, 1);
-  }
-  .fd-in[data-show] {
-    opacity: 1;
-    transform: none;
-  }
-
-  /* Compact: the context meter drops under the session so the name keeps its line */
-  .fd-box[data-layout="compact"] .dd-session {
-    flex-wrap: wrap;
-  }
-  .fd-box[data-layout="compact"] .dd-context {
-    margin-left: 34px;
-  }
-  .fd-box[data-layout="compact"] .dd-srv > .dd-faint {
-    display: none;
-  }
-
-  /* System */
-  .fd-tiles {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-  }
-  .fd-tile {
-    padding: 12px 14px 14px;
-  }
-  .fd-tile-top {
-    font-size: 12px;
-    color: var(--ss-text);
-  }
-  .fd-tile strong {
-    display: block;
-    margin-top: 4px;
-    font-size: 22px;
-    line-height: 1.1;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    font-variant-numeric: tabular-nums;
-    color: var(--ss-text-strong);
-  }
-  .fd-tile strong {
-    opacity: 0;
-    transition: opacity 0.3s ease;
-  }
-  .fd-tile strong[data-show] { opacity: 1; }
-  .fd-tile strong small {
-    margin-left: 4px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--ss-text);
-    letter-spacing: 0;
-  }
-  /* Neutral, as the app draws its system charts: teal would say Codex */
-  .fd-tile-chart {
-    margin-top: 8px;
-    color: var(--ss-icon);
-  }
-  .fd-app {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 96px 40px;
-    align-items: center;
-    gap: 10px;
-    height: 34px;
-    font-size: 13px;
-    color: var(--ss-text-strong);
-  }
-  .fd-app .dd-faint {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-  .fd-track {
-    height: 6px;
-    border-radius: 3px;
-    background: var(--ss-ink-3);
+    left: 16px;
+    top: 16px;
+    width: 420px;
+    border-radius: var(--in-r-panel);
     overflow: hidden;
   }
-  .fd-track i {
-    display: block;
-    height: 100%;
-    border-radius: 3px;
-    background: var(--ss-icon);
-    transition: width 0.9s cubic-bezier(0.25, 0.8, 0.25, 1);
+  .fd-panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--in-hair);
+    pointer-events: none;
   }
 
-  /* Clean-up */
-  .fd-folder {
+  /* A panel with its footer: the readout, the table (cut off where the panel ends) and what is pinned under it */
+  .fd-col { height: 100%; display: flex; flex-direction: column; }
+  .fd-body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  .fd-table { padding: 8px var(--in-gutter) 0; }
+
+  /* Usage's range row and a tool's block (as the hero's) */
+  .fd-range {
+    height: 22px;
+    padding: 0 var(--in-gutter);
     display: flex;
     align-items: center;
-    gap: 12px;
-    height: 40px;
+    justify-content: space-between;
+    font-size: var(--in-l2);
+    color: var(--in-text3);
+    box-shadow: inset 0 1px 0 var(--in-hair);
   }
-}
+  .fd-range-pick { height: 100%; display: flex; gap: 10px; color: var(--in-text2); }
+  .fd-range-pick > * { position: relative; display: flex; align-items: center; }
+  .fd-range-pick b { font-weight: 500; color: var(--in-text); }
+  .fd-range-pick b::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -0.75px;
+    width: 16px;
+    height: 1.5px;
+    margin-left: -8px;
+    border-radius: 1px;
+    background: var(--in-text);
+  }
+  .fd-block {
+    padding: 12px var(--in-gutter) 4px;
+    box-shadow: inset 0 1px 0 var(--in-hair);
+  }
+  .fd-block-h { height: 26px; display: flex; align-items: center; gap: 6px; }
+  .fd-block-h b { font-size: var(--in-l3); font-weight: 600; }
+  .fd-history { margin-left: auto; margin-right: -6px; color: var(--in-text2); }
+  .fd-history svg { width: 22px; height: 22px; }
+  .fd-today { margin-top: 4px; }
 
-.fd .fd-fill { padding-bottom: 18px; }
-
-.fd {
-  & .dd-verdict[data-attention] { color: var(--ss-warning-text); }
-
-  /* ---------- A permission prompt under its session ---------- */
-  .fd-ask {
+  /* Something opening under a row or a Today row */
+  .fd-fold {
     display: grid;
     grid-template-rows: 0fr;
     opacity: 0;
     transition: grid-template-rows 0.45s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.3s ease;
   }
-  .fd-ask[data-open] {
-    grid-template-rows: 1fr;
-    opacity: 1;
-  }
-  .fd-ask-in { min-height: 0; overflow: hidden; }
-  .fd-ask-box {
-    margin-top: 12px;
-    padding: 12px 14px;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--ss-warning) 9%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ss-warning) 45%, transparent);
-  }
-  .fd-ask-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--ss-warning-text);
-  }
-  .fd-ask-head b {
-    flex: 1;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ss-text-strong);
-  }
-  .fd-ask-head .dd-faint { font-variant-numeric: tabular-nums; }
-  .fd-ask-code {
-    margin-top: 10px;
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: var(--ss-ink-2);
-    color: var(--ss-text-strong);
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-  }
-  .fd-ask-why {
-    display: block;
-    margin-top: 8px;
-    font-size: 12px;
-    color: var(--ss-text);
-  }
-  .fd-ask-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 10px;
-  }
-  .fd-ask-btn {
-    display: inline-flex;
-    align-items: center;
-    height: 28px;
-    padding: 0 12px;
-    border-radius: 999px;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ss-text-strong);
-    background: var(--ss-ink-2);
-  }
-  .fd-ask-allow { background: color-mix(in srgb, var(--ss-text-strong) 82%, transparent); color: var(--ss-canvas); }
-  .fd-ask-open {
-    margin-left: auto;
-    font-size: 12.5px;
-    color: var(--ss-text);
-    white-space: nowrap;
-  }
+  .fd-fold[data-open] { grid-template-rows: 1fr; opacity: 1; }
+  .fd-fold-in { min-height: 0; overflow: hidden; }
+  .fd-unfold { overflow: hidden; animation: fd-unfold 0.45s cubic-bezier(0.25, 0.8, 0.25, 1) both; }
 
-  /* ---------- Usage and the cost estimate ---------- */
-  .fd-ranks {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 18px;
-    margin-top: 10px;
+  /* A state that replaces the table's rows (a prompt arriving, then answered) */
+  .fd-swap { animation: fd-swap 0.3s ease both; }
+
+  /* Rows arriving one after another */
+  .fd-arrive {
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.25, 0.8, 0.25, 1);
   }
-  .fd-box[data-layout="compact"] .fd-ranks { grid-template-columns: 1fr; }
-  .fd-rank { display: grid; gap: 6px; align-content: start; }
-  .fd-rank-title { font-size: 10px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ss-text); }
-  .fd-rank-line {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    font-size: 12.5px;
-  }
-  .fd-rank-line b { font-weight: 500; color: var(--ss-text-strong); white-space: nowrap; }
-  .fd-rank-line .dd-faint { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .fd-rank-bar {
-    display: block;
-    height: 3px;
-    margin-top: 3px;
-    border-radius: 2px;
-  }
-  .fd-rank-bar i {
-    display: block;
-    height: 100%;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--dd-claude) 60%, transparent);
-    transition: width 0.8s cubic-bezier(0.25, 0.8, 0.25, 1);
-  }
+  .fd-arrive[data-show] { opacity: 1; transform: none; }
+
+  /* System: the metric rows stand on hairlines */
+  .fd-metrics { padding-top: 4px; }
+  .fd-metrics > .fd-arrive + .fd-arrive { box-shadow: inset 0 1px 0 var(--in-hair); }
+
+  /* Plan limits: the verdicts arrive after the runways have drawn */
+  .fd-verdicts .in-runway-verdict { opacity: 0; transform: translateY(2px); transition: opacity 0.4s ease, transform 0.4s ease; }
+  .fd-verdicts[data-on] .in-runway-verdict { opacity: 1; transform: none; }
+
+  /* A pill being pressed */
+  .in-pill[data-pressed] { opacity: 0.7; }
 }
 
-/* Grid items may shrink below their content, so a long server command is cut off rather than widening the card */
-.fd .fd-box > *,
-.fd .fd-clip > * { min-width: 0; }
-.fd .fd-box[data-layout="compact"] .dd-now-top small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.fd {
-  .fd-head-end { margin-left: auto; font-size: 12px; color: var(--ss-text); font-variant-numeric: tabular-nums; }
-  .fd-app b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-
-  /* Clean-up: a row's Trash button shows on hover, then asks once */
-  .fd-folder { padding: 0 4px; border-radius: 8px; transition: background 0.2s ease; }
-  .fd-folder[data-hover] { background: var(--ss-ink-2); }
-  .fd-folder-icon { flex: none; width: 16px; color: var(--ss-icon); }
-  .fd-trash { display: grid; place-items: center; width: 22px; color: var(--ss-icon); opacity: 0; transition: opacity 0.2s ease; }
-  .fd-trash[data-show] { opacity: 1; }
-  .fd-confirm {
-    padding: 4px 9px;
-    border-radius: 7px;
-    font-size: 12px;
-    font-weight: 600;
-    white-space: nowrap;
-    color: var(--ss-danger-text);
-    background: var(--ss-danger-soft);
-  }
-  .fd-note { display: block; margin-top: 6px; font-size: 11px; color: var(--ss-text); }
+@keyframes fd-unfold {
+  from { max-height: 0; opacity: 0; }
+  to { max-height: 140px; opacity: 1; }
+}
+@keyframes fd-swap {
+  from { opacity: 0.4; }
+  to { opacity: 1; }
 }
 
-/* The system charts in the app's greys: past samples quiet, the latest one dark */
-.fd .fd-tile-chart .ss-chart .ss-chart__bar { fill: var(--ss-ink-5); }
-.fd .fd-tile-chart .ss-chart .ss-chart__bar:last-of-type { fill: var(--ss-text-strong); }
-
-/* Compact, as the panel's compact design: the context readout, the fourth action and the servers' memory go,
-   so names and statuses keep one line */
-.fd .fd-box[data-layout="compact"] .dd-context,
-.fd .fd-box[data-layout="compact"] .dd-wide-only,
-.fd .fd-box[data-layout="compact"] .dd-ws-end small[data-port-note] { display: none; }
-.fd .fd-box[data-layout="compact"] .dd-ws .dd-grow small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) {
+  .fd .fd-fold, .fd .fd-arrive, .fd .in-runway-verdict { transition: none; }
+  .fd .fd-unfold, .fd .fd-swap { animation: none; }
+}

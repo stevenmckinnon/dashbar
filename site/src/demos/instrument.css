@@ -62,6 +62,28 @@
    .in-footer         36 tall under a hairline, 4 above it: .in-keys, then .in-link-btn ("7 GB rebuildable ›") and icons.
    .in-glyph          A tool glyph, 12 square, in its tool colour: [data-tool=claude|codex|google|opencode|copilot|server].
    .in-mono           SF Mono (row numbers, commands).  .in-num tabular digits.
+
+   FEATURE PARTS (the "Feature parts" section at the end of this file; React parts at the end of Instrument.tsx)
+   .in-band           The readout's band (27 tall, 8 above the cells' 10): CountdownRuler or Trace's <svg> inside it.
+                      .in-band-tags (11 tall, l1 text3): "asked", "times out at 1:00", and .in-band-now (amber, semibold).
+   .in-say-whole      On a wrapper round a Readout whose sentence is one sentence over two lines (both lines primary).
+   .in-row[data-hl]   A row's fill while open, hovered or selected (fill-hover, radius 7, 8 past the content each side).
+   .in-row-actions    Quick actions in the value's place while a row is open: .in-iconbtn (24, 14 glyph), 4 past the edge.
+   .in-prompt         A permission prompt under its row (8 above, 12 under): .in-command (inset fill, radius 6, 6 / 8)
+                      holding .in-command-text (11 mono, primary) and .in-command-why (l2 text2); then .in-prompt-actions
+                      (6 below: pills, a spacer, the text-style "Open session ⌘O").
+   .in-detail         An open row's lines, each 22 tall (l2 text2; [data-mono] SF Mono), 10 right of a vertical hairline,
+                      the hairline 18 in from the prompt's edge (indented 42 under the row), 6 under the last.
+   .in-tickbox        Clean-up's tick box, 12 square, radius 4: a strong hairline, filled primary with a check [data-on].
+   .in-movebar        The bar pinned under Clean-up's list: 40 tall (a 24 pill and 8 above and below), hairline on top.
+                      .in-confirm-q (l2, primary) for the question in its place.
+   .in-metric         The System tab's metric row (41 tall): .in-metric-name (.in-metric-title l3 medium, .in-metric-inline
+                      l2 text3) over .in-metric-cap (l2 text2); .in-metric-viz (64 × 18 drawing); .in-metric-fig (f1, unit l1
+                      text3) over .in-metric-sub (l1 text3), min 56 wide. Rows stand on hairlines (.in-metrics).
+   .in-today          Usage's Today row (24 tall, l2: <b> primary medium, the rest text2; a chevron that turns open).
+   .in-fold           What a Today row opens into: .in-models (l2; names text2, costs .in-cost text3), .in-strip-title
+                      (l1 text3), .in-strip (the by-hour bars, 28 tall, 8 wide, on a hairline; .in-strip-labels l1 text3),
+                      .in-cells (the readout's cells, reused), .in-fold-line (l2 text2), .in-fold-note (l2 text3).
    ============================================================================================================ */
 
 .in {
@@ -501,4 +523,182 @@
 
 @media (prefers-reduced-motion: reduce) {
   .in *, .in *::before, .in *::after { transition: none !important; animation: none !important; }
+}
+
+/* ============================================================================================================
+   Feature parts: the pieces the feature demos need beyond the hero's (documented at the top under FEATURE PARTS).
+   Each mirrors the part named beside it in Sources/Dashbar; sizes are the app's points.
+   ============================================================================================================ */
+
+/* ---------- Readout band: CountdownRuler, Trace (T.Readout.bandHeight 27, bandTags 11, bandGap 8) ---------- */
+.in-band { position: relative; height: 27px; margin-top: 8px; }
+.in-band-tags {
+  position: relative;
+  height: 11px;
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--in-l1);
+  line-height: 11px;
+  color: var(--in-text3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.in-band-now {
+  position: absolute;
+  top: 0;
+  font-weight: 600;
+  color: var(--in-amber);
+  transform: translateX(-50%);
+}
+.in-band svg { position: absolute; left: 0; bottom: 0; display: block; overflow: visible; }
+.in-say-whole .in-say .in-say-2 { color: var(--in-text); }
+
+/* ---------- Rows: open or hovered, and their quick actions (InstrumentRow) ---------- */
+.in-row-main { position: relative; }
+.in-row-main::before {
+  content: "";
+  position: absolute;
+  inset: 0 -8px;
+  border-radius: var(--in-r-row);
+  background: var(--in-fill-hover);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+}
+.in-row[data-hl] > .in-row-main::before { opacity: 1; }
+.in-row-actions {
+  flex: none;
+  height: var(--in-l3-line);
+  margin: 0 -4px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.in-row-actions .in-iconbtn { margin: -3px 0; }
+
+/* ---------- A permission prompt under its row (OverviewPromptBlock) ---------- */
+.in-prompt { padding: 8px 0 12px; }
+.in-command {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: var(--in-r-command);
+  background: var(--in-inset);
+}
+.in-command-text {
+  font-family: var(--in-mono-font);
+  font-size: var(--in-l2);
+  line-height: var(--in-l2-line);
+  color: var(--in-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.in-command-why { font-size: var(--in-l2); line-height: var(--in-l2-line); color: var(--in-text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.in-prompt-actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.in-spacer { flex: 1; }
+.in-prompt-actions .in-pill[data-style="text"] { margin-right: -6px; }
+
+/* ---------- An open row's lines (DetailLines) ---------- */
+.in-detail {
+  margin: 0 0 6px 18px;
+  padding-left: 10px;
+  box-shadow: inset 1px 0 0 var(--in-hair);
+}
+.in-detail > div {
+  height: 22px;
+  display: flex;
+  align-items: center;
+  font-size: var(--in-l2);
+  color: var(--in-text2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.in-detail > div[data-mono] { font-family: var(--in-mono-font); }
+
+/* ---------- Clean-up: tick box and the move bar (TickBox, CleanupMoveBar) ---------- */
+.in-tickbox {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--in-r-checkbox);
+  box-shadow: inset 0 0 0 1px var(--in-hair-strong);
+  color: var(--in-panel);
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.in-tickbox svg { width: 8px; height: 8px; opacity: 0; transition: opacity 0.15s ease; }
+.in-tickbox[data-on] { background: var(--in-text); box-shadow: inset 0 0 0 1px var(--in-text); }
+.in-tickbox[data-on] svg { opacity: 1; }
+.in-movebar {
+  height: 40px;
+  margin: 0 var(--in-gutter);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--in-l2);
+  color: var(--in-text2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 var(--in-hair);
+}
+.in-movebar > .in-pill[data-style="text"]:first-child { margin-left: -6px; }
+.in-movebar .in-pill[data-off] { opacity: 0.45; }
+.in-confirm-q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--in-text); }
+
+/* ---------- System: metric rows (PanelSystem's MetricRow) ---------- */
+.in-metrics > .in-metric + .in-metric { box-shadow: inset 0 1px 0 var(--in-hair); }
+.in-metric { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
+.in-metric-text { flex: 1; min-width: 0; }
+.in-metric-name { height: var(--in-l3-line); display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.in-metric-title { font-size: var(--in-l3); line-height: var(--in-l3-line); font-weight: 500; color: var(--in-text); }
+.in-metric-inline { font-size: var(--in-l2); color: var(--in-text3); }
+.in-metric-cap { height: var(--in-l2-line); font-size: var(--in-l2); line-height: var(--in-l2-line); color: var(--in-text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.in-metric-viz { flex: none; display: block; width: 64px; height: 18px; overflow: visible; }
+.in-metric-end { flex: none; min-width: 56px; display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+.in-metric-fig { height: var(--in-l3-line); display: flex; align-items: baseline; gap: 2px; font-size: var(--in-f1); line-height: var(--in-l3-line); font-variant-numeric: tabular-nums; color: var(--in-text); }
+.in-metric-fig small { font-size: var(--in-l1); color: var(--in-text3); }
+.in-metric-sub { height: var(--in-l2-line); font-size: var(--in-l1); line-height: var(--in-l2-line); color: var(--in-text3); }
+
+/* ---------- Usage: the Today row and what it opens into (UsageTodayRow, UsageTodayFold) ---------- */
+.in-today {
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: var(--in-l2);
+  color: var(--in-text2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.in-today b { font-weight: 500; color: var(--in-text); }
+.in-fold { display: flex; flex-direction: column; gap: 6px; padding: 4px 0; }
+.in-fold .in-cells { margin-top: 0; }
+.in-models { font-size: var(--in-l2); line-height: var(--in-l2-line); color: var(--in-text2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.in-models .in-cost, .in-models .in-sep { color: var(--in-text3); }
+.in-strip-title { font-size: var(--in-l1); line-height: 12px; color: var(--in-text3); font-variant-numeric: tabular-nums; }
+.in-strip { position: relative; height: 28px; margin-top: 2px; box-shadow: inset 0 -1px 0 var(--in-hair-strong); }
+.in-strip i {
+  position: absolute;
+  bottom: 1px;
+  width: 8px;
+  margin-left: -4px;
+  background: var(--in-text2);
+  transform-origin: bottom;
+  transition: transform 0.6s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+.in-strip i[data-now] { background: var(--in-claude); }
+.in-strip[data-flat] i { transform: scaleY(0); }
+.in-strip-labels { position: relative; height: 15px; font-size: var(--in-l1); line-height: 15px; color: var(--in-text3); font-variant-numeric: tabular-nums; }
+.in-strip-labels span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.in-strip-labels span:last-child { transform: translateX(-100%); }
+.in-fold-line { display: flex; align-items: center; gap: 6px; font-size: var(--in-l2); line-height: var(--in-l2-line); color: var(--in-text2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.in-fold-line svg { flex: none; width: 10px; height: 10px; color: var(--in-text3); }
+.in-fold-note { font-size: var(--in-l2); line-height: var(--in-l2-line); color: var(--in-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .in-strip i, .in-tickbox, .in-tickbox svg, .in-row-main::before { transition: none; }
 }

@@ -12,13 +12,13 @@ type Limit = { title: string; reset: string; used: number }
 type Row = { name: string; provider: Provider; limits: [Limit, Limit] }
 
 const ROWS: Row[] = [
-  { name: 'Claude', provider: 'claude', limits: [{ title: '5h', reset: '15:46', used: 55 }, { title: 'wk', reset: 'Fri 01:34', used: 38 }] },
-  { name: 'Codex', provider: 'codex', limits: [{ title: '5h', reset: '16:58', used: 21 }, { title: 'wk', reset: 'Fri 15:58', used: 34 }] },
-  { name: 'Antigravity', provider: 'google', limits: [{ title: '5h', reset: '16:28', used: 42 }, { title: 'wk', reset: 'Thu 03:58', used: 61 }] },
+  { name: 'Claude', provider: 'claude', limits: [{ title: '5h', reset: '16:43', used: 55 }, { title: 'wk', reset: 'Mon 02:31', used: 38 }] },
+  { name: 'Codex', provider: 'codex', limits: [{ title: '5h', reset: '17:55', used: 21 }, { title: 'wk', reset: 'Mon 16:55', used: 34 }] },
+  { name: 'Antigravity', provider: 'google', limits: [{ title: '5h', reset: '17:25', used: 42 }, { title: 'wk', reset: 'Sun 04:55', used: 61 }] },
 ]
 const CLAUDE = [
-  { title: '5-hour', reset: 'Resets 15:46', used: 55 },
-  { title: 'Weekly', reset: 'Resets Fri 01:34', used: 38 },
+  { title: '5-hour', reset: 'Resets 16:43', used: 55 },
+  { title: 'Weekly', reset: 'Resets Mon 02:31', used: 38 },
 ]
 
 /** LimitMeter: a 6 pt capsule, the fill at least 3 pt wide once anything is used. */

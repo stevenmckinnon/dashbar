@@ -9,9 +9,9 @@
   --wg-muted: rgb(0 0 0 / 0.5);
   --wg-track: rgb(0 0 0 / 0.08);
   --wg-claude: #c2603f;
-  --wg-codex: #0f8296;
-  --wg-google: #4f4dd0;
-  --wg-working: #1a7f37;
+  --wg-codex: #0f7a8c;
+  --wg-google: #5856d6;
+  --wg-working: #167534;
   container-type: inline-size;
   position: relative;
   margin: 0;
@@ -47,7 +47,7 @@
     --wg-track: rgb(255 255 255 / 0.12);
     --wg-claude: #d97857;
     --wg-codex: #40c8e0;
-    --wg-google: #9c9aff;
+    --wg-google: #7d7aff;
     --wg-working: #3fd06a;
   }
 }

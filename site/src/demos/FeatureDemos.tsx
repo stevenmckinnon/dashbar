@@ -1,85 +1,224 @@
-import { Archive, Asterisk, ChevronRight, Flame, Hammer, Hand, Layers, Package, Split, Trash2, X } from 'lucide-react'
-import { Badge, Bar, Chart, Collapse, Count, Stage, type Act } from '../stageshow/kit'
-import { CardHead, CLAUDE_LIMITS, CODEX_LIMITS, FillerRow, HourBars, NowSession, NowTitle, QuickActions, Servers, SplitLine, ToolCard, UsageTop, WorkspaceRow } from './DashbarDemo'
-import './dashbar-demo.css'
+import type { ReactNode } from 'react'
+import { CircleStop, Search, Settings, SquareArrowOutUpRight, ArrowUpRight } from 'lucide-react'
+import { Stage, type Act } from '../stageshow/kit'
+import {
+  Chevron, CountdownRuler, DetailLines, Glyph, GroupHeading, Hairline, HourStrip, KeyHints, LevelLine, MetricRow, PromptBlock,
+  Readout, RichRow, RunwayBlock, TickBox, Trace, type Cell, type RunwaySpec,
+} from './Instrument'
 import './feature-demos.css'
 
-// Six small demos for the "What it shows" list. Each is a cropped piece of
-// the panel and one event: a permission prompt arrives and is answered, a
-// limit bar fills and its pace mark lands, the hours rise and the cost
-// estimate rolls, servers arrive and two are marked, the system charts draw,
-// a cache folder goes to the Trash and the total rolls. All play once; none
-// runs over 5 s.
+// Six small demos for the "What it shows" list, each a cropped piece of the Instrument panel (420 wide, the app's
+// point sizes) and one event: a permission prompt arrives under its row and is answered, a plan limit's runway draws
+// in and says it runs out early, a Today row opens into hours, a server row opens to its command and process, the
+// System readout draws its CPU trace, and two cache folders are ticked and the move asks once. All play once; none
+// runs over 5 s. Every word is copied from the app's own `--snapshot --demo --hosted` renders of that state.
 
 type Props = { dark?: boolean }
-const wide = { width: 592 }
 
-function Frame({ height, compactHeight, children, ...rest }: { height: number; compactHeight: number } & Omit<React.ComponentProps<typeof Stage<any>>, 'width' | 'height' | 'compact' | 'play' | 'greys' | 'className' | 'theme' | 'children'> & { children: any; theme: 'light' | 'dark' }) {
+/** The stage: the panel's 420 points and a 16-point gutter each side, so the panel lines up with the copy. */
+const W = 452
+
+type FrameProps<S> = {
+  height: number
+  /** The panel's height, from 16 down. Left out, the panel runs off the bottom of the stage (a crop of a longer tab). */
+  panel?: number
+  initial: S
+  poster: S
+  script: (a: Act<S>) => Promise<void>
+  cursor?: { x: number; y: number }
+  dark: boolean
+  children: (s: S) => ReactNode
+}
+
+function Frame<S extends object>({ height, panel, initial, poster, script, cursor, dark, children }: FrameProps<S>) {
   return (
-    <Stage {...(rest as any)} width={wide.width} height={height} compact={{ below: 500, width: 358, height: compactHeight }} play="once" greys="cool" className="dd fd">
-      {(s: any, r: any, layout: any) => <div className="fd-box" data-layout={layout}>{children(s, r, layout)}</div>}
+    <Stage width={W} height={height} initial={initial} poster={poster} script={script} play="once"
+      cursor={cursor ? { at: cursor, style: 'real' } : undefined} theme={dark ? 'dark' : 'light'} greys="cool" className="fd">
+      {(s) => (
+        <div className="fd-panel in in-surface" data-bleed={panel === undefined || undefined}
+          style={{ height: panel ?? height }}>
+          {children(s)}
+        </div>
+      )}
     </Stage>
   )
 }
 
-/* ---------- 1. Agents, and when one needs you ---------- */
-
-// Claude Code stops to ask before running a command. Dashbar shows the
-// request under that session, the cursor answers Allow once, and the session
-// carries on. The poster is the moment of the question.
-type A = { ask: boolean; done: boolean }
-
-async function agentsScript(a: Act<A>) {
-  await a.wait(700)
-  await a.set({ ask: true })
-  await a.wait(1700)
-  await a.move('allow')
-  await a.wait(250)
-  await a.click()
-  await a.set({ done: true })
-  await a.wait(300)
-  await a.move('rest')
+/** The readout's four cells on their own, as a Today fold shows them. */
+function Cells({ cells }: { cells: Cell[] }) {
+  return (
+    <div className="in-cells">
+      {cells.map((c) => (
+        <div key={c.label} className="in-cell">
+          <span className="in-cell-label">{c.label}</span>
+          <span className="in-cell-value">{c.value}</span>
+        </div>
+      ))}
+    </div>
+  )
 }
 
-const AGENTS_REST = { wide: { x: 470, y: 410 }, compact: { x: 300, y: 400 } }
+/** The panel's footer: the keys that work, then the clean-up link (if any), the filter's magnifier and the gear. */
+function Footer({ hints, link = true }: { hints: [string, string][]; link?: boolean }) {
+  return (
+    <div className="in-footer">
+      <KeyHints hints={hints} />
+      {link && <span className="in-link-btn"><b>7 GB</b>&nbsp;rebuildable ›</span>}
+      <span className="in-iconbtn" data-lucide><Search strokeWidth={1.8} /></span>
+      <span className="in-iconbtn" data-lucide><Settings strokeWidth={1.6} /></span>
+    </div>
+  )
+}
+
+/** "Tokens and cost for  Today 7d 14d", over Usage's blocks. */
+function RangeRow() {
+  return (
+    <div className="fd-range">
+      <span>Tokens and cost for</span>
+      <span className="fd-range-pick"><b>Today</b><span>7d</span><span>14d</span></span>
+    </div>
+  )
+}
+
+/** A tool's heading on Usage (26 tall): glyph, name, and the way to History on the right. */
+function BlockHeading({ tool, name }: { tool: 'claude' | 'codex'; name: string }) {
+  return (
+    <div className="fd-block-h">
+      <Glyph tool={tool} />
+      <b>{name}</b>
+      <span className="in-iconbtn fd-history"><ArrowUpRight strokeWidth={1.4} /></span>
+    </div>
+  )
+}
+
+/** "Today · 153M tokens · about $56 ›", turning down while open. */
+function TodayRow({ tokens, cost, open, target }: { tokens: string; cost: string; open?: boolean; target?: string }) {
+  return (
+    <div className="in-today fd-today" data-target={target}>
+      <span><b>Today</b> · <b>{tokens}</b> tokens · about <b>{cost}</b></span>
+      <Chevron open={open} />
+    </div>
+  )
+}
+
+/* ---------- 1. Agents, and when they need you ---------- */
+
+// Overview with one agent working. Then billing-api's Claude Code asks to run a command: it moves to Needs you, the
+// readout counts down to the prompt's timeout, and the command sits under the row with Allow once and Deny. The
+// cursor answers Allow once and billing-api carries on working. The poster is the question.
+type A = { phase: 'before' | 'ask' | 'after'; waited: number }
+
+const OVERVIEW_CELLS: Cell[] = [
+  { label: 'Subagents', value: '3', unit: 'running' },
+  { label: 'Idle', value: '4' },
+  { label: 'Servers', value: '4' },
+  { label: 'Claude 5-hour', value: '55', unit: '%' },
+]
+const STOREFRONT = { title: 'storefront-web', caption: { text: 'Add Stripe checkout and webhooks', plus: '+3', tail: '· Sonnet · 34%' } }
+const BILLING_CAPTION = { text: 'Fix flaky invoice export test', tail: '· Opus · 12%' }
+
+function IdleRows({ from, billing }: { from: number; billing?: boolean }) {
+  const rows: { title: string; inline: string; ports?: number[]; value: string; tool: 'claude' | 'server' }[] = [
+    ...(billing ? [{ title: 'billing-api', inline: 'Opus', ports: [4000], value: '38m', tool: 'claude' as const }] : []),
+    { title: 'docs-site', inline: 'Sonnet', ports: [5173], value: '1h 35m', tool: 'claude' },
+    { title: 'notes-ios', inline: 'Opus', value: '2h 50m', tool: 'claude' },
+    { title: 'ml-notebooks', inline: 'python jupyter-lab ·', ports: [8888], value: '—', tool: 'server' },
+  ]
+  return (
+    <div className="in-group">
+      <GroupHeading title="Idle" count={rows.length} column="idle for" rule />
+      {rows.map((r, i) => <RichRow key={r.title} n={from + i} glyph={<Glyph tool={r.tool} />} title={r.title} inline={r.inline} ports={r.ports} value={r.value} compact />)}
+    </div>
+  )
+}
+
+async function agentsScript(a: Act<A>) {
+  await a.wait(900)
+  await a.set({ phase: 'ask', waited: 33 })
+  await a.wait(1000)
+  await a.set({ waited: 34 })
+  await a.wait(1000)
+  await a.set({ waited: 35 })
+  await a.move('allow')
+  await a.wait(200)
+  await a.click()
+  await a.set({ phase: 'after' })
+  await a.wait(500)
+  await a.move({ x: 404, y: 510 })
+}
 
 export function AgentsDemo({ dark = false }: Props) {
   return (
-    <Frame height={462} compactHeight={440} initial={{ ask: false, done: false } as A} poster={{ ask: true, done: false } as A} script={agentsScript} cursor={{ at: 'rest', style: 'real' }} theme={dark ? 'dark' : 'light'}>
-      {(s: A, _r: any, layout: 'wide' | 'compact') => {
-        const asking = s.ask && !s.done
+    <Frame height={538} panel={506} initial={{ phase: 'before', waited: 33 } as A} poster={{ phase: 'ask', waited: 35 } as A}
+      script={agentsScript} cursor={{ x: 404, y: 510 }} dark={dark}>
+      {(s: A) => {
+        const left = 60 - s.waited - 0.7
+        const clock = `4:1${s.phase === 'before' ? 0 : s.phase === 'ask' ? 1 : 2}`
         return (
-          <>
-            <div className="dd-card fd-fill">
-              <NowTitle letter="B" name="billing-api" sub="node :4000 · 186 MB" attention={asking}>
-                {asking ? <Badge tone="warning" dot>Needs permission 34s</Badge> : <Badge tone="success" dot>Working 1s</Badge>}
-              </NowTitle>
-              <NowSession title="Fix flaky invoice export test" sub="Terminal" context={12} />
-              <div className="fd-ask" data-open={asking || undefined}>
-                <div className="fd-ask-in">
-                  <div className="fd-ask-box">
-                    <div className="fd-ask-head"><Hand size={15} strokeWidth={1.75} /><b>Run a command</b><span className="dd-faint">0:26 left</span></div>
-                    <div className="fd-ask-code"><code className="dd-code">npm test -- --runInBand src/invoices/export.test.ts</code></div>
-                    <small className="fd-ask-why">Run the invoice export tests</small>
-                    <div className="fd-ask-actions">
-                      <span className="fd-ask-btn fd-ask-allow" data-target="allow">Allow once</span>
-                      <span className="fd-ask-btn">Deny</span>
-                      <span className="fd-ask-open">Open session</span>
-                    </div>
-                  </div>
-                </div>
+          <div className="fd-col">
+            {s.phase === 'ask' ? (
+              <div className="in-say-whole">
+                <Readout line1="billing-api wants" line2="to run a command."
+                  figure={{ value: `0:${Math.floor(left)}`, dim: `.${Math.round((left % 1) * 10)}`, caption: 'left to answer', tone: 'needs' }}
+                  cells={[
+                    { label: 'Agent', value: 'Claude · Opus', tool: 'claude' },
+                    { label: 'Waiting', value: String(s.waited), unit: 's' },
+                    { label: 'Context', value: '12', unit: '%' },
+                    { label: 'Server', value: ':4000', link: true },
+                  ]}>
+                  <CountdownRuler waited={s.waited + 0.7} total={60} endLabel="times out at 1:00" />
+                </Readout>
               </div>
-              <QuickActions port=":4000" />
+            ) : s.phase === 'before' ? (
+              <Readout line1="One agent working." line2="Nothing needs you."
+                figure={{ value: clock, caption: 'in storefront-web', tone: 'working' }} cells={OVERVIEW_CELLS} />
+            ) : (
+              <Readout line1="Two agents working." line2="Nothing needs you."
+                figure={{ value: clock, lead: 'storefront-web', caption: ', the longest', tone: 'working' }}
+                cells={OVERVIEW_CELLS.map((c) => (c.label === 'Idle' ? { ...c, value: '3' } : c))} />
+            )}
+            <Hairline />
+            <div className="fd-body">
+              <div className="fd-table fd-swap" key={s.phase}>
+                {s.phase === 'before' && (
+                  <>
+                    <div className="in-group">
+                      <GroupHeading title="Working" count={1} tone="working" column="running for" />
+                      <RichRow n={1} glyph={<Glyph tool="claude" />} {...STOREFRONT} value={clock} />
+                    </div>
+                    <IdleRows from={2} billing />
+                  </>
+                )}
+                {s.phase === 'ask' && (
+                  <>
+                    <div className="in-group">
+                      <GroupHeading title="Needs you" count={1} tone="needs" column="waiting" />
+                      <RichRow n={1} glyph={<Glyph tool="claude" />} title="billing-api" caption={BILLING_CAPTION} value={`${s.waited}s`}
+                        below={<div className="fd-unfold"><PromptBlock command="npm test -- --runInBand src/invoices/export.test.ts" reason="Run the invoice export tests" allowTarget="allow" /></div>} />
+                    </div>
+                    <div className="in-group">
+                      <GroupHeading title="Working" count={1} tone="working" column="running for" rule />
+                      <RichRow n={2} glyph={<Glyph tool="claude" />} {...STOREFRONT} value={clock} />
+                    </div>
+                    <IdleRows from={3} />
+                  </>
+                )}
+                {s.phase === 'after' && (
+                  <>
+                    <div className="in-group">
+                      <GroupHeading title="Working" count={2} tone="working" column="running for" />
+                      <RichRow n={1} glyph={<Glyph tool="claude" />} {...STOREFRONT} value={clock} />
+                      <RichRow n={2} glyph={<Glyph tool="claude" />} title="billing-api" caption={BILLING_CAPTION} value="0:01" />
+                    </div>
+                    <IdleRows from={3} />
+                  </>
+                )}
+              </div>
             </div>
-            <div className="dd-card fd-fill">
-              <CardHead icon={<Layers size={14} strokeWidth={1.75} />} tone="violet" title="Other workspaces" count="4" />
-              <WorkspaceRow tone="blue" letter="S" name="storefront-web" sub="Claude working · 4m · 3 subagents" port=":3000" note="server 412 MB" working />
-              <WorkspaceRow tone="red" letter="D" name="docs-site" sub="Claude idle · 1h 35m" port=":5173" note="server 144 MB" />
-              <WorkspaceRow tone="magenta" letter="N" name="notes-ios" sub="Claude idle · 2h 50m" note="1 agent" />
-              <FillerRow />
-            </div>
-            <span data-target="rest" style={{ position: 'absolute', left: AGENTS_REST[layout].x, top: AGENTS_REST[layout].y }} />
-          </>
+            <Footer hints={s.phase === 'ask'
+              ? [['⏎', 'allow once'], ['⌫', 'deny'], ['↑↓', 'select'], ['⌘K', 'filter']]
+              : [['↑↓', 'select'], ['⏎', 'open'], ['1–5', 'tabs'], ['⌘K', 'filter']]} />
+          </div>
         )
       }}
     </Frame>
@@ -88,25 +227,67 @@ export function AgentsDemo({ dark = false }: Props) {
 
 /* ---------- 2. Plan limits, with pace ---------- */
 
-type L = { limits: boolean; marks: boolean }
+// The Usage tab while Claude's 5-hour limit is on course to run out: each runway draws in (use so far, then the dashed
+// forecast), then the verdicts arrive in words under the drawings. The 5-hour one stops at a red mark, hatched to its
+// reset, and says when it runs out. The poster is the end.
+type L = { drawn: boolean; verdicts: boolean }
+
+const CLAUDE_5H_EARLY: RunwaySpec = {
+  points: [[0, 0.045], [0.064, 0.166], [0.126, 0.256], [0.25, 0.332], [0.312, 0.377], [0.405, 0.559], [0.466, 0.695], [0.528, 0.8], [0.56, 0.83], [0.6, 0.83]],
+  now: 0.6, state: { kind: 'runsOutEarly', at: 0.723 },
+}
+const CLAUDE_5H: RunwaySpec = {
+  points: [[0, 0.01], [0.12, 0.16], [0.28, 0.22], [0.39, 0.43], [0.5, 0.54], [0.562, 0.55]],
+  now: 0.562, forecast: 0.98,
+}
+const CLAUDE_WEEKLY: RunwaySpec = {
+  points: [[0, 0], [0.04, 0], [0.089, 0.08], [0.187, 0.08], [0.23, 0.14], [0.273, 0.17], [0.328, 0.17], [0.371, 0.26], [0.403, 0.32], [0.485, 0.32], [0.501, 0.38]],
+  now: 0.501, forecast: 0.76, dayTicks: [0.129, 0.271, 0.414, 0.557, 0.701, 0.844, 0.987], today: [0.414, 0.557],
+}
+const CODEX_5H: RunwaySpec = {
+  points: [[0, 0.02], [0.1, 0.08], [0.2, 0.14], [0.28, 0.19], [0.322, 0.21]],
+  now: 0.322, forecast: 0.66,
+}
 
 async function limitsScript(a: Act<L>) {
-  await a.wait(700)
-  await a.set({ limits: true })
-  await a.wait(1400)
-  await a.set({ marks: true })
+  await a.wait(600)
+  await a.set({ drawn: true })
+  await a.wait(1300)
+  await a.set({ verdicts: true })
 }
 
 export function LimitsDemo({ dark = false }: Props) {
   return (
-    <Frame height={374} compactHeight={390} initial={{ limits: false, marks: false } as L} poster={{ limits: true, marks: true } as L} script={limitsScript} theme={dark ? 'dark' : 'light'}>
+    <Frame height={452} initial={{ drawn: false, verdicts: false } as L} poster={{ drawn: true, verdicts: true } as L} script={limitsScript} dark={dark}>
       {(s: L) => (
-        <>
-          {/* Claude first: its weekly limit is the one on course to run out */}
-          <ToolCard tone="claude" title="Claude Code" s={s}
-            limits={[CLAUDE_LIMITS[0], { ...CLAUDE_LIMITS[1], used: 71, verdict: 'At this rate, runs out Mon 19:40', attention: true }]} />
-          <ToolCard tone="codex" title="Codex" s={s} limits={CODEX_LIMITS} />
-        </>
+        <div className="fd-verdicts" data-on={s.verdicts || undefined}>
+          <Readout line1="Claude's 5-hour runs out early." line2="Codex has room to spare."
+            figure={{ value: '162', unit: 'M', caption: 'tokens today' }}
+            cells={[
+              { label: 'Estimated cost', value: '≈ $59.09' },
+              { label: 'Sessions', value: '6' },
+              { label: 'Subagents', value: '25', unit: '%' },
+              { label: 'Busiest hour', value: '11:00' },
+            ]} />
+          <RangeRow />
+          <div className="fd-block">
+            <BlockHeading tool="claude" name="Claude Code" />
+            <div className="in-runways">
+              <RunwayBlock tool="claude" window="5-hour" used={83} spec={CLAUDE_5H_EARLY} drawn={s.drawn} tone="warn"
+                verdict={{ lead: 'Runs out at 15:31', rest: ' · 1h 22m before reset', reset: 'resets 16:54 · in 1h 59m' }} />
+              <RunwayBlock tool="claude" window="Weekly" used={38} spec={CLAUDE_WEEKLY} drawn={s.drawn}
+                verdict={{ lead: 'On course', rest: ' · about 76% at reset', reset: 'resets Mon 02:54' }} />
+            </div>
+            <TodayRow tokens="153M" cost="$56" />
+          </div>
+          <div className="fd-block">
+            <BlockHeading tool="codex" name="Codex" />
+            <div className="in-runways">
+              <RunwayBlock tool="codex" window="5-hour" used={21} spec={CODEX_5H} drawn={s.drawn}
+                verdict={{ lead: 'On course', rest: ' · about 66% at reset', reset: 'resets 18:18 · in 3h 23m' }} />
+            </div>
+          </div>
+        </div>
       )}
     </Frame>
   )
@@ -114,62 +295,67 @@ export function LimitsDemo({ dark = false }: Props) {
 
 /* ---------- 3. Usage, and what it would cost ---------- */
 
-// Claude Code's card as the Dashbar window shows it, under the period
-// picker: the hours rise, the estimate rolls up and the workspaces and
-// models fill in with their share of it.
-type U = { on: boolean; lists: boolean }
+// Claude Code's block on the Usage tab. The cursor opens its Today row: the models with what they would cost, the
+// tokens by hour (the bars rise), in, out and cache, the subagents' share, and today's share of the weekly limit.
+type U = { open: boolean; bars: boolean }
 
-const PROJECTS = [
-  { name: 'storefront-web', value: '92M · $35.11', share: 100 },
-  { name: 'billing-api', value: '38M · $14.50', share: 41 },
-  { name: 'docs-site', value: '12M · $4.58', share: 13 },
-]
-const MODELS = [
-  { name: 'Opus 5.5', value: '112M · $48.67', share: 100 },
-  { name: 'Sonnet 5.5', value: '36M · $7.82', share: 32 },
-]
+const HOURS = [...Array(17).fill(0), 0.19, 0.67, 0.48, 1, 0.4, 0.6, 0.94]
 
 async function usageScript(a: Act<U>) {
-  await a.wait(600)
-  await a.set({ on: true })
-  await a.wait(1300)
-  await a.set({ lists: true })
-}
-
-function Rank({ title, items, on }: { title: string; items: { name: string; value: string; share: number }[]; on: boolean }) {
-  return (
-    <div className="fd-rank">
-      <small className="fd-rank-title">{title}</small>
-      {items.map((it) => (
-        <div className="fd-rank-row" key={it.name}>
-          <div className="fd-rank-line"><b>{it.name}</b><span className="dd-faint">{it.value}</span></div>
-          <span className="fd-rank-bar"><i style={{ width: on ? `${it.share}%` : 0 }} /></span>
-        </div>
-      ))}
-    </div>
-  )
+  await a.wait(700)
+  await a.move('today')
+  await a.wait(150)
+  await a.click()
+  await a.set({ open: true })
+  await a.wait(350)
+  await a.set({ bars: true })
+  await a.wait(900)
+  await a.move({ x: 420, y: 150 })
 }
 
 export function UsageDemo({ dark = false }: Props) {
   return (
-    <Frame height={392} compactHeight={416} initial={{ on: false, lists: false } as U} poster={{ on: true, lists: true } as U} script={usageScript} theme={dark ? 'dark' : 'light'}>
-      {(s: U, _r: any, layout: string) => (
+    <Frame height={440} initial={{ open: false, bars: false } as U} poster={{ open: true, bars: true } as U} script={usageScript}
+      cursor={{ x: 420, y: 150 }} dark={dark}>
+      {(s: U) => (
         <>
-          <UsageTop pace={false} />
-          <ToolCard tone="claude" title="Claude Code" limits={[]} s={{ limits: true, marks: true }}>
-            <div className="dd-headline">
-              <strong>153M</strong><small>tokens today</small>
-              <span className="dd-cost"><b>≈ <Count value={s.on ? 5649 : 0} format={(n) => `$${(n / 100).toFixed(2)}`} /></b><small>at API prices</small></span>
+          <RangeRow />
+          <div className="fd-block">
+            <BlockHeading tool="claude" name="Claude Code" />
+            <div className="in-runways">
+              <RunwayBlock tool="claude" window="5-hour" used={55} spec={CLAUDE_5H}
+                verdict={{ lead: 'On course', rest: ' · about 98% at reset', reset: 'resets 17:06 · in 2h 11m' }} />
+              <RunwayBlock tool="claude" window="Weekly" used={38} spec={CLAUDE_WEEKLY}
+                verdict={{ lead: 'On course', rest: ' · about 76% at reset', reset: 'resets Mon 02:54' }} />
             </div>
-            <small className="dd-caption">By hour, last 24 hours · 6 sessions</small>
-            <HourBars on={s.on} />
-            <SplitLine text="In 1.2M · Out 640K · Cache read 148M · Cache write 2.9M" />
-            <small className="dd-split dd-sub"><Split size={13} strokeWidth={2} />Of which subagents 41M · ≈ $13.56 · 27%</small>
-            <div className="fd-ranks">
-              <Rank title="Workspaces" items={PROJECTS} on={s.lists} />
-              {layout !== 'compact' && <Rank title="Models" items={MODELS} on={s.lists} />}
+            <TodayRow tokens="153M" cost="$56" open={s.open} target="today" />
+            <div className="fd-fold" data-open={s.open || undefined}>
+              <div className="fd-fold-in">
+                <div className="in-fold">
+                  <div className="in-models">
+                    Opus 5.5 112M<span className="in-cost"> ≈ $48.67</span><span className="in-sep">{'\u00a0\u00a0·\u00a0\u00a0'}</span>Sonnet 5.5 36M<span className="in-cost"> ≈ $7.82</span>
+                  </div>
+                  <div>
+                    <div className="in-strip-title">By hour, last 24 hours · 6 sessions</div>
+                    <HourStrip bars={HOURS} labels={{ 5: '20:00', 11: '02:00', 17: '08:00', 23: 'now' }} flat={!s.bars} />
+                  </div>
+                  <Cells cells={[{ label: 'In', value: '1.2M' }, { label: 'Out', value: '640K' }, { label: 'Cache read', value: '148M' }, { label: 'Cache write', value: '2.9M' }]} />
+                  <div className="in-fold-line">
+                    <svg viewBox="0 0 10 10" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round"><path d="M5 9.2V5.4M5 5.4 1.6 1.2M5 5.4l3.4-4.2" /></svg>
+                    Of which subagents 41M · ≈ $13.56 · 27%
+                  </div>
+                  <div className="in-fold-note">Today 6% of about 17% of the weekly limit · plenty left at this rate</div>
+                </div>
+              </div>
             </div>
-          </ToolCard>
+          </div>
+          <div className="fd-block">
+            <BlockHeading tool="codex" name="Codex" />
+            <div className="in-runways">
+              <RunwayBlock tool="codex" window="5-hour" used={21} spec={CODEX_5H}
+                verdict={{ lead: 'On course', rest: ' · about 66% at reset', reset: 'resets 18:18 · in 3h 23m' }} />
+            </div>
+          </div>
         </>
       )}
     </Frame>
@@ -178,22 +364,66 @@ export function UsageDemo({ dark = false }: Props) {
 
 /* ---------- 4. Idle servers ---------- */
 
-type V = { rows: number; flags: boolean }
+// The Servers tab: four rows arrive under In projects and the readout says two are barely used. The cursor opens
+// storefront-web: its command, folder, process and who started it, with Open in browser and Stop in the value's place.
+type V = { rows: number; open: boolean }
+
+const SERVERS = [
+  { port: 3000, name: 'storefront-web', tool: 'claude' as const, caption: 'Started by Claude · up 52m · node next dev', mem: '412 MB' },
+  { port: 4000, name: 'billing-api', tool: 'server' as const, caption: 'Barely used · up 20h · node server.js', mem: '186 MB' },
+  { port: 5173, name: 'docs-site', tool: 'claude' as const, caption: 'Started by Claude · up 3h · node vite', mem: '144 MB' },
+  { port: 8888, name: 'ml-notebooks', tool: 'server' as const, caption: 'Barely used · up 1d 3h · python jupyter-lab', mem: '238 MB' },
+]
 
 async function serversScript(a: Act<V>) {
-  await a.wait(600)
+  await a.wait(500)
   await a.stagger([1, 2, 3, 4], (n) => a.set({ rows: n }), 110)
-  await a.wait(900)
-  await a.set({ flags: true })
+  await a.wait(1100)
+  await a.move('server')
+  await a.wait(150)
+  await a.click()
+  await a.set({ open: true })
+  await a.wait(500)
+  await a.move({ x: 300, y: 420 })
 }
 
 export function ServersDemo({ dark = false }: Props) {
   return (
-    <Frame height={352} compactHeight={352} initial={{ rows: 0, flags: false } as V} poster={{ rows: 4, flags: true } as V} script={serversScript} theme={dark ? 'dark' : 'light'}>
+    <Frame height={436} initial={{ rows: 0, open: false } as V} poster={{ rows: 4, open: true } as V} script={serversScript}
+      cursor={{ x: 300, y: 420 }} dark={dark}>
       {(s: V) => (
-        <div className="fd-clip">
-          <Servers s={s} />
-        </div>
+        <>
+          <Readout line1="Four servers running." line2="Two are barely used."
+            figure={{ value: '980', unit: 'MB', caption: 'memory in all' }}
+            cells={[
+              { label: 'Started by Claude', value: '2' },
+              { label: 'Outside projects', value: '0' },
+              { label: 'Ports', value: '4' },
+              { label: 'Oldest', value: '1d 3h' },
+            ]} />
+          <Hairline />
+          <div className="fd-table">
+            <div className="in-group">
+              <GroupHeading title="In projects" count={4} column="memory" />
+              {SERVERS.map((v, i) => {
+                const open = i === 0 && s.open
+                return (
+                  <div key={v.name} className="fd-arrive" data-show={s.rows > i || undefined}>
+                    <RichRow n={i + 1} glyph={<Glyph tool={v.tool} />} title={v.name} ports={[v.port]} value={v.mem} caption={{ text: v.caption }}
+                      open={open} hl={open} target={i === 0 ? 'server' : undefined}
+                      actions={open ? (
+                        <>
+                          <span className="in-iconbtn"><SquareArrowOutUpRight strokeWidth={1.8} /></span>
+                          <span className="in-iconbtn"><CircleStop strokeWidth={1.8} /></span>
+                        </>
+                      ) : undefined}
+                      below={open ? <div className="fd-unfold"><DetailLines mono={2} lines={['node next dev', '/Users/demo/Development/storefront-web', 'pid 9101 · 127.0.0.1 · port :3000', 'Started by Claude in storefront-web']} /></div> : undefined} />
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </>
       )}
     </Frame>
   )
@@ -201,143 +431,163 @@ export function ServersDemo({ dark = false }: Props) {
 
 /* ---------- 5. System ---------- */
 
-type Y = { on: boolean; apps: number }
+// The System tab: the readout's CPU trace over the last two minutes draws in, then the metric rows arrive.
+type Y = { on: boolean; rows: number }
 
-const CPU = [14, 22, 18, 30, 24, 38, 26, 34, 21, 29, 23]
-const NET = [4, 9, 6, 14, 8, 20, 11, 16, 9, 12, 7]
-// Each app's share of all CPU, as the app's "Busiest right now" card gives it
-const APPS = [
-  { name: 'Xcode', pct: 9.2 },
-  { name: 'Google Chrome', pct: 6.1 },
-  { name: 'Visual Studio Code', pct: 4.4 },
+const CPU_SAMPLES = [33, 33.4, 33.6, 33.4, 34.6, 33.5, 33.3, 33, 32.8, 33.5, 32, 31.7, 31.6, 31.6, 31.7, 32.9, 32, 32.4, 32.8, 33.3, 34.4, 33.6, 33.6, 33.6, 33.4, 34.2, 33, 33, 32.8, 32.4]
+// The samples' swings widened round their mean, as the app's trace draws them
+const CPU = CPU_SAMPLES.map((v) => 33 + (v - 33) * 6)
+const wave = (cycles: number, n = 40) => Array.from({ length: n }, (_, i) => Math.sin((i / (n - 1)) * cycles * Math.PI * 2 - Math.PI / 2))
+
+const METRICS = [
+  { title: 'Memory', inline: 'of 36 GB', caption: 'App 14 GB · Wired 4 GB · Compressed 3 GB', viz: <Trace className="in-metric-viz" values={[21.2, 21.15, 21.1, 21.05, 21]} width={64} height={18} max={30} />, value: '21', unit: 'GB', sub: 'swap 512 MB' },
+  { title: 'Network', caption: 'Up 180 KB/s · Peak down 3.3 MB/s', viz: <Trace className="in-metric-viz" values={wave(2).map((v) => -v)} width={64} height={18} />, value: '2.4', unit: 'MB/s', sub: 'down' },
+  { title: 'GPU', inline: 'Apple M3 Pro', caption: 'Average 17% · Peak 25%', viz: <Trace className="in-metric-viz" values={wave(1).map((v) => -v)} width={64} height={18} />, value: '18', unit: '%' },
+  { title: 'Disk', inline: 'of 994 GB', caption: '573 GB used', viz: <LevelLine className="in-metric-viz" fraction={0.58} />, value: '421', unit: 'GB', sub: 'free' },
+  { title: 'Battery', caption: '5h 20m left at this rate', viz: <LevelLine className="in-metric-viz" fraction={0.82} />, value: '82', unit: '%' },
 ]
 
 async function systemScript(a: Act<Y>) {
-  await a.wait(600)
+  await a.wait(500)
   await a.set({ on: true })
-  await a.wait(900)
-  await a.stagger([1, 2, 3], (n) => a.set({ apps: n }), 180)
-}
-
-function Tile({ label, value, unit, format = (n) => String(n).padStart(2, '0'), children }: { label: string; value: number; unit: string; format?: (n: number) => string; children: React.ReactNode }) {
-  return (
-    <div className="dd-card fd-tile">
-      <div className="fd-tile-top"><span>{label}</span></div>
-      <strong data-show={value > 0 || undefined}><Count value={value} format={format} /><small>{unit}</small></strong>
-      <div className="fd-tile-chart">{children}</div>
-    </div>
-  )
+  await a.wait(800)
+  await a.stagger([1, 2, 3, 4, 5], (n) => a.set({ rows: n }), 120)
 }
 
 export function SystemDemo({ dark = false }: Props) {
   return (
-    <Frame height={317} compactHeight={328} initial={{ on: false, apps: 0 } as Y} poster={{ on: true, apps: 3 } as Y} script={systemScript} theme={dark ? 'dark' : 'light'}>
-      {(s: Y, _r: any, layout: string) => {
-        const cw = layout === 'compact' ? 120 : 190
-        return (
-          <>
-            <div className="fd-tiles">
-              <Tile label="CPU" value={s.on ? 34 : 0} unit="%">
-                <Chart data={CPU} kind="bars" width={cw} height={44} show={s.on} />
-              </Tile>
-              <Tile label="Network" value={s.on ? 24 : 0} format={(n) => (n / 10).toFixed(1)} unit="MB/s">
-                <Chart data={NET} kind="bars" width={cw} height={44} show={s.on} />
-              </Tile>
-            </div>
-            <div className="dd-card fd-fill">
-              <CardHead icon={<Flame size={14} strokeWidth={1.75} />} tone="blue" title="Busiest right now"><span className="fd-head-end">share of all CPU</span></CardHead>
-              {APPS.map((p, i) => (
-                <div className="fd-app fd-in" key={p.name} data-show={s.apps > i || undefined}>
-                  <b>{p.name}</b>
-                  <span className="fd-track"><i style={{ width: s.apps > i ? `${(p.pct / 12) * 100}%` : 0 }} /></span>
-                  <span className="dd-faint">{p.pct}%</span>
-                </div>
-              ))}
-            </div>
-          </>
-        )
-      }}
-    </Frame>
-  )
-}
-
-/* ---------- 6. Clean-up ---------- */
-
-// The Clean-up tab: rebuildable folders, largest first. The cursor rests on
-// one, its Trash button appears, it asks once, and the folder goes to the
-// Trash: the row closes and the total rolls down. The poster is the list after.
-type C = { hover: boolean; confirm: boolean; gone: boolean }
-
-const FOLDERS = [
-  { name: 'Xcode', kind: 'DerivedData', mb: 2300, Icon: Hammer },
-  { name: 'storefront-web', kind: 'node_modules', mb: 1480, Icon: Package },
-  { name: 'notes-ios', kind: '.build', mb: 1150, Icon: Hammer },
-  { name: 'billing-api', kind: 'node_modules', mb: 920, Icon: Package },
-  { name: 'storefront-web', kind: '.next', mb: 610, Icon: Archive },
-  { name: 'docs-site', kind: 'node_modules', mb: 540, Icon: Package },
-]
-const GONE = 1
-
-// Decimal units, three figures at most, as the app writes them (Finder's units)
-const gb = (mb: number) => (mb < 1000 ? `${Math.round(mb)} MB` : `${Number((mb / 1000).toPrecision(3))} GB`)
-const TOTAL = FOLDERS.reduce((t, f) => t + f.mb, 0)
-
-async function cleanupScript(a: Act<C>) {
-  await a.wait(700)
-  await a.move('row')
-  await a.set({ hover: true })
-  await a.wait(350)
-  await a.move('trash')
-  await a.wait(150)
-  await a.click()
-  await a.set({ confirm: true })
-  await a.wait(500)
-  await a.move('confirm')
-  await a.wait(150)
-  await a.click()
-  await a.set({ gone: true, hover: false })
-  await a.wait(300)
-  await a.move('rest')
-}
-
-const CLEANUP_REST = { wide: { x: 470, y: 306 }, compact: { x: 280, y: 314 } }
-
-export function CleanupDemo({ dark = false }: Props) {
-  return (
-    <Frame height={330} compactHeight={338} initial={{ hover: false, confirm: false, gone: false } as C} poster={{ hover: false, confirm: false, gone: true } as C} script={cleanupScript} cursor={{ at: 'rest', style: 'real' }} theme={dark ? 'dark' : 'light'}>
-      {(s: C, _r: any, layout: 'wide' | 'compact') => (
+    <Frame height={394} initial={{ on: false, rows: 0 } as Y} poster={{ on: true, rows: 5 } as Y} script={systemScript} dark={dark}>
+      {(s: Y) => (
         <>
-          <div className="dd-card fd-fill">
-            <CardHead icon={<Package size={14} strokeWidth={1.75} />} tone="violet" title="Clean-up">
-              <span className="fd-head-end"><Count value={s.gone ? TOTAL - FOLDERS[GONE].mb : TOTAL} format={gb} /></span>
-            </CardHead>
-            {FOLDERS.map((f, i) => {
-              const row = (
-                <div className="fd-folder" data-hover={(i === GONE && s.hover) || undefined} data-target={i === GONE ? 'row' : undefined}>
-                  <f.Icon size={14} strokeWidth={1.75} className="fd-folder-icon" />
-                  <div className="dd-grow"><b>{f.name}</b><small><code className="dd-code">{f.kind}</code></small></div>
-                  {i === GONE && s.confirm ? (
-                    <>
-                      <span className="fd-confirm" data-target="confirm">Move to Trash</span>
-                      <X size={14} strokeWidth={1.75} className="fd-folder-icon" />
-                    </>
-                  ) : (
-                    <>
-                      <span className="dd-faint">{gb(f.mb)}</span>
-                      <span className="fd-trash" data-show={(i === GONE && s.hover) || undefined} data-target={i === GONE ? 'trash' : undefined}><Trash2 size={14} strokeWidth={1.75} /></span>
-                    </>
-                  )}
-                </div>
-              )
-              return i === GONE ? <Collapse key={f.name + f.kind} open={!s.gone}>{row}</Collapse> : <div key={f.name + f.kind}>{row}</div>
-            })}
-            <small className="fd-note">Moves to the Trash. Reinstall packages or rebuild to get them back.</small>
+          <Readout line1="Your Mac has headroom." line2="Memory pressure is normal."
+            figure={{ value: '34', unit: '%', caption: 'CPU of 12 cores' }}
+            cells={[
+              { label: 'User', value: '24', unit: '%' },
+              { label: 'System', value: '10', unit: '%' },
+              { label: 'Load', value: '3.10' },
+              { label: 'Uptime', value: '3d 4h' },
+            ]}>
+            <div className="in-band">
+              <div className="in-band-tags"><span>CPU, 2 min ago</span><span>now</span></div>
+              <Trace values={CPU} width={388} height={16} max={100} dot drawn={s.on} />
+            </div>
+          </Readout>
+          <Hairline />
+          <div className="fd-table fd-metrics">
+            {METRICS.map((m, i) => (
+              <div key={m.title} className="fd-arrive" data-show={s.rows > i || undefined}>
+                <MetricRow {...m} />
+              </div>
+            ))}
           </div>
-          <span data-target="rest" style={{ position: 'absolute', left: CLEANUP_REST[layout].x, top: CLEANUP_REST[layout].y }} />
         </>
       )}
     </Frame>
   )
 }
 
-export { Bar }
+/* ---------- 6. Clean-up ---------- */
+
+// The Clean-up tab: rebuildable folders grouped by kind, with tick boxes. The cursor ticks Xcode's DerivedData and
+// storefront-web's node_modules (the readout and the pinned move bar follow), then presses Move 2 to Trash, and the
+// bar asks once with the count and the size. The poster is that question: nothing moves until it is answered.
+type C = { ticked: number; confirm: boolean }
+
+const KINDS = [
+  { title: 'Xcode', size: '2.3 GB', rows: [{ project: 'Xcode', kind: 'DerivedData', size: '2.3 GB' }] },
+  { title: 'Packages', size: '2.94 GB', rows: [
+    { project: 'storefront-web', kind: 'node_modules', size: '1.48 GB' },
+    { project: 'billing-api', kind: 'node_modules', size: '920 MB' },
+    { project: 'docs-site', kind: 'node_modules', size: '540 MB' },
+  ] },
+  { title: 'Build output', size: '1.76 GB', rows: [
+    { project: 'notes-ios', kind: '.build', size: '1.15 GB' },
+    { project: 'storefront-web', kind: '.next', size: '610 MB' },
+  ] },
+]
+
+const CLEANUP_READOUT = [
+  { line1: 'Six folders can be rebuilt.', line2: 'Tick the ones to move.', value: '7', caption: 'rebuildable' },
+  { line1: 'One folder selected.', line2: 'Move it to the Trash?', value: '2.3', caption: 'selected' },
+  { line1: 'Two folders selected.', line2: 'Move them to the Trash?', value: '3.78', caption: 'selected' },
+]
+const TICKED_SIZE = ['', '2.3 GB', '3.78 GB']
+
+async function cleanupScript(a: Act<C>) {
+  await a.wait(700)
+  await a.move('tick-1')
+  await a.wait(100)
+  await a.click()
+  await a.set({ ticked: 1 })
+  await a.wait(450)
+  await a.move('tick-2')
+  await a.wait(100)
+  await a.click()
+  await a.set({ ticked: 2 })
+  await a.wait(550)
+  await a.move('move')
+  await a.wait(150)
+  await a.click()
+  await a.set({ confirm: true })
+  await a.wait(400)
+  await a.move({ x: 320, y: 240 })
+}
+
+export function CleanupDemo({ dark = false }: Props) {
+  return (
+    <Frame height={432} panel={400} initial={{ ticked: 0, confirm: false } as C} poster={{ ticked: 2, confirm: true } as C} script={cleanupScript}
+      cursor={{ x: 320, y: 240 }} dark={dark}>
+      {(s: C) => {
+        const r = CLEANUP_READOUT[s.ticked]
+        let n = 0
+        return (
+          <div className="fd-col">
+            <Readout line1={r.line1} line2={r.line2} figure={{ value: r.value, unit: 'GB', caption: r.caption }}
+              cells={[
+                { label: 'Largest', value: '2.3 GB' },
+                { label: 'Packages', value: '2.94 GB' },
+                { label: 'Build output', value: '1.76 GB' },
+                { label: 'Last scan', value: '2m ago' },
+              ]} />
+            <Hairline />
+            <div className="fd-body">
+              <div className="fd-table">
+                {KINDS.map((k, g) => (
+                  <div key={k.title} className="in-group">
+                    <GroupHeading title={k.title} count={k.rows.length} column={k.size} rule={g > 0} />
+                    {k.rows.map((row) => {
+                      n += 1
+                      return (
+                        <RichRow key={row.project + row.kind} n={n} glyph={<TickBox on={n <= s.ticked} />} title={row.project}
+                          caption={{ text: row.kind, mono: true }} value={row.size} chevron={false} target={n <= 2 ? `tick-${n}` : undefined} />
+                      )
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="in-movebar">
+              {s.confirm ? (
+                <>
+                  <span className="in-confirm-q">Move two folders, 3.78 GB, to the Trash?</span>
+                  <span className="in-pill" data-style="danger">Move to Trash</span>
+                  <span className="in-pill" data-style="text">Cancel</span>
+                </>
+              ) : (
+                <>
+                  <span className="in-pill" data-style="text">Select all</span>
+                  {s.ticked > 0 && <span>{s.ticked} ticked · {TICKED_SIZE[s.ticked]}</span>}
+                  <span className="in-spacer" />
+                  <span className="in-pill" data-style="outline" data-off={s.ticked === 0 || undefined} data-target="move">
+                    {s.ticked > 0 ? `Move ${s.ticked} to Trash` : 'Move to Trash'}<span className="in-pill-key">⌫</span>
+                  </span>
+                </>
+              )}
+            </div>
+            <Footer link={false} hints={[['↑↓', 'select'], ['space', 'tick'], ['⌫', 'trash'], ['⌘K', 'filter']]} />
+          </div>
+        )
+      }}
+    </Frame>
+  )
+}

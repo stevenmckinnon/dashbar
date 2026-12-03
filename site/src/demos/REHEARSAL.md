@@ -95,3 +95,20 @@ Updated for the app as of the permission prompts, cost and History work: the age
 - Checked in headless Chrome: side-by-sides with the app at the same scale for Overview, Servers and Usage, light and
   dark; the page at 390, 905, 1000, 1180 and 1280 with no horizontal overflow; Replay restarts; reduced motion shows the
   poster. The film gate was not run.
+
+## Feature demos rebuilt in Instrument
+
+- Each is a crop of the 420-point panel in a 452-wide stage (16 gutter), grown to at most 600 wide (`.fd.ss-fit`).
+  Nothing from `legacy-cards` any more. Agents: Overview, then billing-api's permission prompt arrives (Needs you, the
+  countdown ruler, the command with Allow once and Deny), the cursor allows it and billing-api is working (poster: the
+  prompt). Limits: Usage with Claude's 5-hour running out early; the runways draw in, then the verdicts. Usage: Claude
+  Code's block; the cursor opens its Today row and the hours rise. Servers: rows arrive, the cursor opens storefront-web
+  to its command, folder and process. System: the CPU trace draws, the metric rows arrive. Clean-up: two folders ticked,
+  Move 2 to Trash, and the move bar's one question (poster; nothing is shown moving, so no state is invented).
+- Words copied from `--snapshot --demo --hosted` renders of each state (`DASHBAR_DEMO_PERMISSION=1`,
+  `DASHBAR_DEMO_RUNS_OUT=early`, `DASHBAR_USAGE_OPEN=claude`, `DASHBAR_DEMO_SERVER=open`, the System tab,
+  `DASHBAR_DEMO_TICKED=1|2|confirm`). The one state the app can't render, after Allow once, takes its words from
+  `ReadoutRules.overview` ("Two agents working." / "storefront-web, the longest").
+- New shared parts appended to `instrument.css` / `Instrument.tsx` under "Feature parts".
+- Checked in headless Chrome: side-by-sides with the app at the same scale, light and dark; each demo filmed from a
+  fresh load; the page at 390, 905, 1000, 1180 and 1280, light and dark, no horizontal overflow. The film gate was not run.

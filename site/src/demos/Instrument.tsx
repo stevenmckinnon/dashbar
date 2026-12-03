@@ -270,3 +270,191 @@ export function TabBar({ tabs, on, targets }: { tabs: string[]; on: number; targ
 }
 
 export const PANEL_TABS = ['Overview', 'Usage', 'Servers', 'System', 'Clean-up']
+
+/* ============================================================================================================
+   Feature parts: what the feature demos (FeatureDemos.tsx) need beyond the hero's parts. Each mirrors the part of
+   the same name in Sources/Dashbar and emits the classes under FEATURE PARTS at the top of instrument.css.
+   ============================================================================================================ */
+
+/** The readout's band while a prompt waits (`CountdownRuler`): "asked" at the left, the end at the right, 60 ticks
+ *  (a major every 10), the elapsed part hatched and an amber playhead labelled "now". `width` is the band's width. */
+export function CountdownRuler({ waited, total, endLabel, width = 388 }: { waited: number; total: number; endLabel: string; width?: number }) {
+  const id = useId().replace(/:/g, '')
+  const w = width
+  const H = 16 // the drawing under the 11-pt tags
+  const h = H - 2
+  const px = Math.min(1, Math.max(0, waited / total)) * w
+  const ticks = Array.from({ length: 61 }, (_, i) => i)
+  return (
+    <div className="in-band">
+      <div className="in-band-tags">
+        <span>asked</span>
+        <span className="in-band-now" style={{ left: Math.min(Math.max(px, 10), w - 10) }}>now</span>
+        <span>{endLabel}</span>
+      </div>
+      <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} aria-hidden="true">
+        <defs>
+          <pattern id={id} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="4" stroke="var(--in-hatch)" strokeWidth="1" />
+          </pattern>
+        </defs>
+        <rect x={0} y={0} width={px} height={h} fill={`url(#${id})`} style={{ transition: 'width 0.9s linear' }} />
+        {ticks.map((i) => {
+          const x = Math.min(w - 0.5, Math.max(0.5, (i / 60) * w))
+          const major = i % 10 === 0
+          return <line key={i} x1={x} x2={x} y1={h - (major ? 9 : 4)} y2={h} stroke="var(--in-tick)" strokeOpacity={major ? 1 : 0.6} strokeWidth={1} />
+        })}
+        <line x1={0} x2={w} y1={h + 0.5} y2={h + 0.5} stroke="var(--in-hair)" strokeWidth={1} />
+        <rect x={px - 1} y={-1} width={2} height={h + 1} rx={1} fill="var(--in-amber)" style={{ transition: 'x 0.9s linear' }} />
+      </svg>
+    </div>
+  )
+}
+
+/** A small line (`Trace`): `values` scaled to their own span (or 0…`max`), 1.5 pt, secondary; a dot on the latest
+ *  value and a hairline along the bottom when asked. `drawn` false hides it so a demo can draw it in. */
+export function Trace({ values, width, height, max, dot, baseline, drawn = true, className }: {
+  values: number[]; width: number; height: number; max?: number; dot?: boolean; baseline?: boolean; drawn?: boolean; className?: string
+}) {
+  const lo = max !== undefined ? 0 : Math.min(...values)
+  const hi = max ?? Math.max(...values)
+  const span = hi - lo || 1
+  const pts = values.map((v, i) => [(i / (values.length - 1)) * width, height - 1.5 - ((v - lo) / span) * (height - 3)] as const)
+  const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ')
+  const last = pts[pts.length - 1]
+  return (
+    <svg className={className} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+      {baseline && <line x1={0} x2={width} y1={height - 0.5} y2={height - 0.5} stroke="var(--in-hair)" strokeWidth={1} />}
+      <path d={d} fill="none" stroke="var(--in-text2)" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" pathLength={1}
+        strokeDasharray="1 1" style={{ strokeDashoffset: drawn ? 0 : 1, transition: 'stroke-dashoffset 1.1s cubic-bezier(0.25, 0.8, 0.25, 1)' }} />
+      {dot && <circle cx={last[0]} cy={last[1]} r={2.5} fill="var(--in-text)" style={{ opacity: drawn ? 1 : 0, transition: 'opacity 0.3s ease 0.9s' }} />}
+    </svg>
+  )
+}
+
+/** A share as a line (`LevelLine`): the hairline track, the share drawn over it in secondary. */
+export function LevelLine({ fraction, width = 64, height = 18, className }: { fraction: number; width?: number; height?: number; className?: string }) {
+  const y = height / 2
+  return (
+    <svg className={className} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+      <line x1={0} x2={width} y1={y} y2={y} stroke="var(--in-hair-strong)" strokeWidth={1} />
+      <line x1={0.75} x2={Math.max(0.75, fraction * width)} y1={y} y2={y} stroke="var(--in-text2)" strokeWidth={1.5} strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** A permission prompt under its row (`OverviewPromptBlock`, the panel's form): the command in SF Mono over its reason
+ *  on the inset fill, then Allow once (filled), Deny and, on the right, Open session. `allowTarget` names the Allow
+ *  pill for a Stage script's cursor. */
+export function PromptBlock({ command, reason, allowTarget }: { command: string; reason: string; allowTarget?: string }) {
+  return (
+    <div className="in-prompt">
+      <div className="in-command">
+        <span className="in-command-text">{command}</span>
+        <span className="in-command-why">{reason}</span>
+      </div>
+      <div className="in-prompt-actions">
+        <span className="in-pill" data-style="filled" data-target={allowTarget}>Allow once<span className="in-pill-key">⏎</span></span>
+        <span className="in-pill" data-style="outline">Deny<span className="in-pill-key">⌫</span></span>
+        <span className="in-spacer" />
+        <span className="in-pill" data-style="text">Open session<span className="in-pill-key">⌘O</span></span>
+      </div>
+    </div>
+  )
+}
+
+/** An open row's lines (`DetailLines`): 22 tall beside a tree line; the first `mono` of them in SF Mono. */
+export function DetailLines({ lines, mono = 0 }: { lines: string[]; mono?: number }) {
+  return (
+    <div className="in-detail">
+      {lines.map((l, i) => <div key={l} data-mono={i < mono || undefined}>{l}</div>)}
+    </div>
+  )
+}
+
+/** Clean-up's tick box: an outline, filled with a check when ticked. Neutral: ticking isn't a state colour. */
+export function TickBox({ on }: { on: boolean }) {
+  return (
+    <span className="in-tickbox" data-on={on || undefined}>
+      <svg viewBox="0 0 8 8" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M1.4 4.2 3.2 6 6.6 2" /></svg>
+    </span>
+  )
+}
+
+/** The table row (`InstrumentRow`) with what the hero's `Row` leaves out: any glyph (a tick box), the fill of an open or
+ *  hovered row (`hl`), and quick actions in the value's place. Same classes as `Row`. */
+export function RichRow({ n, glyph, title, inline, ports, caption, value, chevron = true, open, hl, actions, compact, below, target }: {
+  n?: number; glyph?: ReactNode; title: string; inline?: string; ports?: number[]; caption?: Caption; value?: string
+  chevron?: boolean; open?: boolean; hl?: boolean; actions?: ReactNode; compact?: boolean; below?: ReactNode; target?: string
+}) {
+  return (
+    <div className="in-row" data-compact={compact || undefined} data-hl={hl || undefined}>
+      <div className="in-row-main" data-target={target}>
+        <span className="in-row-n">{n !== undefined ? String(n).padStart(2, '0') : ''}</span>
+        <span className="in-row-glyph">{glyph}</span>
+        <div className="in-row-body">
+          <div className="in-row-top">
+            <div className="in-row-line">
+              <span className="in-row-title">{title}</span>
+              {inline && <span className="in-row-inline">{inline}</span>}
+              {ports && ports.length > 0 && <span className="in-ports">{ports.map((p) => <span key={p} className="in-port">:{p}</span>)}</span>}
+              {chevron && <Chevron open={open} />}
+            </div>
+            {actions ? <span className="in-row-actions">{actions}</span> : <span className="in-row-value">{value}</span>}
+          </div>
+          {caption && (
+            <div className="in-row-caption" data-mono={caption.mono || undefined}>
+              <span>{caption.text}</span>
+              {caption.plus && <span className="in-plus">{caption.plus}</span>}
+              {caption.tail && <span className="in-tail">{caption.tail}</span>}
+            </div>
+          )}
+        </div>
+      </div>
+      {below && <div className="in-row-below">{below}</div>}
+    </div>
+  )
+}
+
+/** The System tab's metric row: name (and a quiet note) over a caption, a 64 × 18 drawing, the figure and its unit
+ *  over a word. */
+export function MetricRow({ title, inline, caption, viz, value, unit, sub }: {
+  title: string; inline?: string; caption: string; viz?: ReactNode; value: string; unit?: string; sub?: string
+}) {
+  return (
+    <div className="in-metric">
+      <div className="in-metric-text">
+        <div className="in-metric-name"><span className="in-metric-title">{title}</span>{inline && <span className="in-metric-inline">{inline}</span>}</div>
+        <div className="in-metric-cap">{caption}</div>
+      </div>
+      {viz}
+      <div className="in-metric-end">
+        <span className="in-metric-fig">{value}{unit && <small>{unit}</small>}</span>
+        <span className="in-metric-sub">{sub}</span>
+      </div>
+    </div>
+  )
+}
+
+/** Tokens by hour over the last 24 hours (`UsageHourStrip`): 24 slots, bars 8 wide, the current hour in Claude's
+ *  colour, an empty hour left blank; `labels` maps a slot to its label ("now" last). `flat` draws them at nothing so
+ *  a demo can raise them. */
+export function HourStrip({ bars, labels, width = 388, flat }: { bars: number[]; labels: Record<number, string>; width?: number; flat?: boolean }) {
+  const slot = width / bars.length
+  const peak = Math.max(...bars) || 1
+  return (
+    <>
+      <div className="in-strip" data-flat={flat || undefined}>
+        {bars.map((v, i) => v > 0 && (
+          <i key={i} data-now={i === bars.length - 1 || undefined}
+            style={{ left: (i + 0.5) * slot, height: (v / peak) * 27, transitionDelay: `${(i - (bars.length - 8)) * 40}ms` }} />
+        ))}
+      </div>
+      <div className="in-strip-labels">
+        {Object.entries(labels).map(([i, l]) => (
+          <span key={i} style={{ left: +i === bars.length - 1 ? width : (+i + 0.5) * slot }}>{l}</span>
+        ))}
+      </div>
+    </>
+  )
+}
