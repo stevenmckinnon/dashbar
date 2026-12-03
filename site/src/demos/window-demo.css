@@ -1,4 +1,6 @@
-/* The Dashbar window demo. Cards, tiles, monograms and the port pill come from dashbar-demo.css. */
+/* The Dashbar window demo, in its Instrument design. Its parts come from instrument.css (in- classes, including the
+   Window section); this file only places them and stages the story (wd- classes). Sizes are the app's points:
+   UI.Instrument.Window and .Page in Sources/Dashbar/DesignTokens.swift. */
 .wd {
   & .ss-stage {
     overflow: hidden;
@@ -6,310 +8,285 @@
     border-radius: 0;
   }
 
-  /* A hairline, not a drop shadow: the site keeps shadows off things at rest, and a shadow this size would be
-     clipped by the stage's edge. */
+  /* The window: as wide and tall as the stage, a hairline round it, not a drop shadow (the site keeps shadows off
+     things at rest) */
   .wd-window {
     position: absolute;
-    inset: 1px;
+    inset: 0;
     display: flex;
     border-radius: 16px;
-    background: var(--ss-canvas);
-    box-shadow: 0 0 0 1px var(--ss-line);
     overflow: hidden;
   }
-
-  /* ---------- Sidebar ---------- */
-  .wd-side {
-    flex: none;
-    width: 212px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 14px 10px 12px;
-    background: var(--ss-surface);
-    box-shadow: 1px 0 0 var(--ss-line);
-  }
-  .wd-lights {
-    display: flex;
-    gap: 8px;
-    padding: 2px 6px 14px;
-  }
-  .wd-lights i {
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: #ff5f57;
-  }
-  .wd-lights i:nth-child(2) { background: #febc2e; }
-  .wd-lights i:nth-child(3) { background: #28c840; }
-  .wd-search {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    height: 32px;
-    margin-bottom: 10px;
-    padding: 0 10px;
-    border-radius: 999px;
-    color: var(--ss-text);
-    background: var(--ss-ink-2);
+  .wd-window::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
     box-shadow: inset 0 0 0 1px var(--ss-line);
-    font-size: 13px;
+    pointer-events: none;
   }
-  .wd-search span { flex: 1; }
-  .wd-search kbd {
-    padding: 1px 5px;
-    border-radius: 4px;
-    font: inherit;
-    font-size: 10px;
-    font-weight: 600;
-    box-shadow: inset 0 0 0 1px var(--ss-line);
-  }
-  .wd-nav {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    height: 32px;
-    padding: 0 8px;
-    border-radius: 8px;
-    font-size: 13px;
-    color: var(--ss-text-strong);
-    transition: background 0.25s ease;
-  }
-  .wd-nav[data-on] { background: var(--ss-ink-3); font-weight: 600; }
-  .wd-nav span:not(.wd-side-tile) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .wd-nav-icon { flex: none; color: var(--ss-icon); }
-  .wd-nav em {
-    font-style: normal;
-    font-size: 11px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    padding: 1px 6px;
-    border-radius: 999px;
-    color: var(--ss-text);
-    background: var(--ss-ink-3);
-  }
-  .wd-nav em.wd-port { background: none; padding: 0; font-weight: 500; }
-  .wd-side-tile {
-    flex: none;
-    width: 18px;
-    height: 18px;
-    display: grid;
-    place-items: center;
-    border-radius: 5px;
-    font-size: 10px;
-    font-weight: 600;
-    color: var(--ss-text);
-    background: var(--ss-ink-3);
-  }
-  .wd-live {
-    width: 7px;
-    height: 7px;
-    margin-right: 3px;
-    border-radius: 50%;
-    background: var(--ss-success);
-  }
-  .wd-label {
-    padding: 14px 8px 4px;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--ss-text);
-  }
-  .wd-foot {
-    margin-top: auto;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 8px;
-  }
-  .wd-foot b { flex: 1; font-size: 13px; color: var(--ss-text-strong); }
-  .wd-foot .wd-nav-icon { color: var(--ss-icon); }
 
-  /* ---------- Main ---------- */
-  .wd-main {
-    position: relative;
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .wd-head {
-    position: relative;
-    height: 84px;
-    flex: none;
-    margin: 0 24px;
-  }
-  .wd-title {
+  .wd-main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+  /* The toolbar's title: Overview, or the workspace's name over its path, crossfading */
+  .wd-titles { position: relative; flex: 1; min-width: 0; align-self: stretch; }
+  .wd-titles .in-toolbar-title {
     position: absolute;
     left: 0;
-    top: 30px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
     opacity: 0;
     transition: opacity 0.2s ease;
   }
-  .wd-title[data-on] { opacity: 1; transition: opacity 0.3s ease 0.05s; }
-  .wd-title h4 {
-    margin: 0;
-    font-size: 21px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--ss-text-strong);
-  }
-  .wd-identity { top: 24px; }
-  .wd-name { display: flex; align-items: center; gap: 10px; }
-  .wd-identity { right: 0; }
-  .wd-identity .dd-grow small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .wd-controls {
-    position: absolute;
-    right: 0;
-    top: 30px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .wd-glass {
-    display: flex;
-    gap: 12px;
-    padding: 6px 11px;
-    border-radius: 999px;
-    background: var(--ss-ink-2);
-    box-shadow: inset 0 0 0 1px var(--ss-line);
-  }
-  .wd-body { position: relative; flex: 1; margin: 0 24px; }
+  .wd-titles .in-toolbar-title[data-on] { opacity: 1; transition: opacity 0.3s ease 0.05s; }
+  .wd-toolbar-lights { flex: none; width: 64px; margin-left: -4px; }
+
+  .wd-body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
   .wd-pane {
     position: absolute;
-    inset: 4px 0 0;
-    display: grid;
-    gap: 8px;
-    align-content: start;
+    inset: 0 0 auto;
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
     pointer-events: none;
     will-change: transform;
     transition: opacity 0.1s ease, transform 0.35s cubic-bezier(0.25, 0.8, 0.25, 1);
   }
-  .wd-pane[data-on="true"] {
+  .wd-pane[data-on] {
     opacity: 1;
     transform: none;
     transition: opacity 0.24s ease 0.04s, transform 0.4s cubic-bezier(0.25, 0.8, 0.25, 1) 0.04s;
   }
 
-  /* Overview */
-  .wd-section {
-    margin: 12px 4px 0;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--ss-text-strong);
-  }
-  .wd-section span { margin-left: 4px; font-weight: 400; color: var(--ss-text); }
-  .wd-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .wd-card { padding: 14px; }
-  .wd-figures { display: flex; align-items: flex-end; gap: 16px; margin-top: 12px; }
-  .wd-figures .dd-port { margin-left: auto; min-width: 0; }
-  .wd-figure { display: grid; gap: 1px; }
-  .wd-figure small { font-size: 10px; color: var(--ss-text); }
-  .wd-figure b { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ss-text-strong); }
+  /* The readout keeps the panel's 16 gutter; 8 more puts it on the page's 24 margin, as `windowReadout()` does */
+  .wd-readout { padding: 0 8px; }
+  /* The app shares the cells' width 1.2 : 1 : 1 : 1 with each cell's 10 inset inside its share; a 0 basis would add
+     the inset on top. Bases of 12 and 10 put the dividers where the app draws them. */
+  .wd-readout .in-cell { flex-basis: 10px; }
+  .wd-readout .in-cell:first-child { flex-basis: 12px; }
+  .wd-page { padding: 0 24px; }
 
-  /* A workspace's page */
-  .wd-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
-  .wd-actions span {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    height: 30px;
-    padding: 0 12px;
-    border-radius: 999px;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--ss-text-strong);
-    background: var(--ss-ink-2);
-    box-shadow: inset 0 0 0 1px var(--ss-line);
-  }
-  .wd-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  .wd-tile { display: grid; gap: 6px; padding: 12px 14px; border-radius: 16px; }
-  .wd-tile-label { font-size: 12px; color: var(--ss-text); }
-  .wd-tile strong {
-    font-size: 22px;
-    line-height: 1.1;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    font-variant-numeric: tabular-nums;
-    color: var(--ss-text-strong);
-  }
-  .wd-tile strong small { margin-left: 3px; font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--ss-text); }
-  .wd-tile > small { font-size: 12px; color: var(--ss-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .wd-spark {
-    position: relative;
+  /* Figures in the tables: f1 with tabular digits, the unit l2 tertiary after a thin space */
+  .wd-fig {
     height: 18px;
     display: flex;
-    align-items: flex-end;
-    gap: 2px;
-    border-bottom: 1px solid var(--ss-line);
-  }
-  .wd-spark[data-empty] { border-bottom-color: transparent; }
-  .wd-spark i {
-    flex: 1;
-    border-radius: 1px;
-    background: var(--ss-ink-5);
-    transition: height 0.7s cubic-bezier(0.25, 0.8, 0.25, 1);
-  }
-  .wd-spark i:nth-child(odd) { transition-delay: 0.04s; }
-  .wd-spark i:last-child { background: var(--ss-text-strong); }   /* the latest sample, dark as in the app; blue is for links */
-  .wd-spark svg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    transition: opacity 0.5s ease;
-  }
-  .wd-spark[data-on] svg { opacity: 1; }
-  .wd-spark path { fill: none; stroke: var(--ss-ink-5); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-  .wd-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .wd-pair .dd-srv { padding: 9px 0; }
-  .wd-agent { margin-top: 6px; }
-  /* The agent row leads with its status dot, as in the window */
-  .wd-agent-dot { flex: none; width: 8px; height: 8px; margin: 0 4px 0 2px; border-radius: 50%; background: var(--ss-success); }
-  /* A server row's open and stop buttons stay visible in the window */
-  .wd-row-actions { display: flex; gap: 12px; margin-left: 6px; color: var(--ss-icon); }
-  .wd-mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-weight: 500 !important; font-size: 13px !important; }
-  .wd-proc {
-    display: grid;
-    grid-template-columns: 1fr 60px 76px;
     align-items: center;
-    height: 30px;
-    font-size: 12px;
+    font-size: var(--in-f1);
     font-variant-numeric: tabular-nums;
-    color: var(--ss-text-strong);
+    color: var(--in-text);
+    white-space: pre;
   }
-  .wd-proc > span:not(:first-child) { text-align: right; }
-  .wd-proc small { color: var(--ss-text); }
-  .wd-proc-head { height: 20px; font-size: 10px; color: var(--ss-text); }
-  .wd-in {
+  .wd-fig small { font-size: var(--in-l2); color: var(--in-text3); }
+  .wd-fig em { font-style: normal; color: var(--in-green); }
+  .wd-fig[data-quiet] { color: var(--in-text2); }
+  .wd-dash { height: 18px; display: flex; align-items: center; font-size: var(--in-f1); color: var(--in-text3); }
+
+  /* ---------- Overview: # · Workspace · Agent 84 · For 64 · Context 64 · Subagents 72 · Server 64 · CPU 52 ·
+     Memory 72 · Energy 60, each 8 after the one before ---------- */
+  .wd-orow-cols,
+  .wd-orow { display: flex; align-items: flex-start; }
+  .wd-orow-cols { align-items: center; }
+  .wd-c-n { flex: none; width: 24px; }
+  .wd-c-ws { flex: 1; min-width: 0; }
+  .wd-orow-cols .wd-c-ws { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wd-c {
+    flex: none;
+    margin-left: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .wd-c-agent { width: 84px; align-items: flex-start; text-align: left; }
+  .wd-c-for, .wd-c-ctx, .wd-c-srv { width: 64px; }
+  .wd-c-sub, .wd-c-mem { width: 72px; }
+  .wd-c-cpu { width: 52px; }
+  .wd-c-nrg { width: 60px; }
+  .wd-orow .wd-c > small { height: 15px; line-height: 15px; font-size: var(--in-l2); color: var(--in-text3); }
+  .wd-c-agent b { height: 18px; line-height: 18px; font-size: var(--in-l2); color: var(--in-text); }
+  .wd-c-agent b[data-none] { color: var(--in-text3); }
+  .wd-c-agent small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .wd-c-ctx .in-level { margin-top: 4px; }
+  .wd-c-srv .in-port { margin: -3px -4px -3px 0; }
+
+  .wd-orow { position: relative; padding: 4px 0; }
+  .wd-orow[data-compact] { padding: 3px 0; }
+  .wd-orow[data-compact] .in-row-title { font-weight: 400; color: var(--in-text2); flex: none; }
+  .wd-orow .in-row-inline { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+  .wd-also {
+    height: 24px;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    font-size: var(--in-l2);
+    color: var(--in-text3);
+    box-shadow: inset 0 1px 0 var(--in-hair);
+  }
+
+  /* Under the table: the plan limits (every window, two columns) beside Today (232), 24 apart, 12 under a hairline */
+  .wd-lower {
+    display: flex;
+    gap: 24px;
+    padding: 12px 0 8px;
+    box-shadow: inset 0 1px 0 var(--in-hair);
+  }
+  .wd-limits { flex: 1; min-width: 0; }
+  .wd-today { flex: none; width: 232px; }
+  .wd-band-h {
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: var(--in-l2);
+    color: var(--in-text2);
+    white-space: nowrap;
+  }
+  .wd-band-h b { font-weight: 600; }
+  .wd-runways { padding-top: 2px; display: grid; grid-template-columns: repeat(2, 306px); column-gap: 24px; row-gap: 16px; }
+  .wd-today-line {
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: var(--in-l2);
+    color: var(--in-text2);
+    white-space: nowrap;
+  }
+  .wd-today-line + .wd-today-line { box-shadow: inset 0 1px 0 var(--in-hair); }
+  .wd-today-line > span:last-child { display: flex; align-items: center; }
+  .wd-today-line > span:last-child > small { font-size: var(--in-l2); color: var(--in-text3); white-space: pre; }
+
+  /* ---------- A workspace's page ---------- */
+  /* The action row, 36 tall, 24 under the readout's hairline to its pills; the first word on the page's edge */
+  .wd-actions { height: 36px; margin: 18px -8px 0; display: flex; align-items: center; gap: 2px; }
+  .wd-stop { margin-left: auto; }
+
+  /* Sessions: # (number and glyph) · Session · Agent 168 · Context 64 · For 64 */
+  .wd-srow { display: flex; align-items: flex-start; }
+  .in-colhead.wd-srow { align-items: center; }
+  .wd-s-n { flex: none; width: 42px; }
+  .wd-s-title { flex: 1; min-width: 0; }
+  .wd-s-agent {
+    flex: none;
+    width: 168px;
+    margin-left: 8px;
+    display: flex;
+    flex-direction: column;
+    white-space: nowrap;
+  }
+  .wd-s-ctx, .wd-s-for { flex: none; width: 64px; display: flex; flex-direction: column; align-items: flex-end; }
+  .wd-session { padding: 4px 0; }
+  .wd-session .wd-s-agent b { height: 18px; line-height: 18px; font-size: var(--in-l2); color: var(--in-text2); }
+  .wd-session .wd-s-agent small { height: 15px; line-height: 15px; font-size: var(--in-l2); color: var(--in-text3); }
+  .wd-session .wd-s-ctx .in-level { margin-top: 2px; }
+  .wd-session .wd-s-num { width: 24px; }
+
+  /* A subagent under its session: on a tree line, a square (green running, grey done), its task; type, model and
+     tokens over the Agent and Context columns; how long it has run */
+  .wd-sub { height: 24px; align-items: center; font-size: var(--in-l2); }
+  .wd-sub .wd-s-title {
+    position: relative;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-left: 15px;
+    color: var(--in-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wd-sub .wd-s-title::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 1px; background: var(--in-hair); }
+  .wd-sub .wd-s-title i { flex: none; width: 5px; height: 5px; border-radius: 1px; background: var(--in-green); }
+  .wd-s-detail {
+    flex: none;
+    width: 232px;
+    margin-left: 8px;
+    color: var(--in-text2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .wd-s-detail small { font-size: inherit; color: var(--in-text3); }
+  .wd-sub .wd-s-for { color: var(--in-text2); font-variant-numeric: tabular-nums; }
+  .wd-sub[data-done] .wd-s-title,
+  .wd-sub[data-done] .wd-s-for { color: var(--in-text3); }
+  .wd-sub[data-done] .wd-s-title i { background: var(--in-text3); }
+
+  /* The lower band: dev server, recent and clean-up beside the processes, 24 apart, 12 under a hairline */
+  .wd-ws-lower { display: flex; gap: 24px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--in-hair); }
+  .wd-ws-left, .wd-ws-right { flex: 1 1 0; min-width: 0; }
+  .wd-recent { height: 24px; display: flex; align-items: center; gap: 8px; }
+  .wd-recent span { flex: 1; font-size: var(--in-l3); color: var(--in-text2); }
+  .wd-recent b { min-width: 128px; text-align: right; font-size: var(--in-f1); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .wd-folder { color: var(--in-text2); }
+  .wd-recent .in-trace { overflow: hidden; }   /* the app's Canvas clips the end dot at the edge */
+  .wd-folder svg { width: 13px; height: 13px; }
+  .wd-cleanup-note {
+    padding: 4px 0;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: var(--in-l2);
+    line-height: var(--in-l2-line);
+    color: var(--in-text3);
+  }
+  .wd-cleanup-note > span:first-child { flex: 1; }
+  .wd-cleanup-note .in-pill { color: var(--in-text); }
+
+  .wd-proc-head {
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    font-size: var(--in-l1);
+    color: var(--in-text3);
+    box-shadow: inset 0 -1px 0 var(--in-hair);
+  }
+  .wd-proc-head span:nth-child(2) { width: 56px; text-align: right; }
+  .wd-proc-head span:nth-child(3) { width: 72px; text-align: right; }
+  .wd-proc { height: 24px; display: flex; align-items: center; font-size: var(--in-f1); font-variant-numeric: tabular-nums; color: var(--in-text2); }
+  /* A hairline of its own between rows, as the app stacks them (24 + 1) */
+  .wd-proc + .wd-proc { height: 25px; border-top: 1px solid var(--in-hair); }
+  .wd-proc > span:first-child { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+  .wd-proc b { font-family: var(--in-mono-font); font-size: var(--in-l2); font-weight: 400; color: var(--in-text); }
+  .wd-proc small { font-size: var(--in-l1); color: var(--in-text3); }
+  .wd-proc > span:nth-child(3) { width: 56px; text-align: right; }
+  .wd-proc > span:nth-child(4) { width: 72px; text-align: right; }
+
+  .wd-foot-note { margin: 12px 0 0; font-size: var(--in-l2); line-height: var(--in-l2-line); color: var(--in-text3); }
+
+  /* Arrivals: subagent lines, then process rows */
+  .wd-arrive {
     opacity: 0;
-    transform: translateY(8px);
-    will-change: transform;
+    transform: translateY(6px);
     transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.25, 0.8, 0.25, 1);
   }
-  .wd-in[data-show] { opacity: 1; transform: none; }
+  .wd-arrive[data-show] { opacity: 1; transform: none; }
 
-  /* ---------- Compact: the main area alone, one column ---------- */
-  .wd-window[data-layout="compact"] { inset: 1px; }
-  .wd-window[data-layout="compact"] .wd-side,
-  .wd-window[data-layout="compact"] .wd-controls,
-  .wd-window[data-layout="compact"] .wd-wide-only,
-  .wd-window[data-layout="compact"] .dd-context,
-  .wd-window[data-layout="compact"] .wd-procs,
-  .wd-window[data-layout="compact"] .wd-pane .dd-stats { display: none; }
-  .wd-window[data-layout="compact"] .wd-head,
-  .wd-window[data-layout="compact"] .wd-body { margin: 0 14px; }
-  .wd-window[data-layout="compact"] .wd-head { height: 76px; }
-  .wd-window[data-layout="compact"] .wd-title { top: 22px; }
-  .wd-window[data-layout="compact"] .wd-identity { top: 16px; }
-  .wd-window[data-layout="compact"] .wd-name .ss-badge { display: none; }
-  .wd-window[data-layout="compact"] .wd-cards,
-  .wd-window[data-layout="compact"] .wd-pair { grid-template-columns: 1fr; }
-  .wd-window[data-layout="compact"] .wd-tiles { grid-template-columns: 1fr 1fr; }
-  .wd-window[data-layout="compact"] .wd-section { margin-top: 0; }
+  /* ---------- Compact: the window without its sidebar (the lights over the toolbar, as the app draws it collapsed),
+     its tables kept to the name and the For column, the lower bands in one column ---------- */
+  .wd-window[data-layout="compact"] {
+    .in-toolbar .in-counts,
+    .wd-c:not(.wd-c-for),
+    .wd-wide-only,
+    .in-cell-note,
+    .wd-s-agent,
+    .wd-s-ctx,
+    .wd-s-detail { display: none; }
+    .wd-lower,
+    .wd-ws-lower { flex-direction: column; gap: 0; }
+    .wd-runways { grid-template-columns: 432px; }
+    .wd-today { width: auto; padding-top: 16px; }
+    .wd-ws-right { padding-top: 12px; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wd .wd-pane, .wd .wd-arrive, .wd .in-toolbar-title { transition: none; }
 }
