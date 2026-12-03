@@ -86,6 +86,54 @@ enum OverviewRules {
 
     /// The clean-up line shows once the caches are scanned and add up to 1 GB or more.
     static func showsCleanupLine(scanned: Bool, total: UInt64) -> Bool { scanned && total >= cleanupThreshold }
+
+    // MARK: Instrument
+
+    /// Idle folds at this many rows or more.
+    static let idleFoldAt = 5
+    /// Rows Idle shows while folded.
+    static let idleFoldShows = 3
+
+    /// How many Idle rows show, and how many sit behind the "N more idle" row. Five or more fold to three; four or
+    /// fewer always all show, so a fold never hides a single row. Opened, or while filtering, every row shows.
+    static func idleFold(count: Int, opened: Bool = false, filtering: Bool = false) -> (shown: Int, hidden: Int) {
+        guard count >= idleFoldAt, !opened, !filtering else { return (count, 0) }
+        return (idleFoldShows, count - idleFoldShows)
+    }
+
+    /// The fold row's words: "2 more idle", or "Show fewer" once opened.
+    static func idleFoldTitle(hidden: Int, opened: Bool) -> String { opened ? "Show fewer" : "\(hidden) more idle" }
+
+    /// Ports as a row shows them: up to three, then the rest as a count ("+9").
+    static func shownPorts(_ ports: [Int], limit: Int = 3) -> (shown: [Int], more: Int) {
+        ports.count > limit ? (Array(ports.prefix(limit)), ports.count - limit) : (ports, 0)
+    }
+
+    /// One agent's state, for the readout and the header: waiting beats working, working beats a recent finish.
+    /// `working` is the store's rule (its agent busy, or its subagents running).
+    static func agentState(_ s: LiveSession, now: Date, working: (LiveSession) -> Bool = { $0.isBusy }) -> OverviewInput.AgentState {
+        if s.isWaiting { return .needsYou }
+        if working(s) { return .working }
+        return now.timeIntervalSince(s.since) < recentIdle ? .finished : .idle
+    }
+
+    /// Agents (sessions, not workspaces) per state.
+    struct AgentCounts: Equatable {
+        var needsYou = 0, working = 0, finished = 0, idle = 0
+    }
+
+    static func agentCounts(_ sessions: [LiveSession], now: Date, working: (LiveSession) -> Bool = { $0.isBusy }) -> AgentCounts {
+        var c = AgentCounts()
+        for s in sessions {
+            switch agentState(s, now: now, working: working) {
+            case .needsYou: c.needsYou += 1
+            case .working: c.working += 1
+            case .finished: c.finished += 1
+            case .idle: c.idle += 1
+            }
+        }
+        return c
+    }
 }
 
 /// The Overview's plan limits strip: one row per account, each with its tightest limit.
