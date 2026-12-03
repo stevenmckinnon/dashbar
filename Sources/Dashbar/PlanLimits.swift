@@ -74,15 +74,16 @@ enum ClaudePlanLimits {
     }
 
     /// Asks Claude Code to refresh its own sign-in by making one tiny request (`claude -p`, on the cheapest
-    /// model, without saving a session), the same thing running `claude` in a terminal does. Dashbar never
+    /// model, without saving a session, with no tools, and in safe mode so the user's hooks, MCP servers, skills
+    /// and CLAUDE.md aren't loaded). Claude Code renews the sign-in as part of making it. Dashbar never
     /// touches the token itself. Returns an error message, or nil when Claude Code ran and exited cleanly.
     static func refreshSignIn() async -> String? {
         await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .utility).async {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-                // A login shell, so `claude` is found wherever the user installed it.
-                p.arguments = ["-lc", "claude -p ok --model haiku --no-session-persistence"]
+                // A login and interactive shell, so `claude` is found when only `.zshrc` adds its folder to the PATH.
+                p.arguments = ["-ilc", "claude -p ok --model haiku --no-session-persistence --safe-mode --tools \"\""]
                 p.currentDirectoryURL = FileManager.default.temporaryDirectory
                 p.standardOutput = FileHandle.nullDevice
                 p.standardError = FileHandle.nullDevice

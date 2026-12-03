@@ -863,7 +863,7 @@ struct ClaudeLimitsSection: View {
                 } else if store.claudePlan?.needsSignIn == true {
                     Button("Refresh") { store.refreshClaudeSignIn() }
                         .buttonStyle(.link).font(.system(size: UI.Size.caption, weight: .medium))
-                        .help("Runs Claude Code once in the background, which refreshes its sign-in. Uses a few tokens.")
+                        .help("Runs Claude Code once in the background, which refreshes its sign-in. Uses a few thousand tokens.")
                 } else if !waiting {
                     Button("Retry") { store.refreshClaudePlan(force: true) }
                         .buttonStyle(.link).font(.system(size: UI.Size.caption, weight: .medium))
@@ -1625,7 +1625,7 @@ struct UsageLimitsArea: View {
                 } else if store.claudePlan?.needsSignIn == true {
                     Button("Refresh") { store.refreshClaudeSignIn() }
                         .buttonStyle(.link).font(IU.Font.l2Medium)
-                        .help("Runs Claude Code once in the background, which refreshes its sign-in. Uses a few tokens.")
+                        .help("Runs Claude Code once in the background, which refreshes its sign-in. Uses a few thousand tokens.")
                 } else if !waiting {
                     Button("Retry") { store.refreshClaudePlan(force: true) }
                         .buttonStyle(.link).font(IU.Font.l2Medium)
