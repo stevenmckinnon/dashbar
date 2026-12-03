@@ -3,6 +3,17 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.15.1</title>
+            <pubDate>Thu, 03 Dec 2026 22:48:30 +0000</pubDate>
+            <sparkle:version>339</sparkle:version>
+            <sparkle:shortVersionString>0.15.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- Refreshing an expired Claude sign-in (the experimental way of reading plan limits) now finds `claude` when only your `.zshrc` adds it to the PATH. Before, the Refresh button could fail even though Claude Code was installed.
+- That refresh now uses far fewer tokens: it runs Claude Code without your tools, hooks, MCP servers, skills or CLAUDE.md. It needs a recent version of Claude Code.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.15.1/Dashbar-0.15.1.dmg" length="12763573" type="application/octet-stream" sparkle:edSignature="dgSfRTtzQKbukFpaZphv1gZ+TmNAcVZuEf4aONxBGw5XNlTr+JoHx4leU+EuRaq5XYr4j3TNJLCwTK3MuWQSAg=="/>
+        </item>
+        <item>
             <title>0.15.0</title>
             <pubDate>Thu, 03 Dec 2026 18:09:40 +0000</pubDate>
             <sparkle:version>336</sparkle:version>
@@ -28,18 +39,6 @@
             <description sparkle:format="markdown"><![CDATA[- Dashbar can now show when a Codex session is waiting for your approval, as it does for Claude Code: the session turns amber, counts in the menu bar and the island, and you get a notification. It's opt-in: press Add to Codex in Settings, under Integrations, and Codex asks you to trust the hook the next time it starts. The hook saves only each session's folder and state, never your messages, and Codex doesn't wait for it. It works with Codex in the terminal; the ChatGPT app's Codex doesn't load hooks yet.
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.14.0/Dashbar-0.14.0.dmg" length="11026567" type="application/octet-stream" sparkle:edSignature="bApOVLMS3xUQPQ1KUmulWKimYgT2UIji4wkDDHo9kuERLBa/exBKIsHb5yss4P6GbX/7yWbg5Xtu4DX9XlFiCQ=="/>
-        </item>
-        <item>
-            <title>0.13.0</title>
-            <pubDate>Fri, 27 Nov 2026 11:14:46 +0000</pubDate>
-            <sparkle:version>284</sparkle:version>
-            <sparkle:shortVersionString>0.13.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- Codex sessions now show in their workspaces as working or idle, with the project, how long, and a notification when a long turn finishes. They count in the menu bar, the island, the jump shortcut and `dashbar status`. Dashbar reads only the folder and when each turn starts and ends, never your messages. Codex doesn't record when it's waiting for you, so a session asking for approval still reads as working.
-- Claude's weekly Fable limit now shows with your other plan limits, when your account has one.
-- Extra usage now shows what you've spent of your monthly cap, such as "£10.80 of £40.00", beside the percentage.
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.13.0/Dashbar-0.13.0.dmg" length="10966596" type="application/octet-stream" sparkle:edSignature="bKNao03kafc3hwbQHkMb02uCbuq0B+H9ul8gEJJ+27CCENYZ0n8pG1wbifNYylbTTCkJD0zfz+6Xe6mVLrZjAg=="/>
         </item>
     </channel>
 </rss>
