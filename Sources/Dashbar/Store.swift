@@ -185,7 +185,9 @@ final class Store: ObservableObject {
     private var tick = 0
     private var timer: Timer?
     /// When the last clean-up scan started. It runs again only while a window is open, or on opening once stale.
-    private var lastCleanupScan: Date?
+    var lastCleanupScan: Date?
+    /// Bytes moved to the Trash from Clean-up since Dashbar started (the empty Clean-up tab says it).
+    @Published private(set) var movedToTrash: UInt64 = 0
     private static let cleanupInterval: TimeInterval = 600
     private var subscriptions = Set<AnyCancellable>()
     private var watcher: FileWatcher?
@@ -690,13 +692,19 @@ final class Store: ObservableObject {
     }
 
     /// Moves to the Trash (recoverable), never deletes outright.
-    func trash(_ item: CleanupItem) {
-        do {
-            try FileManager.default.trashItem(at: URL(fileURLWithPath: item.path), resultingItemURL: nil)
-            cleanup.removeAll { $0.id == item.id }
-        } catch {
-            notice = "Couldn't move \(item.kind) in \(item.project) to the Trash. Check you can edit that folder in Finder, then try again."
-        }
+    func trash(_ item: CleanupItem) { trash([item]) }
+
+    /// Moves each folder to the Trash in turn, after the user confirmed (one confirmation for the lot), through
+    /// `CleanupMove`: each is checked first and the move stops at one that fails; one the Trash refuses is reported and
+    /// left listed. A demo run touches no files.
+    @discardableResult
+    func trash(_ items: [CleanupItem]) -> CleanupMove.Outcome {
+        let outcome = isDemo ? CleanupMove.run(items, isSafe: { _ in true }, trash: { _ in }) : CleanupMove.run(items)
+        let moved = Set(outcome.moved)
+        movedToTrash += items.filter { moved.contains($0.id) }.reduce(0) { $0 + $1.size }
+        cleanup.removeAll { moved.contains($0.id) }
+        if let words = outcome.notice(for: items) { notice = words }
+        return outcome
     }
 
     private func trackTransitions(_ new: [LiveSession]) {

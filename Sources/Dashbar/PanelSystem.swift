@@ -1,7 +1,170 @@
 import SwiftUI
 import AppKit
 
-// MARK: - System tab
+private typealias T = UI.Instrument
+
+// MARK: - The System tab (Instrument)
+
+/// The System tab's readout: CPU now, traced over the last two minutes, and whether memory is under pressure.
+struct SystemReadout: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        let s = store.system
+        let trace = ReadoutRules.cpuTrace(store.history.cpu, interval: settings.refreshSeconds)
+        let input = ReadoutRules.SystemInput(cpu: s.cpu, cpuUser: s.cpuUser, cpuSystem: s.cpuSystem, cores: s.cores,
+                                             load1: s.load.first ?? 0, uptime: s.uptime, pressure: s.pressure,
+                                             cpuTrace: trace.values)
+        RulesReadout(readout: ReadoutRules.system(input), bandLabel: trace.startLabel,
+                     bandSpoken: ReadoutRules.cpuTraceSpoken(trace.startLabel, now: s.cpu))
+    }
+}
+
+/// One row per figure (Memory, Network, GPU, Disk, Battery), each with a small trace or level line and the figure on
+/// the right, then the busiest apps with their share of all CPU.
+struct SystemTab: View {
+    @EnvironmentObject var store: Store
+    let query: String
+
+    var body: some View {
+        let rows = ReadoutRules.systemRows(store.system, history: store.history)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
+                if i > 0 { Hairline() }
+                MetricRow(line: row)
+            }
+            BusiestTable(apps: store.topApps, query: query)
+        }
+    }
+}
+
+/// The small drawing in a metric row: 64 × 18, as the mock draws it.
+private enum MetricViz {
+    static let width: CGFloat = 64
+    static let height: CGFloat = 18
+}
+
+/// A metric: its name (and a quiet note) over a caption, the drawing, the figure with its unit over a word. 41 tall.
+private struct MetricRow: View {
+    let line: ReadoutRules.MetricLine
+
+    var body: some View {
+        HStack(alignment: .center, spacing: T.Step.s12) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: T.Row.titleGap) {
+                    Text(line.title).font(T.Font.l3Medium).foregroundStyle(T.text)
+                    if let inline = line.inline { Text(inline).font(T.Font.l2).foregroundStyle(T.text3) }
+                }
+                .lineLimit(1)
+                .frame(height: T.Size.l3Line)
+                Text(line.caption).font(T.Font.l2).foregroundStyle(T.text2).lineLimit(1)
+                    .frame(height: T.Size.l2Line)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            viz.frame(width: MetricViz.width, height: MetricViz.height)
+            VStack(alignment: .trailing, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: T.Step.s2) {
+                    Text(line.value).font(T.Font.f1).foregroundStyle(color)
+                    if let unit = line.unit { Text(unit).font(T.Font.l1).foregroundStyle(T.text3) }
+                }
+                .frame(height: T.Size.l3Line)
+                Text(line.sub ?? "").font(T.Font.l1).foregroundStyle(T.text3)
+                    .frame(height: T.Size.l2Line)
+            }
+            .lineLimit(1)
+            .fixedSize()
+            .frame(minWidth: T.Row.trailingMin, alignment: .trailing)
+        }
+        .padding(.vertical, T.Row.vertical)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(line.spoken)
+    }
+
+    private var color: Color {
+        switch line.tone {
+        case .problem: return T.red
+        case .needsYou: return T.amber
+        case .working: return T.green
+        case .neutral: return T.text
+        }
+    }
+
+    @ViewBuilder private var viz: some View {
+        switch line.viz {
+        case .trace(let values):
+            Trace(values: values, range: 0...max(values.max() ?? 0, .ulpOfOne), color: T.text2, baseline: true)
+        case .level(let f):
+            LevelLine(fraction: f, color: line.tone == .problem ? T.red : T.text2)
+        case .none:
+            Color.clear
+        }
+    }
+}
+
+/// A share as a line: the hairline track, the share drawn over it.
+private struct LevelLine: View {
+    let fraction: Double
+    var color: Color = T.text2
+
+    var body: some View {
+        Canvas { ctx, size in
+            let y = size.height / 2
+            var track = Path()
+            track.move(to: CGPoint(x: 1, y: y)); track.addLine(to: CGPoint(x: size.width - 1, y: y))
+            ctx.stroke(track, with: .color(T.hairStrong), style: StrokeStyle(lineWidth: T.Runway.line, lineCap: .round))
+            let f = CGFloat(min(max(fraction, 0), 1))
+            guard f > 0 else { return }
+            var on = Path()
+            on.move(to: CGPoint(x: 1, y: y)); on.addLine(to: CGPoint(x: 1 + f * (size.width - 2), y: y))
+            ctx.stroke(on, with: .color(color), style: StrokeStyle(lineWidth: T.Runway.line, lineCap: .round))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// "Busiest right now": each app's icon and name, its share as a level line (against the busiest), and the figure.
+private struct BusiestTable: View {
+    let apps: [AppUsage]
+    let query: String
+    private typealias SW = ReadoutRules.SystemWords
+
+    var body: some View {
+        let q = query.lowercased().trimmingCharacters(in: .whitespaces)
+        let shown = q.isEmpty ? apps : apps.filter { $0.name.lowercased().contains(q) }
+        let peak = max(shown.first?.cpu ?? 0, 0.01)
+        VStack(alignment: .leading, spacing: 0) {
+            GroupHeading(title: SW.busiest, column: SW.busiestColumn, rule: true)
+            if apps.isEmpty || shown.isEmpty {
+                Text(apps.isEmpty ? SW.measuring : ReadoutRules.noMatch("apps", query: query))
+                    .font(T.Font.l2).foregroundStyle(T.text2)
+                    .frame(height: T.Row.oneLine, alignment: .leading)
+            } else {
+                ForEach(Array(shown.enumerated()), id: \.element.id) { i, app in
+                    HStack(spacing: 0) {
+                        Text(String(format: "%02d", i + 1)).font(T.Font.l1Mono).foregroundStyle(T.text3)
+                            .frame(width: T.Row.number, alignment: .leading)
+                        AppIcon(path: app.appPath, size: T.Size.glyph)
+                            .frame(width: T.Row.glyph, alignment: .leading)
+                        Text(app.name).font(T.Font.l3).foregroundStyle(T.text2).lineLimit(1).truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        LevelLine(fraction: app.cpu / peak).frame(width: MetricViz.width, height: MetricViz.height)
+                        Text(SW.share(app.cpu)).font(T.Font.f1).foregroundStyle(T.text2)
+                            .frame(minWidth: T.Row.trailingMin, alignment: .trailing)
+                            .padding(.leading, T.Row.trailingLead)
+                    }
+                    .frame(height: T.Size.l3Line)
+                    .padding(.vertical, T.Row.compactVertical)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(app.name), \(SW.share(app.cpu)) of CPU")
+                }
+            }
+        }
+        .padding(.bottom, T.Group.bottom)
+    }
+}
+
+// MARK: - System tab (the old grid, still used by the Dashbar window)
 
 /// The Mac at a glance, in a grid of two: CPU and Memory, Network and GPU, Disk and Battery, each a label above a small
 /// surface (its figure, recent samples, then its details), and below them the busiest apps. Compact enough to read
