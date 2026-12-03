@@ -1,8 +1,11 @@
 // A plan limit's runway, drawn as the app draws it (`Runway` in Sources/Dashbar/Instrument.swift; the site's port is
-// site/src/demos/Instrument.tsx), at scene scale: every length of the app's 20-point drawing times K. No words inside
-// the plot. The props say how far each part has drawn in, so a scene can animate them one after another.
-import { useId } from "react";
-import { C } from "../constants";
+// site/src/demos/Instrument.tsx), at scene scale: every length of the app's 20-point drawing times K. The only word is
+// "100%" at the dotted line's left end, as the app's panel names it (so height reads as the share used, not progress);
+// it is part of the axis, there from the start like the dotted line. The props say how far each part has drawn in, so
+// a scene can animate them one after another.
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { continueRender, delayRender } from "remotion";
+import { C, FONT } from "../constants";
 
 export type RunwaySpec = {
   /** The used line, oldest first: [elapsed, used], both 0…1. The last point is now. */
@@ -39,6 +42,21 @@ export const Runway = ({ spec, color, width, p }: { spec: RunwaySpec; color: str
   const early = spec.runsOutAt !== undefined;
   const xEnd = early ? Math.min(x(spec.runsOutAt!), w - STROKE / 2) : w - STROKE / 2;
   const yEnd = early ? top : y(spec.forecast ?? used);
+  // "100%" at 9.5 points (`T.Font.axis`) times K, centred on the dotted line but kept inside the top; the dots start
+  // 4 points (`T.Runway.scaleGap`) after it. Measured once the typeface has loaded (an estimate until then).
+  const AXIS = 9.5 * K;
+  const scaleRef = useRef<SVGTextElement>(null);
+  const [scaleW, setScaleW] = useState(2.3 * AXIS);
+  const [fontHandle] = useState(() => delayRender("runway scale"));
+  useLayoutEffect(() => {
+    let done = false;
+    document.fonts.load(`400 ${AXIS}px ${FONT}`).finally(() => {
+      const len = scaleRef.current?.getComputedTextLength();
+      if (len) setScaleW(len);
+      if (!done) { done = true; continueRender(fontHandle); }
+    });
+  }, [AXIS, fontHandle]);
+  const scaleMid = Math.max(top + K / 2, (AXIS * 1.2) / 2);
   const drop = (q: number) => `translateY(${(1 - q) * -9 * K}px)`;
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: "block", overflow: "visible" }}>
@@ -49,8 +67,9 @@ export const Runway = ({ spec, color, width, p }: { spec: RunwaySpec; color: str
         <clipPath id={`${id}-fc`}><rect x={xn} y={-h} width={Math.max(0, (xEnd - xn) * clamp(p.forecast))} height={3 * h} /></clipPath>
         <clipPath id={`${id}-hc`}><rect x={xEnd} y={-h} width={Math.max(0, (w - xEnd) * clamp(p.hatch))} height={3 * h} /></clipPath>
       </defs>
-      {/* The 100% line, dotted, and the baseline. */}
-      <line x1={0} x2={w} y1={top + K / 2} y2={top + K / 2} stroke={C.faint} strokeWidth={K} strokeDasharray={`${K} ${3 * K}`} />
+      {/* The 100% line, dotted and named, and the baseline. */}
+      <text ref={scaleRef} x={0} y={scaleMid} dominantBaseline="central" fill={C.faint} style={{ fontFamily: FONT, fontSize: AXIS }}>100%</text>
+      <line x1={scaleW + 4 * K} x2={w} y1={top + K / 2} y2={top + K / 2} stroke={C.faint} strokeWidth={K} strokeDasharray={`${K} ${3 * K}`} />
       <line x1={0} x2={w} y1={h - K / 2} y2={h - K / 2} stroke={C.hairStrong} strokeWidth={K} />
       {/* Use so far, drawing in from the left. */}
       <path d={path} fill="none" stroke={color} strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round"

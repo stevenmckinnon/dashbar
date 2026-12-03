@@ -25,10 +25,10 @@ type Row = {
 
 const ROWS: Row[] = [
   { tool: "Claude", window: "5-hour", used: 83, spec: CLAUDE, color: C.claude, warn: true,
-    lead: "Runs out at 17:59", rest: " · 1h 22m before reset", reset: "resets 19:22 · in 1h 59m", y: 360,
+    lead: "Runs out at 18:35", rest: " · 1h 22m before reset", reset: "resets 19:58 · in 1h 59m", y: 360,
     delay: 0.25, draw: 0.7, drawDur: 1.1, forecast: 1.95, forecastDur: 0.4, mark: 2.35, hatch: 2.45, verdict: 2.95 },
   { tool: "Codex", window: "5-hour", used: 21, spec: CODEX, color: C.codex, warn: false,
-    lead: "On course", rest: " · about 66% at reset", reset: "resets 20:46 · in 3h 23m", y: 660,
+    lead: "On course", rest: " · about 66% at reset", reset: "resets 21:22 · in 3h 23m", y: 660,
     delay: 0.4, draw: 1.0, drawDur: 1.0, forecast: 2.2, forecastDur: 0.7, mark: 2.9, hatch: 99, verdict: 3.1 },
 ];
 const X = 160, W = 1600;
