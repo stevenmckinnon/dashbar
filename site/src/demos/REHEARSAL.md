@@ -79,3 +79,19 @@ Updated for the app as of the permission prompts, cost and History work: the age
   period picker over Claude Code's card as the window draws it, with Workspaces and Models.
 - Checked in headless Chrome at 390, 905, 1100 and 1280, light and dark: no horizontal overflow, no console errors, the
   hero plays to its poster and Replay restarts it, reduced motion shows the poster. The film gate was not re-run.
+
+## Rebuilt in Instrument (the panel's new design)
+
+- **Hero:** the same story on the Instrument panel (420 wide, the app's point sizes): Overview (one agent working, its
+  clock running, Idle, Also running, the plan limits as runways), then Servers (four rows arrive under "In projects"; the
+  readout says two are barely used), then Usage, where the four runways draw in and their verdicts arrive (poster).
+  The panel takes each tab's height as the app fits it (660, 447, 658). Every word is copied from the app's
+  `--snapshot --demo --hosted` renders with `DASHBAR_DEMO_STATUSLINE=1` (no plan name or Experimental tag); the
+  runways' lines were traced from those renders. Compact (below 420) keeps the 420 panel in a 436-wide stage, so it
+  scales a little rather than becoming a different design.
+- **Shared layer:** `instrument.css` (tokens and parts, documented at its top) and `Instrument.tsx` (Glyph, Readout,
+  GroupHeading, Row, Runway, RunwayBlock, KeyHints, Pill, TabBar). The old card parts moved to `legacy-cards.tsx` and
+  `legacy-cards.css`, re-exported from `DashbarDemo.tsx` until the window and feature demos are rebuilt.
+- Checked in headless Chrome: side-by-sides with the app at the same scale for Overview, Servers and Usage, light and
+  dark; the page at 390, 905, 1000, 1180 and 1280 with no horizontal overflow; Replay restarts; reduced motion shows the
+  poster. The film gate was not run.
