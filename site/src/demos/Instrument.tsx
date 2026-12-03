@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import './instrument.css'
 
 // The app's Instrument parts as small React components, for the site's demos. Each one mirrors the part of the same
@@ -150,7 +150,8 @@ export type RunwaySpec = {
 }
 
 /** The drawing alone (`Runway`), 20 tall by default, at `width` points: never stretched, so dashes and dots keep
- *  their size. No words inside it. */
+ *  their size. The only word is "100%" at the dotted line's left end, as the app's panel runway names it (so the
+ *  height reads as the share used, not a progress bar); the dotted line starts after it. */
 export function Runway({ spec, tool, width = 388, height = 20 }: { spec: RunwaySpec; tool: Tool; width?: number; height?: number }) {
   const id = useId().replace(/:/g, '')
   const color = `var(--in-${tool === 'server' || tool === 'opencode' || tool === 'copilot' ? 'other' : tool})`
@@ -163,6 +164,15 @@ export function Runway({ spec, tool, width = 388, height = 20 }: { spec: RunwayS
   const xn = x(spec.now)
   const state = spec.state ?? { kind: 'onCourse' }
   const path = spec.points.map(([e, u], i) => `${i ? 'L' : 'M'}${x(e).toFixed(2)} ${y(u).toFixed(2)}`).join(' ')
+  // "100%" at 9.5 (`T.Font.axis`), centred on the dotted line but kept inside the top; the line starts 4
+  // (`T.Runway.scaleGap`) after the word, measured once it has drawn (21 until then).
+  const scaleRef = useRef<SVGTextElement>(null)
+  const [scaleW, setScaleW] = useState(21)
+  useLayoutEffect(() => {
+    const len = scaleRef.current?.getComputedTextLength()
+    if (len && Math.abs(len - scaleW) > 0.1) setScaleW(len)
+  }, [scaleW])
+  const scaleMid = Math.max(top + 0.5, (9.5 * 1.2) / 2)
   const hatch = (from: number) => <rect x={from} y={top} width={Math.max(0, w - from)} height={h - 1 - top} fill={`url(#${id})`} />
   return (
     <svg className="in-runway-plot" width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ width: w }} aria-hidden="true">
@@ -172,7 +182,8 @@ export function Runway({ spec, tool, width = 388, height = 20 }: { spec: RunwayS
         </pattern>
       </defs>
       {spec.today && <rect x={x(spec.today[0])} y={0} width={x(spec.today[1]) - x(spec.today[0])} height={h - 1} fill="var(--in-inset)" />}
-      <line x1={0} x2={w} y1={top + 0.5} y2={top + 0.5} stroke="var(--in-text3)" strokeWidth={1} strokeDasharray="1 3" />
+      <text ref={scaleRef} className="in-runway-scale" x={0} y={scaleMid} dominantBaseline="central">100%</text>
+      <line x1={scaleW + 4} x2={w} y1={top + 0.5} y2={top + 0.5} stroke="var(--in-text3)" strokeWidth={1} strokeDasharray="1 3" />
       <line x1={0} x2={w} y1={h - 0.5} y2={h - 0.5} stroke="var(--in-hair-strong)" strokeWidth={1} />
       {(spec.dayTicks ?? []).filter((d) => d > 0 && d < 1).map((d) => (
         <line key={d} x1={x(d)} x2={x(d)} y1={h - 5} y2={h} stroke="var(--in-hair-strong)" strokeWidth={1} />

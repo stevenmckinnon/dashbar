@@ -52,10 +52,11 @@
                       tall; [data-compact] is the one-line form (24, title regular secondary, value tertiary).
                       .in-row-below sits under a row, indented to the glyph column (a prompt, an open row's detail).
    .in-runway         A plan limit: .in-runway-title (18: glyph, name, window; "55% used" on the right),
-                      .in-runway-plot (an <svg> 20 tall, drawn by <Runway>: dotted 100% line, strong baseline, used line
+                      .in-runway-plot (an <svg> 20 tall, drawn by <Runway>: dotted 100% line named by .in-runway-scale
+                      ("100%", 9.5 text3, at its left end; the dots start 4 after it), strong baseline, used line
                       in the tool colour, now line and dot, dashed forecast with an end tick; running out early: the dash
                       stops at a red mark and the rest is hatched red), .in-runway-verdict (15: lead medium + rest
-                      secondary, reset tertiary on the right). Never text inside the plot. Stacked runways: .in-runways
+                      secondary, reset tertiary on the right). No other text inside the plot. Stacked runways: .in-runways
                       (16 apart). [data-tone=warn|bad|stale] on .in-runway colours the figure and the verdict.
                       [data-drawn="false"] on .in-runway hides the drawing's used line, dot and forecast so a demo can
                       draw them in by flipping it to "true" (the used line draws from left to right).
@@ -480,6 +481,8 @@
 .in-runway-used b { font-size: var(--in-f1); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--in-fig); }
 .in-runway-plot { display: block; width: 100%; height: 20px; overflow: visible; }
 .in-runway[data-tone="stale"] .in-runway-plot { opacity: 0.45; }
+/* "100%" at the dotted line's start: T.Font.axis (9.5), text3, as the app's panel runway. */
+.in-runway-scale { font-family: inherit; font-size: 9.5px; fill: var(--in-text3); }
 .in-runway-verdict {
   height: 15px;
   display: flex;
