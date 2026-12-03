@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDownToLine, Check, Copy, Play, RotateCw, Send, Star } from "lucide-react";
 import { FAQ } from "./faq";
 import { RELEASE_NOTES, LATEST_VERSION, inline } from "./releases";
@@ -6,6 +6,7 @@ import { DashbarDemo } from "./demos/DashbarDemo";
 import { AgentsDemo, LimitsDemo, UsageDemo, ServersDemo, SystemDemo, CleanupDemo } from "./demos/FeatureDemos";
 import { WindowDemo } from "./demos/WindowDemo";
 import { SmallWidget, MediumWidget } from "./demos/Widgets";
+import { RunwayBlock } from "./demos/Instrument";
 import { SITE, REPO, BREW, HERO, TOUR, FEATURES_INTRO, FEATURES, WINDOW, WIDGETS, PACE, PRIVACY, INSTALL, SEND_TO_MAC } from "./content";
 import { Mark, Footer } from "./Chrome";
 
@@ -334,27 +335,98 @@ function WindowSection() {
 
 const WINDOW_HOURS = 5;
 const ELAPSED_HOURS = 2;
-const EVEN_PACE = (ELAPSED_HOURS / WINDOW_HOURS) * 100;
+// The runway is drawn larger than the app's point size, up to 1.25 times, so its 11-point verdict reads beside the
+// page's own text, but never so large that it is narrower than the app's 388-point panel runway while there is room.
+const RUNWAY_WIDTH = 388;
+const RUNWAY_ZOOM = 1.25;
 
-// The same rules and words as the app (RateLimit.pace and LimitBar.text). The bar is the agent's colour, amber
-// while it is on course to run out, red from 90% used or once it is used up.
-function paceResult(used) {
-  if (used >= 100) return { text: "Out", unit: "until it resets", state: "Used up until it resets", fill: "problem" };
-  const fill = used >= 90 ? "problem" : undefined;
-  const steady = used < EVEN_PACE - 10 ? "At this rate, plenty left when it resets" : "At this rate, lasts until it resets";
-  const perHour = used / ELAPSED_HOURS;
-  if (perHour <= 0) return { text: "All", unit: "to spare", state: steady, fill };
-  const hoursLeft = (100 - used) / perHour;
-  if (hoursLeft >= WINDOW_HOURS - ELAPSED_HOURS) return { text: "Lasts", unit: "until it resets", state: steady, fill };
-  const h = Math.floor(hoursLeft);
-  const mins = Math.round((hoursLeft - h) * 60); // taste-skill-ignore: minutes, as on a clock
-  const at = new Date(Date.now() + hoursLeft * 3600e3).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return { text: h > 0 ? `${h}h ${String(mins).padStart(2, "0")}m` : `${mins}m`, unit: "to run out", state: `At this rate, runs out at ${at}`, fill: fill ?? "attention" };
+// Fmt.span cut down to the minute, as Words.minutes (ReadoutRules.swift): "1h 46m", "3h", "40m".
+function spanMinutes(seconds) {
+  const m = Math.floor(Math.max(0, seconds) / 60 + 0.001);
+  if (m < 60) return `${m}m`;
+  if (m < 1440) return m % 60 === 0 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 60)}h ${m % 60}m`;
+  const h = Math.floor(m / 60);
+  return h % 24 === 0 ? `${Math.floor(h / 24)}d` : `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+// ReadoutFormat.time and .dayAndTime: the locale's own clock, "16:03" or "4:03 PM"; "Sat 00:13".
+const clock = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const dayClock = (d) => `${d.toLocaleDateString([], { weekday: "short" })} ${clock(d)}`;
+
+// RunwayModel.make (Sources/Dashbar/RunwayModel.swift) for one fixed case: a 5-hour limit, 2 hours in, `used` percent
+// so far, readings a straight line from 0 at the window's start. The verdict is RateLimit.pace(now:)'s (Usage.swift):
+// used up from 100%; otherwise the rate so far projected forward, "runs out" when it reaches 100% before the reset
+// (never before RunwayModel.forecastFrom, a quarter of the window: 2 of 5 hours is past it), within
+// RunwayModel.atResetWithin (60 s) of the reset "about when it resets", else on course at the projected share.
+// The words are RunwayModel's verdictLead, verdictRest and resetWords; the tone is RunwayTone as PanelPlanStrip picks
+// it (warn running out, bad used up). Not ported: RunwayModel.holdMargin, which keeps "runs out" for a reading or two
+// as it drops back under 100%. It needs the previous reading, and a slider has none: the plain rule is used.
+function runway(used, now) {
+  const window = WINDOW_HOURS * 3600;
+  const resetsAt = now + (WINDOW_HOURS - ELAPSED_HOURS) * 3600e3;
+  const remaining = (resetsAt - now) / 1000;
+  const expected = Math.min(100, Math.max(0, (1 - remaining / window) * 100)); // RateLimit.expectedPercent
+  const xNow = expected / 100;
+  const points = [[0, 0], [xNow, Math.min(1, used / 100)]];
+  const reset = `resets ${clock(new Date(resetsAt))} · in ${spanMinutes(remaining)}`; // RunwayModel.resetWords
+  const head = { points, now: xNow };
+
+  if (used >= 100) {
+    // .usedUp: the red runs from the first point at PlanHistory.limitHit (99.5%), here now.
+    const since = points.find(([, u]) => u >= 0.995)?.[0] ?? xNow;
+    return { ...head, state: { kind: "usedUp", since }, tone: "bad", verdict: { lead: "Used up", rest: ` · resets in ${spanMinutes(remaining)}` },
+      figure: { text: "Out", unit: "until it resets" } };
+  }
+  const elapsed = window * expected / 100;
+  const perSecond = used / elapsed;
+  if (perSecond > 0) {
+    const runsOut = now + ((100 - used) / perSecond) * 1000;
+    if (runsOut < resetsAt && expected >= 25) {
+      const atReset = (resetsAt - runsOut) / 1000 < 60; // RunwayModel.runsOutAtReset
+      const at = new Date(runsOut);
+      const sameDay = at.toDateString() === new Date(now).toDateString();
+      return {
+        ...head, tone: "warn",
+        state: { kind: "runsOutEarly", at: atReset ? 1 : (runsOut - (resetsAt - window * 1000)) / (window * 1000) },
+        verdict: atReset
+          ? { lead: "Runs out about when it resets", rest: "", reset }
+          : { lead: sameDay ? `Runs out at ${clock(at)}` : `Runs out ${dayClock(at)}`, rest: ` · ${spanMinutes((resetsAt - runsOut) / 1000)} before reset`, reset },
+        figure: { text: spanMinutes((runsOut - now) / 1000), unit: "to run out" },
+      };
+    }
+  }
+  const projected = Math.min(100, used * 100 / Math.max(expected, 0.0001));
+  return {
+    ...head, state: { kind: "onCourse" }, forecast: projected / 100,
+    verdict: { lead: "On course", rest: ` · about ${Math.round(projected)}% at reset`, reset },
+    figure: used > 0 ? { text: "Lasts", unit: "until it resets" } : { text: "All", unit: "to spare" },
+  };
 }
 
 function Pace() {
   const [used, setUsed] = useState(62);
-  const r = paceResult(used);
+  const dark = useDark();
+  const r = runway(used, Date.now());
+  // The runway is drawn at a width in points, never stretched (Instrument.tsx), so it follows its box's width.
+  const box = useRef(null);
+  const [room, setRoom] = useState(RUNWAY_WIDTH);
+  const zoom = Math.min(RUNWAY_ZOOM, Math.max(1, room / RUNWAY_WIDTH));
+  const width = Math.floor(room / zoom);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setRoom(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // As RunwayVerdict's ViewThatFits: when the whole verdict doesn't fit beside the reset words, leave out its rest.
+  const [short, setShort] = useState(false);
+  const verdictKey = `${r.verdict.lead}${r.verdict.rest}${r.verdict.reset ?? ""}${width}`;
+  useLayoutEffect(() => setShort(false), [verdictKey]);
+  useLayoutEffect(() => {
+    const span = box.current?.querySelector(".in-runway-verdict > span:first-child");
+    if (!short && span && span.scrollWidth > span.clientWidth + 0.5) setShort(true);
+  });
+  const verdict = short ? { ...r.verdict, rest: "" } : r.verdict;
   return (
     <section className="wrap pace" id="pace" aria-labelledby="pace-h">
       <div className="pace-text">
@@ -366,11 +438,12 @@ function Pace() {
         </div>
       </div>
       <div className="pace-result">
-        <div className="figure" aria-live="polite" aria-atomic="true"><span>{r.text}</span><small>{r.unit}</small></div>
-        <div className="limit" aria-hidden="true">
-          <div className="limit-head"><b>5-hour</b><span>resets in {WINDOW_HOURS - ELAPSED_HOURS}h</span><span className="used">{used}% used</span></div>
-          <div className="bar" data-fill={r.fill}><i style={{ width: `${used}%` }} /><u style={{ left: `calc(${EVEN_PACE}% - 1.5px)` }} /></div>
-          <p data-fill={r.fill}>{r.state}</p>
+        <div className="figure" aria-live="polite" aria-atomic="true"><span>{r.figure.text}</span><small>{r.figure.unit}</small></div>
+        <div ref={box} className="pace-panel in in-surface" data-theme={dark ? "dark" : "light"}>
+          <div style={{ zoom }}>
+            <RunwayBlock tool="claude" name="Claude" window="5-hour" used={used} width={width}
+              spec={{ points: r.points, now: r.now, forecast: r.forecast, state: r.state }} verdict={verdict} tone={r.tone} />
+          </div>
         </div>
         <p className="pace-note">{PACE.note}</p>
       </div>

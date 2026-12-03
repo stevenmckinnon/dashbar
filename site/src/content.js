@@ -74,7 +74,7 @@ export const WIDGETS = {
 export const PACE = {
   heading: "When would you run out?",
   lead: "Dashbar projects your current rate forward to 100%.",
-  note: "A simpler version of the app’s runway. The mark is where an even pace would be by now.",
+  note: "The app’s own runway and words, for one made-up Claude limit: the line is what you’ve used, the dashes are where this rate leads by the reset.",
 };
 
 export const PRIVACY = {
