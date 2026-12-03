@@ -52,78 +52,114 @@ struct DashboardView: View {
     /// Snapshots pass the tab to render directly.
     var forcedTab: PanelTab? = nil
     @FocusState private var searchFocused: Bool
+    /// The footer shows the filter field in place of its key hints (after ⌘K or the magnifier) until it is closed.
+    @State private var filtering = false
     @Namespace private var focusScope
 
-    /// The panel fits the current tab: its scroll area is as tall as the cards, up to a cap that follows the screen,
-    /// past which the tab scrolls (`PanelSizing`, applied by `PanelScrollFit` and `PanelWindowFitter`). The first try
-    /// (a `ScrollView` with only a `maxHeight`) lagged behind tab switches and reopened at a stale size with unpainted
-    /// space, because MenuBarExtra grows its window to fit but never shrinks it. Now the height comes out of the same
-    /// layout pass that lays out the cards (no measuring into state and laying out again), and the window is set to
-    /// it in that pass, without animation. It changes only when the cards change size: a tab switch, a row coming or
-    /// going, never a collector tick that leaves them as they were. Hidden, the window still follows, so it reopens
-    /// at the right size.
-    private var scrollCap: CGFloat { PanelSizing.maxScroll(screenHeight: NSScreen.main?.visibleFrame.height ?? 900) }
+    private var current: PanelTab { forcedTab ?? tab }
+
+    /// The panel fits the current tab, up to two caps: never taller than `UI.Instrument.panelCap` (760), and its scroll
+    /// area never taller than the screen allows (`PanelSizing.maxScroll`). Header, tab row, the tab's fixed top and the
+    /// footer hold; the body between them scrolls. The heights come out of one layout pass (`PanelColumn`), with no
+    /// measuring into state, and the window is set to them in that pass (`PanelWindowFitter`), since MenuBarExtra grows
+    /// its window to fit but never shrinks it. They change only when the content changes size, never on a collector
+    /// tick that leaves it as it was.
+    private var screenCap: CGFloat { PanelSizing.maxScroll(screenHeight: NSScreen.main?.visibleFrame.height ?? 900) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Header()
-            TabBar(selection: Binding(get: { forcedTab ?? tab }, set: { tab = $0 }))
+        Group {
             if scrolls {
-                PanelScrollFit(cap: scrollCap) {
+                PanelColumn(scrollCap: screenCap, panelCap: UI.Instrument.panelCap) {
+                    chromeTop
+                    fixedTop(for: current)
                     ScrollView {
                         cards
                             .frame(maxWidth: .infinity, alignment: .top)
-                            .id(forcedTab ?? tab)   // each tab opens scrolled to the top
+                            .id(current)   // each tab opens scrolled to the top
                     }
-                }
-                .mask {
-                    // Content fades out as it scrolls under the filter bar.
-                    VStack(spacing: 0) {
-                        Rectangle()
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
-                    }
+                    .scrollIndicators(.never)
+                    footer
                 }
             } else {
-                cards
+                VStack(spacing: 0) {
+                    chromeTop
+                    fixedTop(for: current)
+                    cards
+                    footer
+                }
             }
-            BottomBar(query: $query, prompt: (forcedTab ?? tab).filterPrompt, focused: $searchFocused,
-                      showsFilter: (forcedTab ?? tab).hasFilter)
         }
         .frame(width: UI.panelWidth)
         // On a touch Mac: row actions always shown, 30-point hit areas. Off, nothing changes.
         .environment(\.touchFriendly, TouchDisplay.present)
         // With Keyboard navigation on, a waiting prompt on Overview is where focus starts (see `PermissionPrompt`).
         .focusScope(focusScope)
-        .environment(\.promptFocusScope, (forcedTab ?? tab) == .overview ? focusScope : nil)
-        .background {
-            // Invisible carriers for the shortcuts: kept out of the Tab order and away from VoiceOver, which would
-            // otherwise land on six empty buttons. The tabs and the filter field say their shortcut themselves.
-            Group {
-                // On Usage, which has no filter, ⌘K goes to Overview's workspaces filter.
-                Button("") {
-                    if !tab.hasFilter { tab = .overview }
-                    searchFocused = true
-                }.keyboardShortcut("k").opacity(0)
-                // ⌘1…⌘5 switch tabs.
-                ForEach(Array(PanelTab.allCases.enumerated()), id: \.offset) { i, t in
-                    Button("") { tab = t }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command).opacity(0)
-                }
-            }
-            .focusable(false)
-            .accessibilityHidden(true)
-        }
+        .environment(\.promptFocusScope, current == .overview ? focusScope : nil)
+        .background { shortcuts }
         // A workspace's page lives in the Dashbar window, which takes over from the panel.
         .environment(\.openWorkspace) { root in
             let panel = NSApp.keyWindow
             AppWindow.shared.show(store: store, page: .workspace(root))
             panel?.orderOut(nil)
         }
-        // The window's see-through material turns muddy grey over a white page; a mostly opaque base keeps the panel legible on any backdrop.
-        .background { if scrolls { Color(nsColor: .windowBackgroundColor).opacity(0.86) } }
+        // One flat, opaque surface: the Instrument's text colours are chosen for it.
+        .background(UI.Instrument.panel)
         .background { if scrolls { WindowVisibilityReader { store.setPanelVisible($0, surface: "panel") } } } // not in offline snapshots
         .background { if scrolls { PanelWindowFitter() } }
         .onAppear { store.setPanelVisible(true, surface: "panel") }
         .onDisappear { store.setPanelVisible(false, surface: "panel") }
+    }
+
+    /// Header and tab row, one view so `PanelColumn` sees them as one fixed child.
+    private var chromeTop: some View {
+        VStack(spacing: 0) {
+            Header()
+            TabBar(selection: Binding(get: { current }, set: { tab = $0 }))
+        }
+    }
+
+    /// A tab's fixed top, held above the scrolling body (its readout, once the tabs have one). Nothing yet: each tab's
+    /// worker returns its readout here.
+    @ViewBuilder private func fixedTop(for tab: PanelTab) -> some View {
+        EmptyView()
+    }
+
+    private var footer: some View {
+        PanelFooter(
+            hints: KeyHint.defaults(for: current),
+            query: $query,
+            filtering: $filtering,
+            prompt: current.filterPrompt,
+            focused: $searchFocused,
+            cleanupTotal: OverviewRules.showsCleanupLine(scanned: store.cleanupScanned, total: store.cleanupTotal)
+                ? store.cleanupTotal : nil,
+            openCleanup: { tab = .cleanup },
+            openFilter: openFilter
+        )
+    }
+
+    /// ⌘K and the footer's magnifier. On Usage, which has no filter, they go to Overview's workspaces filter.
+    private func openFilter() {
+        if !current.hasFilter { tab = .overview }
+        filtering = true
+        // The field comes into the hierarchy with this change; focus it once it's there.
+        DispatchQueue.main.async { searchFocused = true }
+    }
+
+    /// Invisible carriers for the shortcuts: kept out of the Tab order and away from VoiceOver, which would otherwise
+    /// land on empty buttons. The tabs and the filter say their shortcut themselves.
+    private var shortcuts: some View {
+        Group {
+            Button("", action: openFilter).keyboardShortcut("k").opacity(0)
+            // ⌘1…⌘5 switch tabs, and so do 1…5 alone, except while the filter has the keyboard (they'd be typed there).
+            ForEach(Array(PanelTab.allCases.enumerated()), id: \.offset) { i, t in
+                Button("") { tab = t }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command).opacity(0)
+                Button("") { tab = t }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [])
+                    .disabled(searchFocused).opacity(0)
+            }
+        }
+        .focusable(false)
+        .accessibilityHidden(true)
     }
 
     private var cards: some View {
@@ -161,7 +197,8 @@ struct DashboardView: View {
             }
         }
         .padding(.horizontal, UI.gutter)
-        .padding(.top, UI.Space.xs)
+        // Room under the tab row's hairline, which the old tab track's own padding used to give.
+        .padding(.top, UI.Space.m)
         .padding(.bottom, UI.Space.xl)
     }
 }
@@ -179,25 +216,47 @@ enum PanelSizing {
         return (height - 0.01).rounded(.up)
     }
 
+    /// The scroll area's cap: the screen's limit, and what's left of the panel's own cap after its fixed parts.
+    static func scrollCap(screen: CGFloat, panel: CGFloat, fixed: CGFloat) -> CGFloat {
+        max(minScroll, min(screen, panel - fixed))
+    }
+
     /// The content's height in whole points, at least `minScroll`, at most `cap`.
     static func scrollHeight(content: CGFloat, cap: CGFloat) -> CGFloat {
         min(cap, max(minScroll, quantise(content)))
     }
 }
 
-/// Sizes the panel's scroll view to its content's height, clamped by `PanelSizing`, inside one layout pass: it asks
-/// the scroll view for its ideal height (the cards' full height) and takes the clamped value as its own.
-struct PanelScrollFit: Layout {
-    var cap: CGFloat
+/// The panel's column: fixed children (header and tabs, a tab's fixed top, the footer) at their own heights, and the
+/// `ScrollView` (the child before the footer) as tall as its content, clamped so the whole panel stays within
+/// `panelCap` and the scroll area within `scrollCap`, all in one layout pass: it asks the scroll view for its ideal
+/// height (the content's full height) and takes the clamped value.
+struct PanelColumn: Layout {
+    /// The scroll area's cap from the screen (`PanelSizing.maxScroll`).
+    var scrollCap: CGFloat
+    /// The whole panel's cap.
+    var panelCap: CGFloat
+
+    private func heights(width: CGFloat, subviews: Subviews) -> [CGFloat] {
+        let s = max(0, subviews.count - 2)
+        var hs = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        guard s < hs.count else { return hs }
+        let fixed = hs.enumerated().filter { $0.offset != s }.map(\.element).reduce(0, +)
+        hs[s] = PanelSizing.scrollHeight(content: hs[s], cap: PanelSizing.scrollCap(screen: scrollCap, panel: panelCap, fixed: fixed))
+        return hs
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let scroll = subviews.first else { return .zero }
-        let ideal = scroll.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        return CGSize(width: proposal.width ?? ideal.width, height: PanelSizing.scrollHeight(content: ideal.height, cap: cap))
+        let width = proposal.width ?? UI.panelWidth
+        return CGSize(width: width, height: heights(width: width, subviews: subviews).reduce(0, +))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        var y = bounds.minY
+        for (sub, h) in zip(subviews, heights(width: bounds.width, subviews: subviews)) {
+            sub.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: h))
+            y += h
+        }
     }
 }
 
@@ -231,44 +290,62 @@ extension EnvironmentValues {
     }
 }
 
+/// Five text tabs, each followed by its number (1 to 5, the key that picks it) in tertiary, spread across the content
+/// width over a hairline, with a short underline under the selected tab's word. 28 tall.
 struct TabBar: View {
     @Binding var selection: PanelTab
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var pill
+    @Namespace private var underline
 
     var body: some View {
-        HStack(spacing: UI.Space.xxs) {
-            ForEach(PanelTab.allCases) { t in
-                let selected = t == selection
-                Button {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { selection = t }
-                } label: {
-                    // Words rather than icons: five labelled tabs fit the panel, five icon+label pairs don't.
-                    Text(t.title).font(.system(size: UI.Size.caption, weight: selected ? .semibold : .medium))
-                    .lineLimit(1)
-                    .foregroundStyle(selected ? Color.primary : UI.textSecondary)
-                    .padding(.horizontal, UI.Space.s).padding(.vertical, UI.TabTrack.vertical)
-                    .frame(maxWidth: .infinity)
-                    .background {
-                        if selected {
-                            RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous)
-                                .fill(UI.fillSelected)
-                                .matchedGeometryEffect(id: "pill", in: pill)
-                        }
-                    }
-                    .contentShape(Rectangle())
+        HStack(spacing: 0) {
+            ForEach(Array(PanelTab.allCases.enumerated()), id: \.element) { i, t in
+                if i > 0 { Spacer(minLength: UI.Instrument.Step.s8) }
+                TabButton(tab: t, number: i + 1, selected: t == selection, underline: underline) {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) { selection = t }
                 }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel(t.title)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .help("\(t.title) (⌘\((PanelTab.allCases.firstIndex(of: t) ?? 0) + 1))")
             }
         }
-        .padding(UI.TabTrack.inset)
-        // Kept solid: on the panel's flat background a glass track only adds a faint rim. Concentric with the pill.
-        .background(RoundedRectangle(cornerRadius: UI.innerRadius + UI.TabTrack.inset, style: .continuous).fill(UI.fillTrack))
-        .padding(.horizontal, UI.gutter)
-        .padding(.bottom, UI.Space.s)
+        .frame(height: UI.Instrument.tabRowHeight)
+        .overlay(alignment: .bottom) { Hairline() }
+        .padding(.horizontal, UI.Instrument.gutter)
+    }
+}
+
+private struct TabButton: View {
+    let tab: PanelTab
+    let number: Int
+    let selected: Bool
+    let underline: Namespace.ID
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: UI.Instrument.Step.s4) {
+                Text(tab.title)
+                    .font(UI.Instrument.Font.l2)
+                    .foregroundStyle(selected || hover ? UI.Instrument.text : UI.Instrument.text2)
+                    .frame(maxHeight: .infinity)
+                    .overlay(alignment: .bottom) {
+                        if selected {
+                            Capsule().fill(UI.Instrument.text)
+                                .frame(width: UI.Instrument.underlineWidth, height: UI.Instrument.underlineHeight)
+                                .matchedGeometryEffect(id: "underline", in: underline)
+                                .offset(y: UI.Instrument.underlineHeight / 2)
+                        }
+                    }
+                Text("\(number)").font(UI.Instrument.Font.l1).foregroundStyle(UI.Instrument.text3)
+            }
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help("\(tab.title) (\(number) or ⌘\(number))")
     }
 }
 
@@ -404,103 +481,218 @@ struct LiveButtons: View {
     }
 }
 
+/// The panel's header, 40 tall: "Dashbar", the Local marker on a local build, the counts in words in their colours
+/// ("1 need you" amber, "2 working" green; "5 idle" or "Paused" in tertiary when there's nothing else), then pause,
+/// refresh and open window.
 struct Header: View {
     @EnvironmentObject var store: Store
     @Environment(\.touchFriendly) private var touch
+
     var body: some View {
-        HStack(spacing: UI.Header.spacing) {
-            BrandMarkView(size: UI.Header.brandMark)
-            Text("Dashbar").font(.system(size: UI.Size.title, weight: .semibold)).lineLimit(1)
+        HStack(spacing: UI.Instrument.barGap) {
+            Text("Dashbar").font(UI.Instrument.Font.l3Bold).foregroundStyle(UI.Instrument.text).lineLimit(1)
             if BuildInfo.isLocal {
-                Text("Local").font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textSecondary)
-                    .padding(.horizontal, UI.Pill.horizontal).padding(.vertical, UI.Pill.vertical)
-                    .background(Capsule().fill(UI.fillSelected))
+                Text("Local").font(UI.Instrument.Font.l1).foregroundStyle(UI.Instrument.text2)
+                    .padding(.horizontal, UI.Instrument.Pill.localHorizontal)
+                    .padding(.vertical, UI.Instrument.Pill.localVertical)
+                    .overlay(Capsule().strokeBorder(UI.Instrument.hairStrong, lineWidth: UI.Instrument.hairline))
+                    .fixedSize()
                     .help("A local build, not the installed release")
             }
-            Spacer()
-            LiveControls()
-            IconButton(symbol: "arrow.up.forward.app",
-                       help: GlobalShortcut.isEnabled ? "Open the Dashbar window (\(GlobalShortcut.display))" : "Open the Dashbar window") {
-                let panel = NSApp.keyWindow   // the menu bar panel this button was clicked in
-                AppWindow.shared.show(store: store)
-                panel?.orderOut(nil)          // the window takes over from it
+            Spacer(minLength: 0)
+            HeaderCounts(paused: store.paused, waiting: store.waitingCount, working: store.busyCount,
+                         idle: max(0, store.sessions.count - store.waitingCount - store.busyCount))
+            // On a touch Mac each button's 30-point hit area already holds the gap, so they sit edge to edge.
+            HStack(spacing: touch ? 0 : UI.Instrument.Step.s2) {
+                InstrumentIconButton(symbol: store.paused ? "play.fill" : "pause.fill",
+                                     help: store.paused ? "Resume live updates" : "Pause live updates",
+                                     glyph: UI.Instrument.IconButton.barGlyph, pressed: store.paused,
+                                     color: UI.Instrument.text3) {
+                    store.paused.toggle()
+                    if !store.paused { store.refreshNow() }
+                }
+                InstrumentIconButton(symbol: "arrow.clockwise", help: "Refresh now",
+                                     glyph: UI.Instrument.IconButton.barGlyph, color: UI.Instrument.text3) {
+                    store.refreshNow()
+                }
+                InstrumentIconButton(symbol: "arrow.up.forward.app",
+                                     help: GlobalShortcut.isEnabled ? "Open the Dashbar window (\(GlobalShortcut.display))" : "Open the Dashbar window",
+                                     glyph: UI.Instrument.IconButton.barGlyph, color: UI.Instrument.text3) {
+                    let panel = NSApp.keyWindow   // the menu bar panel this button was clicked in
+                    AppWindow.shared.show(store: store)
+                    panel?.orderOut(nil)          // the window takes over from it
+                }
             }
-            .padding(.leading, touch ? -UI.Header.spacing : 0)   // as in LiveButtons: its hit area holds the gap
+            // The last button's glyph lines up with the content edge, its hover fill reaching into the gutter.
+            .padding(.trailing, -UI.Instrument.Step.s6)
         }
-        // On the surfaces' edge: the brand mark lines up with the tab track and the cards below it.
-        .padding(.horizontal, UI.gutter)
-        .padding(.top, UI.Space.m)
-        .padding(.bottom, UI.Space.s + UI.Space.xxs)
+        .frame(height: UI.Instrument.headerHeight)
+        .padding(.horizontal, UI.Instrument.gutter)
     }
 }
 
-struct BottomBar: View {
-    @EnvironmentObject var store: Store
-    @Binding var query: String
-    var prompt: String
-    var focused: FocusState<Bool>.Binding
-    var showsFilter = true
-    @AppStorage(Notifier.defaultsKey) private var notify = true
-    @ObservedObject private var updater = Updater.shared
+/// The header's counts in words. Pure values, so the gallery can show every state.
+struct HeaderCounts: View {
+    let paused: Bool
+    let waiting: Int
+    let working: Int
+    let idle: Int
 
     var body: some View {
-        HStack(spacing: UI.Space.s) {
-            HStack(spacing: UI.Header.spacing) {
-                Image(systemName: "magnifyingglass").font(.system(size: UI.Size.body)).foregroundStyle(UI.textSecondary)
-                TextField(prompt, text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: UI.Size.emphasis))
-                    .focused(focused)
-                    .onExitCommand { query = "" }
-                if query.isEmpty {
-                    Text("⌘K").font(.system(size: UI.Size.micro, weight: .medium, design: .rounded)).foregroundStyle(UI.textSecondary)
-                        .padding(.horizontal, UI.Field.keyCapHorizontal).padding(.vertical, UI.Field.keyCapVertical)
-                        .overlay(RoundedRectangle(cornerRadius: UI.keyCapRadius).strokeBorder(UI.strokeKeyCap))
-                } else {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(UI.textSecondary) }
-                        .buttonStyle(PressStyle())
-                        .help("Clear filter")
-                        .accessibilityLabel("Clear filter")
-                        .touchTarget()
+        HStack(spacing: UI.Instrument.barGap) {
+            if paused {
+                Text("Paused").font(UI.Instrument.Font.l2).foregroundStyle(UI.Instrument.text3)
+            } else {
+                if waiting > 0 {
+                    Text("\(waiting) \(waiting == 1 ? "needs" : "need") you").font(UI.Instrument.Font.l2Medium)
+                        .foregroundStyle(UI.Instrument.amber)
+                        .help("An agent has stopped to ask for permission or an answer")
+                }
+                if working > 0 {
+                    Text("\(working) working").font(UI.Instrument.Font.l2Medium).foregroundStyle(UI.Instrument.green)
+                }
+                if waiting == 0, working == 0, idle > 0 {
+                    Text("\(idle) idle").font(UI.Instrument.Font.l2).foregroundStyle(UI.Instrument.text3)
                 }
             }
-            .padding(.horizontal, UI.Field.horizontal).padding(.vertical, UI.Field.vertical)
-            .modifier(SearchFieldSurface())
-            // On a tab with nothing to filter the field steps aside but keeps its room, so the bar (and the panel) stay
-            // the same height on every tab.
-            .opacity(showsFilter ? 1 : 0)
-            .disabled(!showsFilter)
-            .accessibilityHidden(!showsFilter)
-
-            Menu {
-                SettingsButton { Text("Settings…") }
-                    .keyboardShortcut(",")
-                Divider()
-                Toggle("Notify when an agent finishes", isOn: $notify)
-                    .onChange(of: notify) { _, on in if on { NotificationPermission.shared.request() } }
-                Divider()
-                if updater.isAvailable {
-                    Button("Check for Updates…") { updater.checkForUpdates() }.disabled(!updater.canCheck)
-                    Divider()
-                }
-                Button("Rescan for clean-up") { store.scanCleanup() }
-                Button("Refresh now") { store.refreshNow() }
-                Divider()
-                Button("Welcome…") { OnboardingWindow.shared.show(store: store) }
-                Button("Quit Dashbar") { NSApp.terminate(nil) }.keyboardShortcut("q")
-            } label: {
-                Image(systemName: "gearshape").font(.system(size: UI.Size.emphasis))
-            }
-            .help("Settings")
-            .accessibilityLabel("Settings")
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .touchTarget()
-            .foregroundStyle(UI.textSecondary)
         }
-        .padding(.horizontal, UI.gutter)
-        .padding(.vertical, UI.Space.s + UI.Space.xxs)
-        .overlay(alignment: .top) { Divider().opacity(UI.dividerOpacity) }
+        .monospacedDigit()
+        .lineLimit(1)
+        .fixedSize()
+    }
+}
+
+extension KeyHint {
+    /// The footer's hints when a tab gives none: only keys that work on every tab today. Each tab's worker passes its
+    /// own (the mock's: "↑↓ select", "⏎ open", "⏎ allow once", "⌫ deny", "space tick", …) once the keys exist.
+    static func defaults(for tab: PanelTab) -> [KeyHint] {
+        [KeyHint(key: "1–5", word: "tabs"), KeyHint(key: "⌘K", word: "filter")]
+    }
+}
+
+/// The panel's footer, 36 tall under a hairline: key hints that suit the tab, "7 GB rebuildable ›" while the clean-up
+/// line shows, the filter's magnifier (⌘K) and the gear. While filtering, the field takes the hints' place, with an
+/// optional count ("2 of 10"), "esc clears" and a close button.
+struct PanelFooter: View {
+    @EnvironmentObject var store: Store
+    var hints: [KeyHint]
+    @Binding var query: String
+    @Binding var filtering: Bool
+    var prompt: String
+    var focused: FocusState<Bool>.Binding
+    /// What the filter matched, "2 of 10", from the tab.
+    var filterCount: String? = nil
+    /// Bytes that can be rebuilt, or nil to leave the link out.
+    var cleanupTotal: UInt64? = nil
+    var openCleanup: () -> Void = {}
+    var openFilter: () -> Void = {}
+    @AppStorage(Notifier.defaultsKey) private var notify = true
+    @ObservedObject private var updater = Updater.shared
+    @Environment(\.touchFriendly) private var touch
+
+    private var showsField: Bool { filtering || !query.isEmpty }
+
+    var body: some View {
+        HStack(spacing: touch ? 0 : UI.Instrument.Step.s4) {
+            if showsField {
+                field
+            } else {
+                KeyHintBar(hints: hints)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let cleanupTotal { CleanupLink(total: cleanupTotal, action: openCleanup) }
+                InstrumentIconButton(symbol: "magnifyingglass", help: "Filter (⌘K)",
+                                     glyph: UI.Instrument.IconButton.barGlyph, color: UI.Instrument.text3, action: openFilter)
+            }
+            gear
+        }
+        .padding(.trailing, -UI.Instrument.Step.s6)
+        .frame(height: UI.Instrument.footerHeight)
+        .overlay(alignment: .top) { Hairline() }
+        .padding(.horizontal, UI.Instrument.gutter)
+        .padding(.top, UI.Instrument.footerGap)
+    }
+
+    private func close() {
+        query = ""
+        filtering = false
+        focused.wrappedValue = false
+    }
+
+    private var field: some View {
+        HStack(spacing: UI.Instrument.Step.s6) {
+            Image(systemName: "magnifyingglass").font(.system(size: UI.Instrument.Size.glyph))
+                .foregroundStyle(UI.Instrument.text3).accessibilityHidden(true)
+            TextField(prompt, text: $query)
+                .textFieldStyle(.plain)
+                .font(UI.Instrument.Font.l2)
+                .foregroundStyle(UI.Instrument.text)
+                .focused(focused)
+                .onExitCommand(perform: close)
+                .accessibilityLabel("Filter")
+            if let filterCount {
+                Text(filterCount).font(UI.Instrument.Font.l1).foregroundStyle(UI.Instrument.text3).monospacedDigit().fixedSize()
+            }
+            if !query.isEmpty { KeyHint(key: "esc", word: "clears") }
+            InstrumentIconButton(symbol: "xmark", help: "Close filter", glyph: UI.Instrument.IconButton.glyph,
+                                 color: UI.Instrument.text3, action: close)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var gear: some View {
+        Menu {
+            SettingsButton { Text("Settings…") }
+                .keyboardShortcut(",")
+            Divider()
+            Toggle("Notify when an agent finishes", isOn: $notify)
+                .onChange(of: notify) { _, on in if on { NotificationPermission.shared.request() } }
+            Divider()
+            if updater.isAvailable {
+                Button("Check for Updates…") { updater.checkForUpdates() }.disabled(!updater.canCheck)
+                Divider()
+            }
+            Button("Rescan for clean-up") { store.scanCleanup() }
+            Button("Refresh now") { store.refreshNow() }
+            Divider()
+            Button("Welcome…") { OnboardingWindow.shared.show(store: store) }
+            Button("Quit Dashbar") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        } label: {
+            Image(systemName: "gearshape").font(.system(size: UI.Instrument.IconButton.barGlyph))
+        }
+        .help("Settings")
+        .accessibilityLabel("Settings")
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: UI.Instrument.IconButton.size, height: UI.Instrument.IconButton.size)
+        .touchTarget()
+        .foregroundStyle(UI.Instrument.text3)
+    }
+}
+
+/// "7 GB rebuildable ›": the size in primary, the rest secondary. Opens the Clean-up tab.
+struct CleanupLink: View {
+    let total: UInt64
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            (Text(Fmt.diskBytes(total)).fontWeight(.medium).foregroundStyle(UI.Instrument.text)
+             + Text(" rebuildable ›").foregroundStyle(hover ? UI.Instrument.text : UI.Instrument.text2))
+                .font(UI.Instrument.Font.l2)
+                .monospacedDigit()
+                .lineLimit(1)
+                .padding(.horizontal, UI.Instrument.Step.s6)
+                .frame(height: UI.Instrument.IconButton.size)
+                .background(RoundedRectangle(cornerRadius: UI.Instrument.IconButton.radius, style: .continuous)
+                    .fill(hover ? UI.Instrument.fillHover : Color.clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+        .fixedSize()
+        .help("Show the folders on the Clean-up tab (⌘5)")
+        .accessibilityLabel("\(Fmt.diskBytes(total)) of rebuildable caches")
     }
 }

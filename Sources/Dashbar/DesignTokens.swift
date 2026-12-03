@@ -145,6 +145,277 @@ enum UI {
     }
 }
 
+// MARK: - Instrument tokens
+
+/// The panel's "Instrument" design: one flat surface, no cards, hairlines and alignment do the grouping. Every value
+/// here comes from the Spec in the design mock (`dashbar-design/instrument/panel.html`). The tokens above stay for the
+/// screens that still use them (the island, Settings, onboarding, the window and the old tabs).
+extension UI {
+    enum Instrument {
+        // Layout
+        /// The panel's side gutter: content is `panelWidth - 2 * gutter` (388) wide.
+        static let gutter: CGFloat = 16
+        static let contentWidth: CGFloat = UI.panelWidth - 2 * gutter
+        /// The panel is never taller than this: header, tabs, the fixed top and footer hold, the body between scrolls.
+        static let panelCap: CGFloat = 760
+        static let headerHeight: CGFloat = 40
+        static let tabRowHeight: CGFloat = 28
+        static let footerHeight: CGFloat = 36
+        /// Above the footer's hairline.
+        static let footerGap: CGFloat = 4
+        /// Between a header's or footer's items.
+        static let barGap: CGFloat = 10
+        /// Between a footer's key hints.
+        static let hintGap: CGFloat = 10
+        /// From a key glyph to its word in a key hint.
+        static let hintKeyGap: CGFloat = 3
+
+        /// The spacing scale: 2, 4, 6, 8, 10, 12, 16 (the gutter), 24.
+        enum Step {
+            static let s2: CGFloat = 2
+            static let s4: CGFloat = 4
+            static let s6: CGFloat = 6
+            static let s8: CGFloat = 8
+            static let s10: CGFloat = 10
+            static let s12: CGFloat = 12
+            static let s16: CGFloat = 16
+            static let s24: CGFloat = 24
+        }
+
+        /// Type sizes (points) and their line boxes.
+        enum Size {
+            /// l1: meta labels, axis labels, row numbers (mono), key hints, column notes, figure captions.
+            static let l1: CGFloat = 10
+            static let l1Line: CGFloat = 12
+            /// l2: captions, tabs, buttons, commands (mono), verdicts, detail lines.
+            static let l2: CGFloat = 11
+            static let l2Line: CGFloat = 15
+            /// l3: names, row titles, tool names, the brand.
+            static let l3: CGFloat = 13
+            static let l3Line: CGFloat = 18
+            /// The readout sentence: two lines at most.
+            static let say: CGFloat = 19
+            static let sayLine: CGFloat = 24
+            static let sayTracking: CGFloat = -0.012 * say
+            /// f1: every measured value, monospaced digits.
+            static let f1: CGFloat = 13
+            static let f1Line: CGFloat = 17
+            /// f2: the readout figure, Light.
+            static let f2: CGFloat = 44
+            static let f2Line: CGFloat = 42
+            static let f2Tracking: CGFloat = -0.02 * f2
+            /// The figure's unit (GB, %, M).
+            static let unit: CGFloat = 22
+            /// Labels inside a drawing (a runway's "100% at 16:03").
+            static let axis: CGFloat = 9.5
+            /// A tool glyph in a row or a runway title.
+            static let glyph: CGFloat = 12
+            /// A tool glyph inside a readout cell.
+            static let cellGlyph: CGFloat = 11
+            /// A row's or a heading's chevron.
+            static let chevron: CGFloat = 8
+        }
+
+        /// Fonts built from `Size`. Measured values always use monospaced digits.
+        enum Font {
+            static let l1 = SwiftUI.Font.system(size: Size.l1)
+            static let l1Mono = SwiftUI.Font.system(size: Size.l1, design: .monospaced)
+            static let l2 = SwiftUI.Font.system(size: Size.l2)
+            static let l2Medium = SwiftUI.Font.system(size: Size.l2, weight: .medium)
+            static let l2Bold = SwiftUI.Font.system(size: Size.l2, weight: .semibold)
+            static let l2Mono = SwiftUI.Font.system(size: Size.l2, design: .monospaced)
+            static let l3 = SwiftUI.Font.system(size: Size.l3)
+            static let l3Medium = SwiftUI.Font.system(size: Size.l3, weight: .medium)
+            static let l3Bold = SwiftUI.Font.system(size: Size.l3, weight: .semibold)
+            static let say = SwiftUI.Font.system(size: Size.say, weight: .medium)
+            static let f1 = SwiftUI.Font.system(size: Size.f1).monospacedDigit()
+            static let f1Bold = SwiftUI.Font.system(size: Size.f1, weight: .semibold).monospacedDigit()
+            static let f2 = SwiftUI.Font.system(size: Size.f2, weight: .light).monospacedDigit()
+            static let unit = SwiftUI.Font.system(size: Size.unit, weight: .light)
+            static let axis = SwiftUI.Font.system(size: Size.axis)
+        }
+
+        /// Opacities applied to a colour that is already a token.
+        enum Opacity {
+            /// The figure's tenths.
+            static let figureDim = 0.32
+            /// The figure's unit.
+            static let figureUnit = 0.7
+            /// A stale runway's drawing.
+            static let stale = 0.45
+            /// A minor tick on the countdown ruler.
+            static let minorTick = 0.6
+            /// A keyboard-selected row's ring (of `link`).
+            static let selectionRing = 0.7
+            /// The key glyph on a filled pill (of the panel colour).
+            static let pillKey = 0.62
+            /// A filled pill under the pointer.
+            static let pillHover = 0.86
+            /// A danger pill's fill under the pointer, and its outline (of `red`).
+            static let dangerHover = 0.1
+            static let dangerStroke = 0.55
+        }
+
+        /// The readout every tab opens with.
+        enum Readout {
+            static let vertical: CGFloat = 10
+            /// Between the sentence and the figure.
+            static let columnGap: CGFloat = 14
+            static let topMinHeight: CGFloat = 54
+            static let sentenceTop: CGFloat = 3
+            static let captionHeight: CGFloat = 12
+            /// Above a band (the countdown ruler or a trace).
+            static let bandGap: CGFloat = 8
+            static let bandHeight: CGFloat = 27
+            /// The band's tags ("asked", "now") above its drawing.
+            static let bandTags: CGFloat = 11
+            /// Above the four cells.
+            static let cellsGap: CGFloat = 10
+            static let cellHeight: CGFloat = 30
+            static let cellInset: CGFloat = 10
+            /// The first cell's share against the others' 1.
+            static let firstCellWeight: CGFloat = 1.2
+            /// The countdown ruler's ticks: one per second of a minute, a major every 10.
+            static let rulerTicks = 60
+            static let rulerMajorEvery = 10
+            static let rulerMajor: CGFloat = 9
+            static let rulerMinor: CGFloat = 4
+            static let playhead: CGFloat = 2
+        }
+
+        /// Group headings over a table's rows.
+        enum Group {
+            static let height: CGFloat = 22
+            static let gap: CGFloat = 6
+            /// Under a group's last row.
+            static let bottom: CGFloat = 4
+        }
+
+        /// The table row: number 24 · glyph 18 · title (flexible) · trailing (min 56, 8 before it).
+        enum Row {
+            static let number: CGFloat = 24
+            static let glyph: CGFloat = 18
+            static let trailingMin: CGFloat = 56
+            static let trailingLead: CGFloat = 8
+            /// Above and below a two-line row's content (4 + 18 + 15 + 4 = 41).
+            static let vertical: CGFloat = 4
+            /// Above and below a one-line row's content (3 + 18 + 3 = 24).
+            static let compactVertical: CGFloat = 3
+            static let twoLine: CGFloat = 41
+            static let oneLine: CGFloat = 24
+            /// Between the title, its inline detail and the chevron.
+            static let titleGap: CGFloat = 6
+            /// Between a caption's parts.
+            static let captionGap: CGFloat = 4
+            /// How far the hover fill reaches past the content on each side.
+            static let hoverInset: CGFloat = 8
+            /// A prompt under a row starts under the glyph.
+            static let belowIndent: CGFloat = number
+            /// Detail lines of an open row: 22 tall, indented 42, with a tree line.
+            static let detailLine: CGFloat = 22
+            static let detailIndent: CGFloat = 42
+            /// Where quick actions sit past the trailing edge (they overhang it a little, as in the mock).
+            static let actionsOverhang: CGFloat = 4
+        }
+
+        /// Plan limits as runways: title 18, 3, drawing 20, 3, verdict 15 (59), 10 apart.
+        enum Runway {
+            static let titleHeight: CGFloat = 18
+            static let gap: CGFloat = 3
+            static let height: CGFloat = 20
+            static let verdictHeight: CGFloat = 15
+            static let spacing: CGFloat = 10
+            static let line: CGFloat = 1.5
+            static let dot: CGFloat = 2.5
+            static let dash: [CGFloat] = [3, 3]
+            static let capDash: [CGFloat] = [1, 3]
+            static let endTick: CGFloat = 8
+            static let dayTick: CGFloat = 5
+            /// From the 100% line to the top of the drawing, and the baseline's room at the bottom.
+            static let topRoom: CGFloat = 3
+            /// From the red mark to its label.
+            static let labelGap: CGFloat = 5
+        }
+
+        /// Icon buttons (header, footer, row quick actions).
+        enum IconButton {
+            static let size: CGFloat = 24
+            static let glyph: CGFloat = 12
+            /// The header's and footer's glyphs.
+            static let barGlyph: CGFloat = 14
+            static let radius: CGFloat = 6
+            /// Between quick actions.
+            static let spacing: CGFloat = 1
+        }
+
+        /// Pills: Allow once, Deny, Open session, the Local marker.
+        enum Pill {
+            static let height: CGFloat = 24
+            static let horizontal: CGFloat = 10
+            static let textHorizontal: CGFloat = 6
+            static let keyGap: CGFloat = 6
+            static let localHorizontal: CGFloat = 6
+            static let localVertical: CGFloat = 1
+        }
+
+        /// Corner radii.
+        enum Radius {
+            static let panel: CGFloat = 14
+            static let rowHover: CGFloat = 7
+            static let command: CGFloat = 6
+            static let checkbox: CGFloat = 4
+        }
+
+        /// The hairline and its strong form (outlines, the 100% line, axes).
+        static let hairline: CGFloat = 1
+        /// The tab's underline: 16 wide, 1.5 tall, under the selected tab's word.
+        static let underlineWidth: CGFloat = 16
+        static let underlineHeight: CGFloat = 1.5
+        /// The hatch: 45°, 1 pt lines, 4 pt apart.
+        static let hatchLine: CGFloat = 1
+        static let hatchPitch: CGFloat = 4
+
+        /// The ring round the prompt that the keys answer: 2 pt of link blue, 5 outside the block, radius 10.
+        enum FocusRing {
+            static let width: CGFloat = 2
+            static let outset: CGFloat = 5
+            static let radius: CGFloat = 10
+            /// A keyboard-selected row's ring.
+            static let rowWidth: CGFloat = 1.5
+        }
+
+        // Colours (dark / light), each from the Spec. Text roles are solid colours with 4.5:1 or better on `panel`.
+        static let panel = Color(light: .init(hex: 0xFAFAF8), dark: .init(hex: 0x0F0F10))
+        static let text = Color(light: .init(hex: 0x141414), dark: .init(hex: 0xF2F2F0))
+        static let text2 = Color(light: .init(hex: 0x4B4B48), dark: .init(hex: 0xB6B6B1))
+        static let text3 = Color(light: .init(hex: 0x6B6B67), dark: .init(hex: 0x8D8D89))
+        static let hair = Color(light: .init(white: 0, alpha: 0.12), dark: .init(white: 1, alpha: 0.13))
+        static let hairStrong = Color(light: .init(white: 0, alpha: 0.22), dark: .init(white: 1, alpha: 0.24))
+        static let fillHover = Color(light: .init(white: 0, alpha: 0.04), dark: .init(white: 1, alpha: 0.05))
+        static let fillPress = Color(light: .init(white: 0, alpha: 0.075), dark: .init(white: 1, alpha: 0.09))
+        /// The inset fill behind a command.
+        static let inset = Color(light: .init(white: 0, alpha: 0.045), dark: .init(white: 1, alpha: 0.055))
+        static let green = Color(light: .init(hex: 0x1A7F37), dark: .init(hex: 0x3FD06A))
+        static let amber = Color(light: .init(hex: 0x8A5C00), dark: .init(hex: 0xE3B341))
+        static let red = Color(light: .init(hex: 0xC4320A), dark: .init(hex: 0xFF6B5E))
+        static let claude = Color(light: .init(hex: 0xC2603F), dark: .init(hex: 0xD97857))
+        static let codex = Color(light: .init(hex: 0x0F7A8C), dark: .init(hex: 0x40C8E0))
+        static let google = Color(light: .init(hex: 0x5856D6), dark: .init(hex: 0x7D7AFF))
+        /// OpenCode, GitHub Copilot and servers without an agent.
+        static let other = Color(light: .init(hex: 0x6E6E73), dark: .init(hex: 0x98989D))
+        /// Links (ports) and the focus ring only.
+        static let link = Color(light: .init(hex: 0x0B5CD5), dark: .init(hex: 0x80BBFF))
+        /// The hatch over elapsed time: 22% of the text colour.
+        static let hatch = Color(light: .init(hex: 0x111111, alpha: 0.22), dark: .init(hex: 0xF2F2F0, alpha: 0.22))
+        /// The red hatch where a limit runs out: 55% of red.
+        static let hatchRed = Color(light: .init(hex: 0xC4320A, alpha: 0.55), dark: .init(hex: 0xFF6B5E, alpha: 0.55))
+        /// Ruler ticks.
+        static let tick = Color(light: .init(hex: 0x111111, alpha: 0.42), dark: .init(hex: 0xF2F2F0, alpha: 0.42))
+        /// A runway's "now" line.
+        static let nowLine = Color(light: .init(hex: 0x111111, alpha: 0.45), dark: .init(hex: 0xF2F2F0, alpha: 0.5))
+    }
+}
+
 extension Color {
     /// A colour that follows the appearance it is rendered in.
     init(light: NSColor, dark: NSColor) {
@@ -155,9 +426,9 @@ extension Color {
 }
 
 extension NSColor {
-    convenience init(hex: UInt32) {
+    convenience init(hex: UInt32, alpha: CGFloat = 1) {
         self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                  blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+                  blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
     }
 }
 

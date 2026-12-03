@@ -26,6 +26,15 @@ struct PanelSizingTests {
         #expect(PanelSizing.maxScroll(screenHeight: 1_400) == 680)  // big screen: no taller than before
     }
 
+    @Test func thePanelNeverPassesItsOwnCap() {
+        // Header, tabs and footer take 108 of the 760: the body gets the rest, unless the screen allows less.
+        #expect(PanelSizing.scrollCap(screen: 680, panel: 760, fixed: 108) == 652)
+        #expect(PanelSizing.scrollCap(screen: 590, panel: 760, fixed: 108) == 590)
+        // A tall fixed top (a readout with a band) leaves less to scroll, never below the floor.
+        #expect(PanelSizing.scrollCap(screen: 680, panel: 760, fixed: 257) == 503)
+        #expect(PanelSizing.scrollCap(screen: 680, panel: 760, fixed: 700) == PanelSizing.minScroll)
+    }
+
     @Test func nothingMeasuredMeansTheFloorNotZero() {
         #expect(PanelSizing.scrollHeight(content: 0, cap: 600) == PanelSizing.minScroll)
     }

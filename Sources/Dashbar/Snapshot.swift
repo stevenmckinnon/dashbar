@@ -214,6 +214,16 @@ enum Snapshot {
                 }
                 return
             }
+            if CommandLine.arguments.contains("--gallery") {
+                // Every Instrument part in every state, dark beside light (`InstrumentGallery`).
+                let renderer = ImageRenderer(content: InstrumentGallery().environmentObject(store))
+                renderer.scale = scale ?? 2
+                if let img = renderer.nsImage, let tiff = img.tiffRepresentation,
+                   let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: path))
+                }
+                exit(0)
+            }
             let forced = ProcessInfo.processInfo.environment["DASHBAR_TAB"].flatMap(PanelTab.init(rawValue:))
             let view = DashboardView(scrolls: false, forcedTab: forced)
                 .environmentObject(store)
