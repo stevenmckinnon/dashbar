@@ -902,6 +902,7 @@ struct InstrumentRow: View {
         return ceil(((value ?? "") as NSString).size(withAttributes: [.font: font]).width)
     }
 
+    @State private var actionsWidth: CGFloat = 0
     private var isCompact: Bool { compact ?? (caption == nil) }
     private var showsActions: Bool { actions != nil && (touch || hover || isSelected || isOpen) }
 
@@ -927,6 +928,7 @@ struct InstrumentRow: View {
                 // not to the trailing column's 56-point minimum.
                 HStack(alignment: .top, spacing: 0) {
                     titleLine.frame(height: T.Size.l3Line).frame(maxWidth: .infinity, alignment: .leading)
+                        .mask(titleMask)
                     trailing
                 }
                 if let caption {
@@ -1014,6 +1016,22 @@ struct InstrumentRow: View {
         }
     }
 
+    /// How far the quick actions reach left of the trailing column, over the title line.
+    private var actionsReach: CGFloat {
+        guard showsActions, !touch else { return 0 }
+        return max(0, actionsWidth - T.Row.actionsOverhang - max(valueWidth, T.Row.trailingMin) - T.Row.trailingLead)
+    }
+
+    /// The title line gives way to the quick actions: clear under them, fading in over the step before them.
+    private var titleMask: some View {
+        HStack(spacing: 0) {
+            Rectangle()
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: actionsReach > 0 ? T.Step.s12 : 0)
+            Color.clear.frame(width: actionsReach)
+        }
+    }
+
     private var trailing: some View {
         Text(value ?? "")
             .font(T.Font.f1)
@@ -1025,10 +1043,11 @@ struct InstrumentRow: View {
             .padding(.leading, T.Row.trailingLead)
             .overlay(alignment: .trailing) {
                 if !touch, let actions {
+                    // No patch behind the actions: the panel's real ground isn't always `T.panel`, so a painted one showed
+                    // as a box on the row's fill. The title line fades out under them instead (`titleMask`).
                     HStack(spacing: T.IconButton.spacing) { actions }
                         .fixedSize()   // wider than the value it covers: never squeezed to its width
-                        .background(RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous).fill(T.fillHover)
-                            .background(RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous).fill(T.panel)))
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actionsWidth = $0 }
                         .offset(x: T.Row.actionsOverhang)
                         .opacity(showsActions ? 1 : 0)
                         .allowsHitTesting(showsActions)
