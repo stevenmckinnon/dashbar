@@ -108,6 +108,13 @@ private struct GalleryColumn: View {
                                       below: AnyView(GalleryDetail()))
                         InstrumentRow(number: 6, glyph: .tool(.server), title: "ml-notebooks", inline: "python jupyter-lab",
                                       inlineLinks: AnyView(PortLink(port: 8888) {}), value: "—", chevron: true)
+                        // Selected, with more on its title line than fits beside the actions: the ports go, then the words.
+                        InstrumentRow(number: 6, glyph: .tool(.server), title: "ml-notebooks", inline: "python jupyter-lab ·",
+                                      inlineLinks: AnyView(HStack(spacing: T.Step.s6) { PortLink(port: 8888) {}; PortLink(port: 8889) {} }),
+                                      value: "—", chevron: true, isSelected: true, actions: GalleryData.actions)
+                        InstrumentRow(number: 6, glyph: .tool(.server), title: "ml-notebooks-and-a-longer-name", inline: "python jupyter-lab ·",
+                                      inlineLinks: AnyView(PortLink(port: 8888) {}), value: "—", chevron: true, isSelected: true,
+                                      actions: GalleryData.actions)
                         InstrumentRow(number: 7, glyph: .tool(.opencode), title: "customer-onboarding-identity-checks-v2",
                                       inline: "OpenCode", value: "41m", chevron: true)
                         InstrumentRow(number: 8, glyph: .tool(.copilot), title: "api-gateway", inline: "Copilot", value: "52m")

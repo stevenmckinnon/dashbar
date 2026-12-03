@@ -927,8 +927,7 @@ struct InstrumentRow: View {
                 // The value sits on the title's line only: the caption under it runs on to the value's own left edge,
                 // not to the trailing column's 56-point minimum.
                 HStack(alignment: .top, spacing: 0) {
-                    titleLine.frame(height: T.Size.l3Line).frame(maxWidth: .infinity, alignment: .leading)
-                        .mask(titleMask)
+                    fittedTitleLine.frame(height: T.Size.l3Line).frame(maxWidth: .infinity, alignment: .leading)
                     trailing
                 }
                 if let caption {
@@ -982,8 +981,10 @@ struct InstrumentRow: View {
         }
     }
 
-    private var titleLine: some View {
-        HStack(spacing: T.Row.titleGap) {
+    private func titleLine(links: Bool, inline showsInline: Bool) -> some View {
+        // Without the links, the "·" that led up to them goes too.
+        let inline = showsInline ? (links ? inline : inline.map { $0.hasSuffix(" ·") ? String($0.dropLast(2)) : $0 }) : nil
+        return HStack(spacing: T.Row.titleGap) {
             Text(title)
                 .font(isCompact ? T.Font.l3 : T.Font.l3Medium)
                 .foregroundStyle(isCompact ? T.text2 : T.text)
@@ -993,7 +994,7 @@ struct InstrumentRow: View {
                 // Short (a model, a command): kept whole, so the title is what gives way.
                 Text(inline).font(T.Font.l2).foregroundStyle(T.text3).lineLimit(1).fixedSize()
             }
-            if let inlineLinks { inlineLinks.fixedSize() }
+            if links, let inlineLinks { inlineLinks.fixedSize() }
             if chevron {
                 Image(systemName: "chevron.right")
                     .font(.system(size: T.Size.chevron, weight: .semibold))
@@ -1022,13 +1023,18 @@ struct InstrumentRow: View {
         return max(0, actionsWidth - T.Row.actionsOverhang - max(valueWidth, T.Row.trailingMin) - T.Row.trailingLead)
     }
 
-    /// The title line gives way to the quick actions: clear under them, fading in over the step before them.
-    private var titleMask: some View {
-        HStack(spacing: 0) {
-            Rectangle()
-            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                .frame(width: actionsReach > 0 ? T.Step.s12 : 0)
-            Color.clear.frame(width: actionsReach)
+    /// The title line gives way to the quick actions instead of running under them: with room it is whole; else it
+    /// drops its links (the ports, which the actions offer too), then its inline words, and last the title cuts short.
+    @ViewBuilder private var fittedTitleLine: some View {
+        if actionsReach > 0 {
+            ViewThatFits(in: .horizontal) {
+                titleLine(links: true, inline: true)
+                titleLine(links: false, inline: true)
+                titleLine(links: false, inline: false)
+            }
+            .padding(.trailing, actionsReach + T.Step.s8)
+        } else {
+            titleLine(links: true, inline: true)
         }
     }
 
@@ -1044,7 +1050,7 @@ struct InstrumentRow: View {
             .overlay(alignment: .trailing) {
                 if !touch, let actions {
                     // No patch behind the actions: the panel's real ground isn't always `T.panel`, so a painted one showed
-                    // as a box on the row's fill. The title line fades out under them instead (`titleMask`).
+                    // as a box on the row's fill. The title line makes room for them instead (`fittedTitleLine`).
                     HStack(spacing: T.IconButton.spacing) { actions }
                         .fixedSize()   // wider than the value it covers: never squeezed to its width
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actionsWidth = $0 }
