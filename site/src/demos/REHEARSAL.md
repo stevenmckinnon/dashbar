@@ -90,8 +90,7 @@ Updated for the app as of the permission prompts, cost and History work: the age
   runways' lines were traced from those renders. Compact (below 420) keeps the 420 panel in a 436-wide stage, so it
   scales a little rather than becoming a different design.
 - **Shared layer:** `instrument.css` (tokens and parts, documented at its top) and `Instrument.tsx` (Glyph, Readout,
-  GroupHeading, Row, Runway, RunwayBlock, KeyHints, Pill, TabBar). The old card parts moved to `legacy-cards.tsx` and
-  `legacy-cards.css`, re-exported from `DashbarDemo.tsx` until the window and feature demos are rebuilt.
+  GroupHeading, Row, Runway, RunwayBlock, KeyHints, Pill, TabBar). The old card parts are gone: every demo is built on this layer.
 - Checked in headless Chrome: side-by-sides with the app at the same scale for Overview, Servers and Usage, light and
   dark; the page at 390, 905, 1000, 1180 and 1280 with no horizontal overflow; Replay restarts; reduced motion shows the
   poster. The film gate was not run.
