@@ -73,4 +73,96 @@ enum UsageRules {
         let used = digests.filter { $0.tokens > 0 }
         return (used.reduce(0) { $0 + $1.tokens }, used.reduce(0) { $0 + $1.cost }, used.count)
     }
+
+    // MARK: The panel's words (Instrument)
+    //
+    // In the panel each tool is a heading, a runway per plan limit, and one "Today" row that folds everything about
+    // today. The words those rows say are here, so they are tested.
+
+    /// An estimated cost as the Today row says it: "about $2.60" under $10, whole dollars from there ("about $56",
+    /// "about $1,204").
+    static func about(_ cost: Double) -> String {
+        if cost >= 10 && cost < 100 { return "about $\(Int(cost.rounded()))" }
+        return "about " + Fmt.usd(cost)
+    }
+
+    /// "14 premium requests", "1 premium request", "2.5 premium requests". Nil for none: Copilot saves the count when a
+    /// session ends, so mid-session a zero means "not known yet", never "none used".
+    static func premium(_ n: Double) -> String? {
+        guard n > 0 else { return nil }
+        let figure = n == n.rounded() ? String(Int(n)) : String(format: "%.1f", n)
+        return "\(figure) premium request\(n == 1 ? "" : "s")"
+    }
+
+    /// What the Today row says after "Today · 153M tokens": the estimated cost ("about $56"), or for a tool billed by
+    /// plan its premium requests. Nil when there is nothing to add (cost hidden in Settings, nothing priced, no count).
+    static func todayTail(cost: Double, showCost: Bool, planBilled: Bool, premium requests: Double?) -> String? {
+        if planBilled { return requests.flatMap(premium) }
+        return showCost && cost > 0 ? about(cost) : nil
+    }
+
+    /// The hour of today (0...23) with the most tokens across tools, from each tool's last 24 hours. Nil before any.
+    static func busiestHour(_ hours: [HourPoint], now: Date, calendar: Calendar = .current) -> Int? {
+        let midnight = calendar.startOfDay(for: now)
+        var byHour: [Date: Int] = [:]
+        for h in hours where h.date >= midnight && h.date <= now { byHour[h.date, default: 0] += h.tokens }
+        guard let top = byHour.filter({ $0.value > 0 }).max(by: { ($0.value, $1.key) < ($1.value, $0.key) }) else { return nil }
+        return calendar.component(.hour, from: top.key)
+    }
+
+    /// Today's share of a weekly limit, in that tool's Today fold: "Today 1% of about 18% of the weekly limit · plenty
+    /// left at this rate". The same words as the share's caption, with the limit named.
+    static func shareLine(_ share: TodayShare, pace: RateLimit.Pace?, limit: String, now: Date) -> String {
+        let caption = share.caption(pace: pace, now: now)
+        let named = " of the \(limit.lowercased()) limit"
+        if let dot = caption.range(of: " \u{00B7} ") {
+            return String(caption[..<dot.lowerBound]) + named + String(caption[dot.lowerBound...])
+        }
+        return caption + named
+    }
+
+    /// Why Claude's limits are an earlier reading, after "As of 14:02 · ".
+    static func staleReason(_ stale: ClaudePlanLimits.Stale) -> String {
+        switch stale {
+        case .rateLimited: return "Claude is rate limiting the check"
+        case .failed: return "The last check didn't work"
+        }
+    }
+
+    /// The line under Claude's heading while its limits are kept from an earlier reading: "As of 14:02 · Claude is rate
+    /// limiting the check · trying again in 3m". The countdown is today's (`PlanLimitsText`).
+    static func staleLine(fetched: Date, stale: ClaudePlanLimits.Stale, retryAt: Date?, now: Date,
+                          format: ReadoutFormat = .current) -> String {
+        var line = RunwayModel.staleLine(asOf: fetched, reason: staleReason(stale), format: format)
+        if let retryAt {
+            line += retryAt > now ? " · trying again in \(PlanLimitsText.countdown(retryAt.timeIntervalSince(now)))" : " · refreshing…"
+        }
+        return line
+    }
+
+    /// One tool's day, as the readout needs it.
+    struct ToolToday: Equatable {
+        /// "Claude", "Codex": as the sentence names it ("Claude did 92% of today's work").
+        var name: String
+        var tokens = 0
+        var cost: Double = 0
+        var sessions = 0
+        var subagentTokens = 0
+        var hours: [HourPoint] = []
+    }
+
+    /// The Usage readout's input from each tool's day and the limits the runways show.
+    static func readoutInput(tools: [ToolToday], limits: [ReadoutRules.UsageInput.Limit], showCost: Bool, now: Date,
+                             calendar: Calendar = .current) -> ReadoutRules.UsageInput {
+        let tokens = tools.reduce(0) { $0 + $1.tokens }
+        let cost = tools.reduce(0) { $0 + $1.cost }
+        let subagents = tools.reduce(0) { $0 + $1.subagentTokens }
+        return ReadoutRules.UsageInput(
+            limits: limits, tokensToday: tokens,
+            toolTokens: tools.filter { $0.tokens > 0 }.map { ($0.name, $0.tokens) },
+            costToday: showCost && cost > 0 ? cost : nil,
+            sessionsToday: tools.reduce(0) { $0 + $1.sessions },
+            subagentShare: tokens > 0 ? Double(subagents) / Double(tokens) : nil,
+            busiestHour: busiestHour(tools.flatMap(\.hours), now: now, calendar: calendar))
+    }
 }

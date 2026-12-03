@@ -121,7 +121,10 @@ struct DashboardView: View {
     /// A tab's fixed top, held above the scrolling body (its readout, once the tabs have one). Nothing yet: each tab's
     /// worker returns its readout here.
     @ViewBuilder private func fixedTop(for tab: PanelTab) -> some View {
-        EmptyView()
+        switch tab {
+        case .agents: UsageReadout()
+        default: EmptyView()
+        }
     }
 
     private var footer: some View {
@@ -185,9 +188,12 @@ struct DashboardView: View {
                     }
                 }
             case .agents:
-                // Usage: one card per tool, the one closest to running out first. The workspaces live on Overview,
-                // which also shows every waiting permission prompt.
-                UsageTab()
+                // Usage: one block per tool, the one closest to running out first, edge to edge under the readout (its
+                // blocks draw their own gutters and hairlines). The workspaces live on Overview.
+                UsagePanel()
+                    .padding(.horizontal, -UI.gutter)
+                    .padding(.top, -UI.Space.m)
+                    .padding(.bottom, -UI.Space.xl)
             case .servers:
                 ServersCard(query: query, includeProjects: true)
             case .system:
@@ -566,7 +572,12 @@ extension KeyHint {
     /// The footer's hints when a tab gives none: only keys that work on every tab today. Each tab's worker passes its
     /// own (the mock's: "↑↓ select", "⏎ open", "⏎ allow once", "⌫ deny", "space tick", …) once the keys exist.
     static func defaults(for tab: PanelTab) -> [KeyHint] {
-        [KeyHint(key: "1–5", word: "tabs"), KeyHint(key: "⌘K", word: "filter")]
+        if tab == .agents {
+            // ↑↓ move between the Today rows, ⏎ opens one (`UsagePanel`); ⌘K goes to Overview's filter.
+            return [KeyHint(key: "↑↓", word: "select"), KeyHint(key: "⏎", word: "open"),
+                    KeyHint(key: "1–5", word: "tabs"), KeyHint(key: "⌘K", word: "filter")]
+        }
+        return [KeyHint(key: "1–5", word: "tabs"), KeyHint(key: "⌘K", word: "filter")]
     }
 }
 

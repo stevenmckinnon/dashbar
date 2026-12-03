@@ -99,4 +99,74 @@ import Testing
                 == "In 1.2M · Out 640K · Cache read 148M · Cache write 2.9M")
         #expect(ServiceUsageCard.sessions(1) == "1 session")
     }
+
+    // MARK: The panel's words (Instrument)
+
+    @Test func todayRowWords() {
+        #expect(UsageRules.about(56.2) == "about $56")
+        #expect(UsageRules.about(2.6) == "about $2.60")
+        #expect(UsageRules.about(1_204.4) == "about $1,204")
+        #expect(UsageRules.todayTail(cost: 56.2, showCost: true, planBilled: false, premium: nil) == "about $56")
+        // Cost switched off in Settings, or nothing priced: nothing after the tokens.
+        #expect(UsageRules.todayTail(cost: 56.2, showCost: false, planBilled: false, premium: nil) == nil)
+        #expect(UsageRules.todayTail(cost: 0, showCost: true, planBilled: false, premium: nil) == nil)
+        // Billed by plan (Copilot): its premium requests, never a cost; none yet says nothing rather than zero.
+        #expect(UsageRules.todayTail(cost: 3, showCost: true, planBilled: true, premium: 14) == "14 premium requests")
+        #expect(UsageRules.todayTail(cost: 3, showCost: true, planBilled: true, premium: 1) == "1 premium request")
+        #expect(UsageRules.todayTail(cost: 3, showCost: true, planBilled: true, premium: 2.5) == "2.5 premium requests")
+        #expect(UsageRules.todayTail(cost: 3, showCost: true, planBilled: true, premium: 0) == nil)
+    }
+
+    @Test func busiestHourIsTodaysAcrossTools() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let day = cal.startOfDay(for: now)
+        let at = { (h: Int) in day.addingTimeInterval(Double(h) * 3600) }
+        let clock = at(14).addingTimeInterval(20 * 60)
+        // Yesterday's 23:00 was the biggest, but only today counts; 11:00 wins once both tools are added together.
+        let claude = [HourPoint(id: at(-1), tokens: 900, messages: 1, isNow: false), HourPoint(id: at(10), tokens: 300, messages: 1, isNow: false),
+                      HourPoint(id: at(11), tokens: 200, messages: 1, isNow: false)]
+        let codex = [HourPoint(id: at(11), tokens: 150, messages: 1, isNow: false)]
+        #expect(UsageRules.busiestHour(claude + codex, now: clock, calendar: cal) == 11)
+        #expect(UsageRules.busiestHour([HourPoint(id: at(-2), tokens: 5, messages: 1, isNow: false)], now: clock, calendar: cal) == nil)
+    }
+
+    @Test func shareLineNamesTheLimit() {
+        let share = TodayShare(startOfDay: 37, share: 18, usedToday: 1)
+        #expect(UsageRules.shareLine(share, pace: .under, limit: "Weekly", now: now)
+                == "Today 1% of about 18% of the weekly limit \u{00B7} plenty left at this rate")
+        #expect(UsageRules.shareLine(share, pace: nil, limit: "Weekly", now: now) == "Today 1% of about 18% of the weekly limit")
+        let over = TodayShare(startOfDay: 20, share: 21, usedToday: 26)
+        #expect(UsageRules.shareLine(over, pace: .onPace, limit: "Weekly", now: now)
+                == "Today 26%, over today's 21% of the weekly limit \u{00B7} lasts until it resets")
+    }
+
+    @Test func staleLineSaysWhenAndWhy() {
+        let fmt = ReadoutFormat(locale: Locale(identifier: "en_GB"), timeZone: TimeZone(identifier: "UTC")!)
+        let fetched = now.addingTimeInterval(-125)
+        let asOf = fmt.time(fetched)
+        #expect(UsageRules.staleLine(fetched: fetched, stale: .rateLimited, retryAt: now.addingTimeInterval(190), now: now, format: fmt)
+                == "As of \(asOf) · Claude is rate limiting the check · trying again in 3m")
+        #expect(UsageRules.staleLine(fetched: fetched, stale: .failed, retryAt: nil, now: now, format: fmt)
+                == "As of \(asOf) · The last check didn't work")
+        #expect(UsageRules.staleLine(fetched: fetched, stale: .rateLimited, retryAt: now.addingTimeInterval(-1), now: now, format: fmt)
+                .hasSuffix(" · refreshing…"))
+    }
+
+    @Test func readoutInputAddsToolsUp() {
+        let tools = [UsageRules.ToolToday(name: "Claude", tokens: 153_000_000, cost: 56, sessions: 6, subagentTokens: 41_000_000),
+                     UsageRules.ToolToday(name: "Codex", tokens: 9_500_000, cost: 2.6, sessions: 2),
+                     UsageRules.ToolToday(name: "OpenCode")]
+        let i = UsageRules.readoutInput(tools: tools, limits: [], showCost: true, now: now)
+        #expect(i.tokensToday == 162_500_000)
+        #expect(i.toolTokens.map(\.tool) == ["Claude", "Codex"])   // a tool unused today takes no share
+        #expect(abs((i.costToday ?? 0) - 58.6) < 0.001)
+        #expect(i.sessionsToday == 8)
+        #expect(abs((i.subagentShare ?? 0) - 41.0 / 162.5) < 0.0001)
+        // Cost switched off shows a dash, not $0; nothing used today has no subagent share.
+        #expect(UsageRules.readoutInput(tools: tools, limits: [], showCost: false, now: now).costToday == nil)
+        #expect(UsageRules.readoutInput(tools: [UsageRules.ToolToday(name: "Claude")], limits: [], showCost: true, now: now).subagentShare == nil)
+        let r = ReadoutRules.usage(i, now: now)
+        #expect(r.sentence == .init(line1: "No plan limits to show.", line2: "Claude did 94% of today's work."))
+    }
 }

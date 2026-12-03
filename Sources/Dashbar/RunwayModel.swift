@@ -49,6 +49,8 @@ struct RunwayModel: Equatable {
     var verdictRest: String
     /// "resets 16:43 · in 2h 11m", "resets Sun 12:31"; empty when the verdict already says when it resets.
     var resetText: String
+    /// The label at the red mark where the forecast reaches 100% before the reset: "100% at 16:03". Nil otherwise.
+    var markText: String? = nil
 
     var verdictText: String { verdictLead + verdictRest }
     var isRunningOut: Bool { if case .runsOut = verdict { return true }; return false }
@@ -141,9 +143,15 @@ struct RunwayModel: Equatable {
             today = x(midnight)...x(tomorrow)
         }
 
+        var mark: String?
+        if case .runsOut(let at, _) = verdict {
+            // A weekly limit can run out days away: then the day says which ("100% at Sat 23:32").
+            mark = "100% at " + (format.calendar.isDate(at, inSameDayAs: now) ? format.time(at) : format.dayAndTime(at))
+        }
         return RunwayModel(points: pts, current: current, forecastEnd: forecastEnd, verdict: verdict,
                            staleSince: staleSince, usedUpAt: usedUpAt, dayTicks: ticks, today: today,
-                           usedText: Fmt.usedPercent(used), verdictLead: lead, verdictRest: rest, resetText: reset)
+                           usedText: Fmt.usedPercent(used), verdictLead: lead, verdictRest: rest, resetText: reset,
+                           markText: mark)
     }
 
     /// "resets 16:43 · in 2h 11m" within a day, "resets Sun 12:31" within six days, "resets Thu 11:44 next week" after.
