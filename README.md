@@ -9,19 +9,19 @@ https://github.com/user-attachments/assets/e2f3b494-7473-4e81-be36-fe026a8cdb00
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-    <img src="docs/images/overview-light.png" alt="Dashbar's Overview tab: the working agent's workspace with its quick actions, the other workspaces, each tool's tightest plan limit and the size of rebuildable caches" width="360">
+    <img src="docs/images/overview-light.png" alt="Dashbar's Overview tab: a readout (one agent working, nothing needs you), workspaces grouped as Working and Idle, and Claude's and Codex's plan limits as runways with a verdict in words" width="360">
   </picture>
   &nbsp;
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/agents-dark.png">
-    <img src="docs/images/agents-light.png" alt="Dashbar's Usage tab: one card per tool with its plan limits and pace, today's tokens and estimated cost, and an hourly chart" width="360">
+    <img src="docs/images/agents-light.png" alt="Dashbar's Usage tab: a readout of today's tokens and estimated cost, the Today, 7d and 14d choice, then a block per tool with its plan limits as runways and a Today row of tokens and cost" width="360">
   </picture>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.png">
-    <img src="docs/images/window-light.png" alt="The Dashbar window: a sidebar of pages and workspaces, and a workspace's page with its uptime, CPU, memory and energy, its dev server, its agent and the processes behind the numbers" width="740">
+    <img src="docs/images/window-light.png" alt="The Dashbar window: a sidebar of pages and workspaces, and a workspace's page opening with a sentence, its CPU over the last minutes and its uptime, CPU, memory and energy, then its quick actions, its session and subagents, its dev server and the processes behind the numbers" width="740">
   </picture>
 </p>
 
@@ -42,9 +42,9 @@ Dashbar checks for updates itself (Settings → About → Check for Updates…).
 
 - **Agents**: live Claude Code sessions (`~/.claude/sessions`), working/idle status, and "needs you" when Claude has stopped to ask for permission or an answer (it sorts first, in amber, with a count beside the menu bar icon), plus Codex sessions as working or idle, and other agent apps and CLIs it spots running (T3 Code, Cursor, Aider, Ollama…). Click a session to go back to the app it runs in (its terminal, where Terminal, iTerm2 and Ghostty bring forward that session's own tab, VS Code, T3 Code or the Claude app, which open that conversation, or Orca, which opens its workspace), or use that app's button beside the editor and terminal ones when it isn't one of those; right-click it to open its folder in your editor or Finder.
 - **Codex sessions**: each session a running `codex` has open, working while a turn runs and idle once it finishes or you interrupt it, from the session log in `~/.codex/sessions`. Dashbar reads the log's folder and turn events only, never messages. Codex doesn't log when it's waiting for you, so to see that, press **Add to Codex** in Settings → Integrations (for Codex in the terminal; the ChatGPT app's Codex doesn't load it yet): it adds a hook to `~/.codex/hooks.json` beside any of yours, which Codex asks you to trust the next time it starts. Codex runs it without waiting for it and ignores anything it prints, so it can't approve or deny anything. It saves only each session's id, folder, state and time, to `~/Library/Caches/Dashbar/codex-sessions/`, and Remove takes out only Dashbar's part.
-- **Subagents**: when a session hands work to subagents (the Agent tool, in the foreground or background), the panel says so under it ("3 subagents running", opening into a list with each one's task and how long it has run), and the Dashbar window lists them under their session with type, model, tokens and status. Finished ones drop off after a minute or so. Read from each live session's `subagents` folder beside its transcript; their tokens are counted once in the usage totals, in the project each worked in, and the Usage tab's readout shows the share they used.
+- **Subagents**: when a session hands work to subagents (the Agent tool, in the foreground or background), the panel says so on its row ("+3" in green; open the row for "3 subagents running", which opens into a list with each one's task and how long it has run), and the Dashbar window lists them under their session with type, model, tokens and status. Finished ones drop off after a minute or so. Read from each live session's `subagents` folder beside its transcript; their tokens are counted once in the usage totals, in the project each worked in, and the Usage tab's readout shows the share they used.
 - **Claude Code usage**: tokens for today, the last 7 days or the last 14 (in / out / cache read / cache write), an hourly or daily chart, and in the Dashbar window the top workspaces and models, read incrementally from `~/.claude/projects/**/*.jsonl`.
-- **Codex usage**: the same, plus 5h/weekly rate-limit gauges, from `~/.codex/sessions`. Shown once Codex has session logs.
+- **Codex usage**: the same, plus its 5-hour and weekly limits as runways, from `~/.codex/sessions`. Shown once Codex has session logs.
 - **Gemini CLI and Antigravity** (shown only if you use them): Gemini CLI sessions as agents in their workspaces (a running
   `gemini` process, working while its session log is being written) and their tokens and estimated cost per model, read
   incrementally from `~/.gemini/tmp/*/chats/*.jsonl`. The Antigravity app's conversations (working, idle or waiting for you)
@@ -82,12 +82,17 @@ Dashbar checks for updates itself (Settings → About → Check for Updates…).
 - **More than one account**: if you run Claude Code with [`CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts) (say `~/.claude-work` beside `~/.claude`) or Codex with `CODEX_HOME`, add each folder in Settings → Accounts (Dashbar suggests `~/.claude-*` and `~/.codex-*` folders with logs, looking only at the top of your home folder). It reads every account's sessions and usage, names them by account (only once there's more than one), and shows each Claude account's plan limits from its own status line, saved to `~/Library/Caches/Dashbar/claude-statusline-<id>.json`.
 - **Estimated cost**: what the period's tokens would cost at public API list prices, per model and project, worked out on your Mac from the token counts (a guide for subscribers, not a bill; models without a known price are named, never counted as $0). Settings → General can hide it.
 - **History**: a page in the Dashbar window (or the arrow beside a tool's name on the Usage tab) with each 5-hour and weekly plan window's peak over the last 30 days (how often you hit the limit; with more than one account, one block per account), the current window as a runway against an even pace, and 30 days of tokens and estimated cost per day by agent, project and model. Plan readings are kept for 90 days in `~/Library/Application Support/Dashbar/plan-history.json` (usually tens of KB; each extra account beside it as `plan-history-<id>.json`); usage comes from the scan Dashbar already does.
-- **Local servers**: listening TCP ports with their project name, command and uptime. Hover a row to open it in the browser or stop the process.
+- **Local servers**: listening TCP ports with their project name, command and uptime. Click a row (or Return) to open it
+  to its command, folder and process, with buttons to open it in the browser or stop it (which asks first).
   Servers up over an hour that use almost no CPU are marked "barely used", and servers started from a Claude Code
   session say so (the session shows what it runs).
 - **System tab**: CPU (user/system split, load average), memory (app/wired/compressed, swap, and macOS memory
   pressure), network up/down, GPU utilisation, disk, battery with time remaining, and the busiest apps right
   now with their icons. Recent samples show as small line charts.
+- **Clean-up tab**: rebuildable folders in your project folders (`node_modules`, `.next` and other build output,
+  DerivedData), grouped by kind with their sizes. Tick the ones to go (click a row, or space), then Move to Trash in the
+  bar pinned under the list, or ⌫; one question states the count and size before anything moves. They go to the Trash,
+  never deleted, and each is checked again just before it moves.
 - **Dashbar window**: the arrow button in the panel header, or ⌃⌥D from anywhere, opens Dashbar as a full window: the panel's pages and every running workspace in a sidebar (↑ ↓ move through it; ⌃⌘S or the toolbar's sidebar button hides it). Its Overview is one table of every workspace, with each one's agent, how long it has been in its state, context, servers, CPU, memory and energy, and under it the plan limits and today's totals. A workspace's page opens with a sentence and its CPU over the last minutes, its uptime, CPU, memory and energy (its servers, agents, what they started and anything else working in its folder), then its quick actions, its sessions with their subagents, the processes behind the numbers and its dev server. There's a pin to keep it on top; ⌃⌥D again closes it.
 - **Jump to the agent that needs you** (Settings → General; no shortcut until you record one): a shortcut you pick that, from anywhere, brings forward the app of the session that has waited longest for you (a permission prompt or a question, from any tool Dashbar shows), or, with none waiting, the one that finished last, as clicking its row does. With neither it does nothing. Tools switched off in Show in Dashbar never count. The release and a local build each keep their own, and Settings says when the shortcut can't work (macOS or ⌃⌥D already uses it, or the other copy has the same one).
 - **Island** (Settings → Notifications; on for new installs, except on a Mac with a touch display, where it starts off to stay out of the way of the Dynamic Island): when an agent finishes or stops for you, a black banner grows out of the MacBook notch (or just below the middle of the menu bar on other screens) with the session's title and project, then folds back into the notch after a few seconds (hover holds it open). Click it to go back to the session; with answering permission prompts on, Allow once and Deny work right there. Between moments it draws nothing, so the notch and the menus around it are untouched. Optionally it keeps a small status beside the notch (amber "needs you", else green "working") that lists your sessions on hover; that can cover the last menus of a menu-heavy app. If another app already draws at the notch, it sits just below that app's (or choose left or right of the notch), and it can stand in for the matching notifications.
@@ -118,9 +123,9 @@ Dashbar checks for updates itself (Settings → About → Check for Updates…).
   if any, with the same input, so it looks the same. It keeps a backup of the settings file (in
   `~/Library/Application Support/Dashbar/Backups`), and Remove puts your previous status line back exactly. No
   network, no Keychain. The reading is as fresh as your last Claude Code reply, and Dashbar says how old it is.
-  Each limit shows a tick for an even pace and a projection of when it would run out at the current rate. Weekly
-  limits show today's share instead: what was left at midnight, spread over the days until the reset, and how much of it
-  today has used.
+  Each limit is a runway: its use so far, a dashed forecast at the current rate, and under it a verdict in words
+  ("On course · about 76% at reset", or when it would run out and how long before the reset). Weekly limits also mark
+  today's share: what was left at midnight, spread over the days until the reset, and how much of it today has used.
 - **The older, experimental way** (off by default, under Experimental in Integrations): read Claude Code's sign-in from the Keychain the
   way Claude Code does (with macOS's `security` tool, so macOS doesn't ask again each time Claude Code renews
   it) and call the same undocumented endpoint as Claude Code's `/usage`. It never refreshes or stores the
@@ -240,11 +245,11 @@ have stopped since.
 - **Local only.** It reads the session logs Claude Code, Codex and Gemini CLI already write on your Mac (`~/.claude`, `~/.codex`, `~/.gemini` and any account folders you add), lists listening ports with libproc and measures folders. No browser cookies, no Full Disk Access, no account, no analytics.
 - **Nothing is sent**, except Sparkle's update checks to GitHub and, if you turn it on, the experimental Claude plan-limits request to `api.anthropic.com` (the same read-only call Claude Code's `/usage` makes). The recommended way to see Claude plan limits sends nothing: only when you press Add does Dashbar change the `statusLine` setting in Claude Code's `settings.json` (after a backup), so a local script saves your usage percentages to a file on your Mac.
 - **Reads, and acts only when you click.** Dashbar changes Claude Code's `settings.json` (or the Antigravity CLI's) only when you press Add (the status line, or the permission hook), after a backup, and Remove puts it back. If you turn on answering permission prompts, it answers one only when you click Allow once or Deny, never by itself and never by changing your permission rules; anything else falls back to Claude Code's own prompt.
-- **One app for the whole picture.** Agents (working, idle, waiting for you), plan limits with a pace mark and a projected run-out time, dev servers grouped by project, what each workspace's processes use, system stats and a clean-up of rebuildable caches, in the panel or in a window.
+- **One app for the whole picture.** Agents (working, idle, waiting for you), plan limits with a forecast and a verdict in words, dev servers grouped by project, what each workspace's processes use, system stats and a clean-up of rebuildable caches, in the panel or in a window.
 
 ## Settings
 
-Open from the gear menu or ⌘, : which panel sections show, refresh interval, which editor and
+Open from the gear menu or ⌘, : whether Overview lists servers outside your projects, refresh interval, which editor and
 terminal the quick actions open, notifications, the island, launch at login, and the folders clean-up scans
 (defaults to whichever of `~/Development`, `~/Developer`, `~/Projects`, `~/Code`, `~/src` exist).
 
