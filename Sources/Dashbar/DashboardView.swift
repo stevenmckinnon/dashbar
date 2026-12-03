@@ -506,8 +506,7 @@ struct Header: View {
                     .help("A local build, not the installed release")
             }
             Spacer(minLength: 0)
-            HeaderCounts(paused: store.paused, waiting: store.waitingCount, working: store.busyCount,
-                         idle: max(0, store.sessions.count - store.waitingCount - store.busyCount))
+            InstrumentHeaderCounts(counts: ReadoutRules.headerCounts(OverviewInputs.input(store, now: Date())))
             // On a touch Mac each button's 30-point hit area already holds the gap, so they sit edge to edge.
             HStack(spacing: touch ? 0 : UI.Instrument.Step.s2) {
                 InstrumentIconButton(symbol: store.paused ? "play.fill" : "pause.fill",

@@ -67,12 +67,14 @@ struct PressStyle: ButtonStyle {
 
 /// A ring in the system's focus colour while a hand-styled button holds keyboard focus (Keyboard navigation on in
 /// System Settings), so someone moving with Tab can see where they are. Buttons only take focus that way, so a mouse
-/// user never sees it.
+/// user never sees it. With Keyboard navigation off a button can't take focus, and `isFocused` then reports its nearest
+/// focusable ancestor instead (a table that takes the arrow keys, as Servers and Clean-up do): no ring then, or every
+/// button in that table would wear one.
 private struct KeyboardFocusRing: ViewModifier {
     @Environment(\.isFocused) private var isFocused
     func body(content: Content) -> some View {
         content.overlay {
-            if isFocused {
+            if isFocused && NSApp.isFullKeyboardAccessEnabled {
                 RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous)
                     .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 2)
                     .padding(-2)
