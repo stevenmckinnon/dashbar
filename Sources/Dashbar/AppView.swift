@@ -569,7 +569,7 @@ private struct AppDetail: View {
         case .workspace(let root):
             legacy {
                 if let w = store.workspaces.first(where: { $0.root == root }) {
-                    WorkspacePage(workspace: w)
+                    WorkspaceDetailPage(workspace: w)
                 } else {
                     GoneWorkspace(name: URL(fileURLWithPath: root).lastPathComponent) { select(.tab(.overview)) }
                 }
