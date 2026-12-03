@@ -5,14 +5,14 @@ import AppKit
 
 /// Overview's workspaces in groups that say their state in words: Needs you, Working, Just finished (each workspace a
 /// card of its own, so two working at once look like the equals they are), then Idle (one card of compact rows). With a
-/// filter, or with Settings' "Active workspaces in full" off, every workspace is a compact row in one list, in the same
+/// filter, or with Settings' "Active workspaces as cards" off, every workspace is a compact row in one list, in the same
 /// order. Every permission prompt is on screen once: in its workspace's card, or else listed at the top.
 struct OverviewWorkspaces: View {
     @EnvironmentObject var store: Store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let query: String
     var clearQuery: () -> Void = {}
-    /// Settings → Overview in the panel → "Active workspaces in full" (`showNow`).
+    /// Settings → Overview in the panel → "Active workspaces as cards" (`showNow`).
     let showsActive: Bool
 
     var body: some View {
@@ -76,7 +76,12 @@ struct ActiveWorkspaceCard: View {
             QuickActions(workspace: workspace, showDetails: false, labelled: true, hostTile: workspace.sessions.count > 1)
                 .padding(.top, UI.cardStack)
         }
-        .padding(UI.cardPadding)
+        // The header row carries its own `UI.Row.vertical` above its content (room for its hover fill), and its name over
+        // its caption stands about 4 pt taller than the tile, which centres 2 pt down. The card takes both back at the
+        // top, so the tile sits `cardPadding` from the top edge, as it does from the left and the actions from the bottom.
+        .padding(.horizontal, UI.cardPadding)
+        .padding(.top, UI.cardPadding - UI.Row.vertical - UI.Space.xxs)
+        .padding(.bottom, UI.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .surface()
         .accessibilityElement(children: .contain)

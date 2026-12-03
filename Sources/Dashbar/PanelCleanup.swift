@@ -52,8 +52,16 @@ struct CleanupCard: View {
 struct CleanupRow: View {
     @EnvironmentObject var store: Store
     let item: CleanupItem
+    @Environment(\.touchFriendly) private var touch
+    @Environment(\.inWindow) private var inWindow
     @State private var confirm = debugConfirm
     @FocusState private var focusedAction: Int?
+
+    /// The window and touch Macs show the size and the Trash button side by side; the panel shows the size on the
+    /// row's edge and puts the button in its place on hover or keyboard focus, as the Servers tab does with memory.
+    private var alwaysShowsActions: Bool { inWindow || touch }
+
+    private var size: some View { Text(Fmt.diskBytes(item.size)) }
 
     var body: some View {
         ListRow(title: item.project, titleTruncation: .middle) {
@@ -65,16 +73,24 @@ struct CleanupRow: View {
             // The folder's literal name, so monospace.
             Text(item.kind).font(.system(size: UI.Size.caption, design: .monospaced))
         } trailing: {
-            if !confirm { Text(Fmt.diskBytes(item.size)) }
+            if alwaysShowsActions && !confirm { size }
         } actions: { revealed in
-            HStack(spacing: UI.Space.xxs) {
-                if confirm {
+            if confirm {
+                HStack(spacing: UI.Space.xxs) {
                     ConfirmButton(title: "Move to Trash") { store.trash(item); confirm = false }
                         .focused($focusedAction, equals: 1)
                     IconButton(symbol: "xmark", help: "Cancel") { confirm = false }
-                } else {
-                    // The window and touch Macs always show it; the panel on hover or keyboard focus.
-                    let shown = revealed || focusedAction != nil
+                }
+            } else {
+                let shown = revealed || focusedAction != nil
+                // In the panel the size holds the row's edge until the button takes its place.
+                ZStack(alignment: .trailing) {
+                    if !alwaysShowsActions {
+                        size
+                            .font(.system(size: UI.Size.caption).monospacedDigit())
+                            .foregroundStyle(UI.textSecondary)
+                            .opacity(shown ? 0 : 1)
+                    }
                     IconButton(symbol: "trash", help: "Move \(item.kind) in \(item.project) to the Trash") { confirm = true }
                         .focused($focusedAction, equals: 0)
                         .opacity(shown ? 1 : 0)
