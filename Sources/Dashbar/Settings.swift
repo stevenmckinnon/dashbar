@@ -570,9 +570,10 @@ private struct GeneralSettings: View {
                 Toggle("Servers outside projects", isOn: $settings.showServers)
             }
             Section("Overview in the window") {
-                // The panel's Usage tab always shows each tool's totals.
-                Toggle("Today and this week", isOn: $settings.showWidgets)
-                    .help("The token totals at the foot of the Dashbar window's Overview. In the panel, each tool's card on the Usage tab has them.")
+                // The panel's Usage tab always shows each tool's totals. The stored key is still `showWidgets`, from
+                // when this switched the old Today and This week cards.
+                Toggle("Today's totals", isOn: $settings.showWidgets)
+                    .help("The Today column beside the plan limits at the foot of the Dashbar window's Overview: tokens, estimated cost, subagents' share, servers and what can be rebuilt. In the panel, the Usage tab has them.")
             }
             Section("Usage") {
                 Toggle("Estimated cost at API prices", isOn: $showCost)

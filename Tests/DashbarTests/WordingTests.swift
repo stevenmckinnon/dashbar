@@ -117,20 +117,12 @@ import Testing
         #expect(LimitBar.text(.runsOut(Date())).hasPrefix("At this rate, runs out"))
     }
 
-    @Test func widgetFootnotesNameTheirSpan() {
-        #expect(WidgetRow.sessionsText(1) == "1 session today")
-        #expect(WidgetRow.sessionsText(6) == "6 sessions today")
-        #expect(WidgetRow.changeText(this: 103, last: 100) == "Up 3% on the 7 days before")
-        #expect(WidgetRow.changeText(this: 100, last: 100) == "Same as the 7 days before")
-        #expect(WidgetRow.changeText(this: 5, last: 0) == "No usage the 7 days before")
-        #expect(WidgetRow.messagesHelp(1).contains("1 message today"))
+    @Test func usageLinesNameTheirSpan() {
         #expect(UsagePeriod.today.tokensLine(153_000_000) == "153M tokens today")
         #expect(UsagePeriod.week.tokensLine(1_140_000_000) == "1.14B tokens in 7 days")
     }
 
     @Test func smallLabels() {
-        #expect(SessionLine.moreAgents(1) == "1 more agent")
-        #expect(SessionLine.moreAgents(3) == "3 more agents")
         #expect(PermissionPrompt.remaining(now.addingTimeInterval(26), now: now) == "0:26 left")
         #expect(AntigravityLimitsBlock.ageLine(writtenAt: now.addingTimeInterval(-7 * 60), now: now)
                 == "Updated 7m ago · refreshes next time you use the Antigravity CLI")

@@ -53,14 +53,14 @@ struct HistoryPage: View {
             if let warning = store.formatWarning {
                 NoticeBanner(text: warning, dismiss: nil).padding(.bottom, T.Step.s12)
             }
-            WindowReadout(readout: readout(days))
+            RulesReadout(readout: readout(days), notes: .separate, hairline: false).padding(.horizontal, -T.gutter)
             perDayHeading
             if store.usageLoading {
                 HStack(spacing: T.Step.s8) {
                     ProgressView().controlSize(.small)
                     Text("Scanning transcripts…").font(T.Font.l2).foregroundStyle(T.text2)
                 }
-                .frame(height: WindowPage.dayChart)
+                .frame(height: UI.Instrument.Page.dayChart)
             } else if empty {
                 Text("No Claude Code or Codex usage in the last \(range) days.")
                     .font(T.Font.l2).foregroundStyle(T.text2)
@@ -103,14 +103,14 @@ struct HistoryPage: View {
         }
         .lineLimit(1)
         .frame(height: T.Group.height + T.Step.s6)
-        .overlay(alignment: .top) { Hairline() }
+        .headingRule()
     }
 
     private func legend(_ ledgers: [Ledger]) -> some View {
         HStack(spacing: T.Step.s12) {
             ForEach(ledgers, id: \.name) { l in
                 HStack(spacing: T.Step.s6) {
-                    Capsule().fill(l.color).frame(width: T.Step.s10, height: WindowPage.shareLineHeight)
+                    Capsule().fill(l.color).frame(width: T.Step.s10, height: UI.Instrument.Page.shareLineHeight)
                     Text(l.name).font(T.Font.l2).foregroundStyle(T.text2)
                 }
             }
@@ -142,11 +142,15 @@ struct HistoryPage: View {
             // Two to a row: Claude beside Codex, an account beside the next.
             let pairs = stride(from: 0, to: specs.blocks.count, by: 2).map { Array(specs.blocks[$0..<min($0 + 2, specs.blocks.count)]) }
             ForEach(Array(pairs.enumerated()), id: \.offset) { i, pair in
-                HStack(alignment: .top, spacing: WindowPage.columnGap) {
-                    ForEach(pair) { HistoryPlanBlockView(spec: $0, rangeDays: range).frame(maxWidth: .infinity, alignment: .topLeading) }
-                    if pair.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }
+                HStack(alignment: .top, spacing: UI.Instrument.Page.columnGap) {
+                    // A block on its own (one tool, or the last of an odd number) takes the whole width, its 5-hour
+                    // and weekly limits side by side, rather than leave the right column empty.
+                    ForEach(pair) {
+                        HistoryPlanBlockView(spec: $0, rangeDays: range, wide: pair.count == 1)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
                 }
-                .padding(.top, i == 0 ? T.Step.s4 : WindowPage.runwayGap + T.Step.s8)
+                .padding(.top, i == 0 ? T.Step.s4 : UI.Instrument.Page.runwayGap + T.Step.s8)
             }
         }
     }
@@ -154,7 +158,7 @@ struct HistoryPage: View {
     // MARK: Projects and models
 
     private func ranks(_ ledgers: [Ledger]) -> some View {
-        HStack(alignment: .top, spacing: WindowPage.columnGap) {
+        HStack(alignment: .top, spacing: UI.Instrument.Page.columnGap) {
             HistoryRankTable(title: "Projects", rows: projectRows(ledgers))
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             HistoryRankTable(title: "Models", rows: modelRows(ledgers))
@@ -216,9 +220,9 @@ struct HistoryRangeControl: View {
             ForEach(offered, id: \.self) { d in
                 Button { days = d } label: {
                     Text("\(d) days").font(T.Font.l2).foregroundStyle(d == days ? T.text : T.text2)
-                        .padding(.horizontal, WindowPage.rangeSegment)
+                        .padding(.horizontal, UI.Instrument.Page.rangeSegment)
                         .frame(maxHeight: .infinity)
-                        .background(RoundedRectangle(cornerRadius: WindowPage.rangeRadius - T.Step.s2, style: .continuous)
+                        .background(RoundedRectangle(cornerRadius: UI.Instrument.Page.rangeRadius - T.Step.s2, style: .continuous)
                             .fill(d == days ? T.fillPress : Color.clear))
                         .contentShape(Rectangle())
                 }
@@ -228,8 +232,8 @@ struct HistoryRangeControl: View {
             }
         }
         .padding(T.Step.s2)
-        .frame(height: WindowPage.rangeHeight)
-        .overlay(RoundedRectangle(cornerRadius: WindowPage.rangeRadius, style: .continuous).stroke(T.hairStrong, lineWidth: T.hairline))
+        .frame(height: UI.Instrument.Page.rangeHeight)
+        .overlay(RoundedRectangle(cornerRadius: UI.Instrument.Page.rangeRadius, style: .continuous).stroke(T.hairStrong, lineWidth: T.hairline))
         .fixedSize()
     }
 }
@@ -266,7 +270,7 @@ private struct HistoryDayChart: View {
                     .padding(.top, T.Step.s2)
                     .allowsHitTesting(false)
             }
-            .frame(height: WindowPage.dayChart)
+            .frame(height: UI.Instrument.Page.dayChart)
             .focusable()
             .focused($focused)
             .focusEffectDisabled()
@@ -300,7 +304,7 @@ private struct HistoryDayChart: View {
                     Trace(values: costs, range: 0...topCost, color: T.text2, lineWidth: T.hairline)
                         .padding(.horizontal, g.size.width / CGFloat(max(days.count, 1)) / 2)
                 }
-                    .frame(height: WindowPage.costTrace)
+                    .frame(height: UI.Instrument.Page.costTrace)
                     .accessibilityHidden(true)
             }
             dateAxis
@@ -355,12 +359,12 @@ private struct HistoryDayChart: View {
                 ForEach(Array(days.indices), id: \.self) { i in
                     if let label = label(i, fmt: fmt) {
                         Text(label).font(T.Font.l1).foregroundStyle(selected == i ? T.text : T.text3).fixedSize()
-                            .position(x: x(i, width: g.size.width), y: WindowPage.axis / 2)
+                            .position(x: x(i, width: g.size.width), y: UI.Instrument.Page.axis / 2)
                     }
                 }
             }
         }
-        .frame(height: WindowPage.axis + T.Step.s4)
+        .frame(height: UI.Instrument.Page.axis + T.Step.s4)
         .accessibilityHidden(true)
     }
 
@@ -391,14 +395,14 @@ private struct HistoryDaysTable: View {
         VStack(alignment: .leading, spacing: 0) {
             GroupHeading(title: "Days", count: days.filter { $0.total > 0 }.count, column: "newest first")
             WindowColumnHeader {
-                Text("Day").frame(width: WindowPage.dayColumn, alignment: .leading)
+                Text("Day").frame(width: UI.Instrument.Page.dayColumn, alignment: .leading)
                 ForEach(ledgers, id: \.name) { l in
-                    Text(l.name).frame(width: WindowPage.figureColumn + T.Step.s24, alignment: .trailing)
+                    Text(l.name).frame(width: UI.Instrument.Page.figureColumn + T.Step.s24, alignment: .trailing)
                 }
                 Spacer(minLength: T.Step.s8)
-                Text("Total").frame(width: WindowPage.figureColumn, alignment: .trailing)
-                Text("Est. cost").frame(width: WindowPage.figureColumn, alignment: .trailing)
-                Color.clear.frame(width: WindowPage.shareLine + T.Step.s12, height: 1)
+                Text("Total").frame(width: UI.Instrument.Page.figureColumn, alignment: .trailing)
+                Text("Est. cost").frame(width: UI.Instrument.Page.figureColumn, alignment: .trailing)
+                Color.clear.frame(width: UI.Instrument.Page.shareLine + T.Step.s12, height: 1)
             }
             ForEach(Array(days.enumerated()), id: \.offset) { i, d in
                 if i > 0 { Hairline() }
@@ -412,16 +416,16 @@ private struct HistoryDaysTable: View {
             HStack(spacing: 0) {
                 Text(i == 0 ? "Today" : ReadoutFormat.current.weekdayDayMonth(d.date)).font(T.Font.l3)
                     .foregroundStyle(d.total > 0 ? T.text : T.text3)
-                    .frame(width: WindowPage.dayColumn, alignment: .leading)
+                    .frame(width: UI.Instrument.Page.dayColumn, alignment: .leading)
                 ForEach(Array(d.tools.enumerated()), id: \.offset) { _, t in
                     Text(t.tokens > 0 ? Fmt.tokens(t.tokens) : "—").font(T.Font.f1).foregroundStyle(t.tokens > 0 ? T.text2 : T.text3)
-                        .frame(width: WindowPage.figureColumn + T.Step.s24, alignment: .trailing)
+                        .frame(width: UI.Instrument.Page.figureColumn + T.Step.s24, alignment: .trailing)
                 }
                 Spacer(minLength: T.Step.s8)
                 Text(d.total > 0 ? Fmt.tokens(d.total) : "—").font(T.Font.f1).foregroundStyle(d.total > 0 ? T.text : T.text3)
-                    .frame(width: WindowPage.figureColumn, alignment: .trailing)
+                    .frame(width: UI.Instrument.Page.figureColumn, alignment: .trailing)
                 Text(d.cost > 0 ? "≈ " + Fmt.usd(d.cost) : "—").font(T.Font.f1).foregroundStyle(d.cost > 0 ? T.text2 : T.text3)
-                    .frame(width: WindowPage.figureColumn, alignment: .trailing)
+                    .frame(width: UI.Instrument.Page.figureColumn, alignment: .trailing)
                 HistoryShareLine(fraction: top > 0 ? Double(d.total) / Double(top) : 0)
                     .padding(.leading, T.Step.s12)
             }
@@ -444,9 +448,9 @@ private struct HistoryShareLine: View {
     var body: some View {
         ZStack(alignment: .leading) {
             Capsule().fill(T.hairStrong).frame(height: T.hairline)
-            Capsule().fill(T.text2).frame(width: WindowPage.shareLine * min(max(fraction, 0), 1), height: WindowPage.shareLineHeight)
+            Capsule().fill(T.text2).frame(width: UI.Instrument.Page.shareLine * min(max(fraction, 0), 1), height: UI.Instrument.Page.shareLineHeight)
         }
-        .frame(width: WindowPage.shareLine, alignment: .leading)
+        .frame(width: UI.Instrument.Page.shareLine, alignment: .leading)
         .accessibilityHidden(true)
     }
 }
@@ -478,9 +482,9 @@ private struct HistoryRankTable: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     HistoryShareLine(fraction: top > 0 ? Double(r.tokens) / Double(top) : 0)
                     Text(Fmt.tokens(r.tokens)).font(T.Font.f1).foregroundStyle(T.text)
-                        .frame(width: WindowPage.figureColumn, alignment: .trailing)
+                        .frame(width: UI.Instrument.Page.figureColumn, alignment: .trailing)
                     Text(r.cost).font(r.cost.first == "$" ? T.Font.f1 : T.Font.l2).foregroundStyle(T.text2)
-                        .frame(width: WindowPage.figureColumn, alignment: .trailing)
+                        .frame(width: UI.Instrument.Page.figureColumn, alignment: .trailing)
                 }
                 .lineLimit(1)
                 .frame(height: T.Row.oneLine)
@@ -556,11 +560,14 @@ struct HistoryPlanBlock: Identifiable {
     }
 }
 
-/// A block's heading (glyph, tool, account, plan), then its 5-hour runway above its weekly one, 12 apart.
+/// A block's heading (glyph, tool, account, plan), then its 5-hour runway above its weekly one, `Page.runwayGap` apart:
+/// at least twice any gap inside one runway (`T.Runway.gap`, and the peaks' 4 above), so each limit reads as one group.
 private struct HistoryPlanBlockView: View {
     @EnvironmentObject var store: Store
     let spec: HistoryPlanBlock
     let rangeDays: Int
+    /// Alone on its row: the limits side by side.
+    var wide = false
 
     var body: some View {
         // Follows the clock, as the panel's runways do: now, the forecast and the even pace move between readings.
@@ -572,7 +579,7 @@ private struct HistoryPlanBlockView: View {
             limit(kind) != nil || !store.planHistory.samples(of: series(kind)).isEmpty
                 || store.planHistory.windows().contains { $0.series == series(kind) }
         }
-        return VStack(alignment: .leading, spacing: WindowPage.runwayGap) {
+        return VStack(alignment: .leading, spacing: T.Step.s6) {
             HStack(spacing: T.Step.s6) {
                 ToolGlyph(tool: spec.tool)
                 Text(spec.provider.title).font(T.Font.l3Bold).foregroundStyle(T.text)
@@ -580,19 +587,31 @@ private struct HistoryPlanBlockView: View {
                 if let plan = spec.plan { Text(plan).font(T.Font.l3).foregroundStyle(T.text2) }
             }
             .lineLimit(1)
-            .frame(height: WindowPage.toolHeading)
+            .frame(height: UI.Instrument.Page.toolHeading)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             if kinds.isEmpty {
                 Text(spec.provider.noReadingYet).font(T.Font.l2).foregroundStyle(T.text3)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(kinds, id: \.self) { kind in
-                HistoryWindowView(series: series(kind), limit: limit(kind)?.limit,
-                                  label: limit(kind)?.limit.label ?? RateLimit.name(window: kind.length),
-                                  verdictKey: spec.id + "|" + (limit(kind)?.label ?? ""), staleSince: spec.staleSince, tool: spec.tool, rangeDays: rangeDays, now: now)
+            if wide {
+                HStack(alignment: .top, spacing: UI.Instrument.Page.columnGap) {
+                    ForEach(kinds, id: \.self) { window($0, now: now).frame(maxWidth: .infinity, alignment: .topLeading) }
+                    if kinds.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: UI.Instrument.Page.runwayGap) {
+                    ForEach(kinds, id: \.self) { window($0, now: now) }
+                }
             }
         }
+    }
+
+    private func window(_ kind: PlanHistory.Kind, now: Date) -> some View {
+        HistoryWindowView(series: series(kind), limit: limit(kind)?.limit,
+                          label: limit(kind)?.limit.label ?? RateLimit.name(window: kind.length),
+                          verdictKey: spec.id + "|" + (limit(kind)?.label ?? ""), staleSince: spec.staleSince, tool: spec.tool,
+                          rangeDays: rangeDays, now: now)
     }
 
     private func series(_ kind: PlanHistory.Kind) -> PlanHistory.Series { PlanHistory.Series(spec.provider, kind, account: spec.account) }
@@ -670,7 +689,7 @@ private struct HistoryWindowView: View {
                 }
                 .frame(maxHeight: .infinity)
             }
-            .frame(height: WindowPage.historyRunway)
+            .frame(height: UI.Instrument.Page.historyRunway)
             .accessibilityHidden(true)
             if let credits = limit.credits?.text {
                 Text(credits).font(T.Font.l2).foregroundStyle(T.text3).frame(height: T.Runway.verdictHeight)
@@ -691,7 +710,7 @@ private struct HistoryWindowView: View {
         return Runway(points: m.points.map { RunwayPoint(elapsed: $0.x, used: $0.y) }, now: m.current.x, forecast: forecast,
                       color: tool.color, state: state, stale: m.staleSince != nil, dayTicks: m.dayTicks, today: m.today,
                       accessibilityText: InstrumentSpeech.expand("\(label) so far, \(m.usedText), \(m.verdictText)"),
-                      height: WindowPage.historyRunway, evenPace: true)
+                      height: UI.Instrument.Page.historyRunway, evenPace: true)
     }
 
     /// A weekly limit says today's share; a 5-hour one its pace in words.
@@ -726,14 +745,14 @@ private struct HistoryWindowView: View {
         let summary = store.planHistory.summary(series, days: Double(rangeDays), now: now)
         return VStack(alignment: .leading, spacing: 0) {
             Text("Peak of each window, last \(rangeDays) days").font(T.Font.l2).foregroundStyle(T.text3)
-                .frame(height: T.Size.l2Line + T.Step.s4, alignment: .bottom)
+                .frame(height: T.Size.l2Line, alignment: .bottom)
             if past.isEmpty {
                 Text("Past windows appear here as they reset. Dashbar started keeping them when you turned on plan limits.")
                     .font(T.Font.l2).foregroundStyle(T.text3)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Canvas { ctx, size in draw(&ctx, size, past: past, since: since) }
-                    .frame(height: WindowPage.peaks)
+                    .frame(height: UI.Instrument.Page.peaks)
                     .accessibilityElement()
                     .accessibilityLabel("Peaks of past \(label) windows")
                     .accessibilityValue(summary.words.map(\.text).joined())
@@ -741,7 +760,6 @@ private struct HistoryWindowView: View {
                 summaryLine(summary)
             }
         }
-        .padding(.top, T.Step.s4)
     }
 
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize, past: [PlanHistory.Window], since: Date) {
@@ -783,12 +801,12 @@ private struct HistoryWindowAxis: View {
                 ForEach(ticks, id: \.0) { f, text in
                     if f > 0.05 && f < 0.95 {
                         Text(text).font(T.Font.l1).foregroundStyle(T.text3).fixedSize()
-                            .position(x: g.size.width * f, y: WindowPage.axis / 2)
+                            .position(x: g.size.width * f, y: UI.Instrument.Page.axis / 2)
                     }
                 }
             }
         }
-        .frame(height: WindowPage.axis)
+        .frame(height: UI.Instrument.Page.axis)
         .accessibilityHidden(true)
     }
 
@@ -833,12 +851,12 @@ private struct HistoryDateAxis: View {
                     let f = d.timeIntervalSince(since) / span
                     if f > 0.06 && f < 0.94 {
                         Text(ReadoutFormat.current.dayMonth(d)).font(T.Font.l1).foregroundStyle(T.text3).fixedSize()
-                            .position(x: g.size.width * f, y: WindowPage.axis / 2)
+                            .position(x: g.size.width * f, y: UI.Instrument.Page.axis / 2)
                     }
                 }
             }
         }
-        .frame(height: WindowPage.axis + T.Step.s2)
+        .frame(height: UI.Instrument.Page.axis + T.Step.s2)
         .accessibilityHidden(true)
     }
 }

@@ -41,12 +41,22 @@ extension DemoData {
         // DASHBAR_DEMO_SHARE=over, past it.
         let over = ProcessInfo.processInfo.environment["DASHBAR_DEMO_SHARE"] == "over"
         var history = PlanHistory()
+        // The current windows end in the store's own figures, so a demo flag that changes them (DASHBAR_DEMO_QUIET's
+        // 0% limits early in their windows) gets a history that agrees, not the default demo's.
+        func current(_ limits: [RateLimit], _ kind: PlanHistory.Kind, else fallback: (Double, Date)) -> (Double, Date) {
+            guard let l = limits.first(where: { PlanHistory.kind(of: $0) == kind }), let reset = l.resetsAt else { return fallback }
+            return (l.usedPercent, reset)
+        }
+        let quiet = ProcessInfo.processInfo.environment["DASHBAR_DEMO_QUIET"] != nil
+        let claudeLimits = store.claudePlan?.limits ?? []
+        let claudeWeek = current(claudeLimits, .weekly, else: (38, now.addingTimeInterval(3.5 * 86400)))
         Self.simulate(&history, provider: .claude, now: now, days: millions, rng: &rng,
-                      current5h: (55, now.addingTimeInterval(2.2 * 3600)), currentWeek: (38, now.addingTimeInterval(3.5 * 86400)),
-                      windowsPerDay: 3, peakScale: 0.62, weekAtMidnight: over ? 12 : 32)
+                      current5h: current(claudeLimits, .fiveHour, else: (55, now.addingTimeInterval(2.2 * 3600))), currentWeek: claudeWeek,
+                      windowsPerDay: 3, peakScale: 0.62, weekAtMidnight: quiet ? claudeWeek.0 : over ? 12 : 32)
+        let codexWeek = current(store.codexLimits, .weekly, else: (34, now.addingTimeInterval(4.1 * 86400)))
         Self.simulate(&history, provider: .codex, now: now, days: millions, rng: &rng,
-                      current5h: (21, now.addingTimeInterval(3.4 * 3600)), currentWeek: (34, now.addingTimeInterval(4.1 * 86400)),
-                      windowsPerDay: 1, peakScale: 0.35, weekAtMidnight: 30)
+                      current5h: current(store.codexLimits, .fiveHour, else: (21, now.addingTimeInterval(3.4 * 3600))), currentWeek: codexWeek,
+                      windowsPerDay: 1, peakScale: 0.35, weekAtMidnight: quiet ? codexWeek.0 : 30)
         // DASHBAR_DEMO_ACCOUNTS=2: the Work account's Claude windows, as their own series.
         for other in store.claudeAccountLimits {
             let five = other.limits.first { PlanHistory.kind(of: $0) == .fiveHour }, week = other.limits.first { PlanHistory.kind(of: $0) == .weekly }

@@ -561,7 +561,8 @@ struct FileStamp: Equatable {
 extension UI {
     /// opencode, and tools after it, that have no brand colour of their own here: a neutral grey, so colour keeps
     /// meaning state (green working, amber needs you) and the four brand hues stay Claude's, Codex's and Google's.
-    /// Opaque, so it reads the same on every surface: 6.0:1 on white and 7.4:1 on the dark card as text.
-    static let neutralTool = Color(light: .init(hex: 0x5F6670), dark: .init(hex: 0xA9AFB8))
+    /// Opaque, so it reads the same on every surface. One colour per tool everywhere: the Instrument value (4.9:1 on the
+    /// light panel, 6.7:1 on the dark one as text).
+    static let neutralTool = UI.Instrument.other
     static let openCodeSymbol = "square.dashed.inset.filled"
 }

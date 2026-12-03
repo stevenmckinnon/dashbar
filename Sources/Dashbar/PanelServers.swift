@@ -245,7 +245,7 @@ private struct FoldHeading: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .overlay(alignment: .top) { if rule { Hairline() } }
+        .headingRule(rule)
         .accessibilityLabel("\(title), \(count), \(column)")
         .accessibilityValue(open ? "expanded" : "collapsed")
         .accessibilityAddTraits(.isHeader)
@@ -276,55 +276,6 @@ struct DetailLines: View {
 }
 
 // MARK: - Servers not tied to a repo (the old card: Overview's loose servers and the Dashbar window)
-
-struct ServersCard: View {
-    @EnvironmentObject var store: Store
-    let query: String
-    /// The Servers tab lists every dev server; Overview only those outside a project (projects show theirs).
-    var includeProjects = false
-    @State private var showOthers = false
-
-    var body: some View {
-        let loose = (includeProjects ? store.devListeners : store.looseServers).filter { matches($0) }
-        let others = store.otherListeners.filter { matches($0) }
-        if !loose.isEmpty || !others.isEmpty || includeProjects {
-            Card(title: includeProjects ? "Dev servers" : "Servers", count: Set(loose.map(\.pid)).count) {
-                if loose.isEmpty {
-                    EmptyRow(text: query.isEmpty ? "No dev servers running" : "No servers match “\(query)”")
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(groupedByProcess(loose), id: \.first!.id) { group in
-                            ServerRow(listener: group[0], extraPorts: group.dropFirst().map(\.port))
-                        }
-                    }
-                }
-                if !others.isEmpty {
-                    DisclosureGroup(isExpanded: Binding(get: { showOthers || !query.isEmpty }, set: { showOthers = $0 })) {
-                        VStack(spacing: 0) { ForEach(others) { ServerRow(listener: $0, compact: true) } }
-                            .padding(.top, UI.Space.xs)
-                    } label: {
-                        Text("Other apps listening (\(others.count))").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
-                    }
-                }
-            }
-        }
-    }
-
-    private func groupedByProcess(_ ls: [Listener]) -> [[Listener]] {
-        var order: [Int32] = []
-        var groups: [Int32: [Listener]] = [:]
-        for l in ls {
-            if groups[l.pid] == nil { order.append(l.pid) }
-            groups[l.pid, default: []].append(l)
-        }
-        return order.compactMap { groups[$0]?.sorted { $0.port < $1.port } }
-    }
-
-    private func matches(_ l: Listener) -> Bool {
-        let q = query.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " :"))
-        return q.isEmpty || String(l.port).hasPrefix(q) || l.title.lowercased().contains(q) || l.hint.lowercased().contains(q)
-    }
-}
 
 /// One listening process as a `ListRow`: its ports leading (links to localhost), its name over what it is doing, the
 /// memory it holds, then open and stop (stop asks first). `compact` is a non-dev app: grey ports, no caption, stop only.

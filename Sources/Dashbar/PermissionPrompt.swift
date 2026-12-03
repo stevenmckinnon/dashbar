@@ -174,33 +174,6 @@ private struct PromptButton: View {
     }
 }
 
-/// A session's line, its subagents under its title, and its permission prompt while one is waiting.
-struct SessionBlock: View {
-    @EnvironmentObject var store: Store
-    @Environment(\.inWindow) private var inWindow
-    let session: LiveSession
-    /// Off where the page lists the prompt somewhere else (the panel's compact rows), so it shows once.
-    var showsPrompt = true
-    /// Two in an active workspace's card.
-    var titleLines = 1
-    var body: some View {
-        SessionLine(session: session, context: store.contexts[session.id], titleLines: titleLines)
-        let agents = store.subagents(for: session)
-        if !agents.isEmpty {
-            // The window lists each one; the panel says how many, and opens into the list. Both start under the title.
-            Group {
-                if inWindow { SubagentList(agents: agents) }
-                else { SubagentSummary(agents: agents, startsExpanded: DemoData.subagentsOpen) }
-            }
-            .padding(.leading, UI.Row.textInset)
-            .padding(.bottom, UI.Space.xs)
-        }
-        if showsPrompt, let request = store.permissionRequest(for: session) {
-            PermissionPrompt(request: request).padding(.vertical, UI.Space.xs)
-        }
-    }
-}
-
 
 // MARK: - Instrument: a prompt under its workspace's row
 
@@ -235,8 +208,8 @@ struct OverviewPromptBlock: View {
             case .waiting(let s): waiting(s)
             }
         }
-        .padding(.top, T.Step.s8)
-        .padding(.bottom, T.Step.s10)
+        .padding(.top, T.Row.promptTop)
+        .padding(.bottom, T.Row.promptBottom)
         .contentShape(Rectangle())
         // A click anywhere in it rings it (a click on a button also answers it, ringed or not).
         .simultaneousGesture(TapGesture().onEnded { keys.focus.click(prompt: prompt.id) })

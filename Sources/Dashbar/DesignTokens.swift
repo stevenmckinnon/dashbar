@@ -11,8 +11,6 @@ enum UI {
     /// Inner surfaces (rows, buttons, mini stats). Cards are concentric: inner + padding.
     static let innerRadius: CGFloat = 6
     static let cardRadius: CGFloat = innerRadius + cardPadding
-    /// Search field sits `gutter` inside the panel edge.
-    static let fieldRadius: CGFloat = 8
     static let rowHover = 0.06
     static let buttonHover = 0.10
     /// Three equal columns across the panel.
@@ -48,8 +46,6 @@ enum UI {
         static let compactLeading: CGFloat = 20
         /// From the leading slot to the title.
         static let leadingGap: CGFloat = 10
-        /// Where a row's title starts, from the card's content edge; dividers between rows start here.
-        static let textInset: CGFloat = leading + leadingGap
         /// Above and below a row's content.
         static let vertical: CGFloat = 6
         /// How far the hover fill reaches past the content on each side, into the card's padding.
@@ -66,50 +62,30 @@ enum UI {
     enum Pill {
         static let horizontal: CGFloat = Space.s
         static let vertical: CGFloat = 3
-        static let dotGap: CGFloat = 5
     }
 
     /// The panel's header: brand mark, title, status pills and buttons.
     enum Header {
         /// Between the header's items (and the filter field's).
         static let spacing: CGFloat = 7
-        static let brandMark: CGFloat = 18
-    }
-
-    /// The tab bar's track and its selected pill (concentric: the track's radius is the pill's plus `inset`).
-    enum TabTrack {
-        static let inset: CGFloat = 3
-        static let vertical: CGFloat = 6
     }
 
     /// The filter field in the bottom bar.
     enum Field {
         static let horizontal: CGFloat = 10
         static let vertical: CGFloat = 7
-        static let keyCapHorizontal: CGFloat = 5
-        static let keyCapVertical: CGFloat = 1.5
     }
 
-    /// Quiet neutral fills and strokes for chrome (never for data or status).
-    /// The tab track and an unfocused field.
-    static let fillTrack = Color.primary.opacity(0.05)
-    /// The selected tab, the "Local" pill.
-    static let fillSelected = Color.primary.opacity(0.10)
-    /// A key cap's outline (⌘K).
-    static let strokeKeyCap = Color.primary.opacity(0.15)
-    /// A key cap's corner.
-    static let keyCapRadius: CGFloat = 4
     /// A hairline divider's opacity, between rows and above the bottom bar.
     static let dividerOpacity = 0.5
 
+    // One colour per tool, everywhere (panel, window, island, Settings, onboarding): the Instrument values below.
     /// Claude brand only (icons, charts of Claude's data). Never used for status.
-    static let claude = Color(red: 0.85, green: 0.47, blue: 0.34)
-    /// Claude's colour for meter fills: a deeper step in light mode so the fill keeps 3:1 against `track`
-    /// (#C2603F, about 3.3:1); dark mode is `claude` itself.
-    static let claudeFill = Color(light: .init(hex: 0xC2603F), dark: .init(red: 0.85, green: 0.47, blue: 0.34, alpha: 1))
-    /// Codex's teal. Light mode takes a deeper step (#0F8296, about 3.6:1 on `track`, 4.3:1 on the card), since the
-    /// system teal measures near 2:1 there; dark mode is the system teal.
-    static let codex = Color(light: .init(hex: 0x0F8296), dark: .systemTeal)
+    static let claude = Instrument.claude
+    /// Claude's colour for meter fills (the same colour: #C2603F light keeps 3:1 against `track`).
+    static let claudeFill = Instrument.claude
+    /// Codex's teal: #0F7A8C light (4.8:1 on the light panel as text), #40C8E0 dark.
+    static let codex = Instrument.codex
 
     // Data colours. Colour carries meaning: an agent's colour for that agent's data, status colours for thresholds,
     // blue (`textInfo`) only for links and other interactive text. Everything else is neutral.
@@ -124,7 +100,7 @@ enum UI {
 
     // Text roles. Each light/dark pair measures ≥ 4.5:1 on the card surface.
     static let textSecondary = Color(light: .init(white: 0, alpha: 0.58), dark: .init(white: 1, alpha: 0.55)) // 5.3 / 5.4
-    static let textSuccess = Color(light: .init(hex: 0x1A7F37), dark: .init(hex: 0x3FD06A))   // 5.1 / 7.1 — "working"
+    static let textSuccess = Instrument.green   // 5.5 on the light panel / 9.5 on the dark — "working"
     static let textInfo = Color(light: .init(hex: 0x0B5CD5), dark: .init(hex: 0x80BBFF))      // 5.0 / 5.2 — links and interactive text only
     static let textDanger = Color(light: .init(hex: 0xC4320A), dark: .init(hex: 0xFF6B5E))    // 5.5 / 5.1 — context nearly full, errors
     static let textAttention = Color(light: .init(hex: 0x8A5C00), dark: .init(hex: 0xE3B341)) // 5.2 / 7.4 — needs attention soon
@@ -179,6 +155,7 @@ extension UI {
             static let s10: CGFloat = 10
             static let s12: CGFloat = 12
             static let s16: CGFloat = 16
+            static let s20: CGFloat = 20
             static let s24: CGFloat = 24
         }
 
@@ -258,7 +235,14 @@ extension UI {
 
         /// The readout every tab opens with.
         enum Readout {
-            static let vertical: CGFloat = 10
+            /// Above the sentence.
+            static let top: CGFloat = 10
+            /// From the cells (or the band, or the sentence) to the hairline under the readout: wider than any gap
+            /// inside it, so the readout reads as one block.
+            static let bottom: CGFloat = 16
+            /// From the readout's hairline to the first heading's or row's frame: with the line's own room the text sits
+            /// 12 under the hairline.
+            static let below: CGFloat = 8
             /// Between the sentence and the figure.
             static let columnGap: CGFloat = 14
             static let topMinHeight: CGFloat = 54
@@ -289,6 +273,10 @@ extension UI {
             static let gap: CGFloat = 6
             /// Under a group's last row.
             static let bottom: CGFloat = 4
+            /// Between the hairline over a heading that follows other content and the heading's frame: with the
+            /// heading's own room its text sits 16 under the hairline. Rows inside a group are 8 apart text to text, so
+            /// groups stand at least twice as far apart as the rows in them.
+            static let above: CGFloat = 12
         }
 
         /// The table row: number 24 · glyph 18 · title (flexible) · trailing (min 56, 8 before it).
@@ -316,6 +304,9 @@ extension UI {
             static let detailIndent: CGFloat = 42
             /// Where quick actions sit past the trailing edge (they overhang it a little, as in the mock).
             static let actionsOverhang: CGFloat = 4
+            /// A prompt block under its row: above it, and under it before the next row or hairline.
+            static let promptTop: CGFloat = 8
+            static let promptBottom: CGFloat = 12
         }
 
         /// Plan limits as runways: title 18, 3, drawing 20, 3, verdict 15 (59), 10 apart.
@@ -324,7 +315,9 @@ extension UI {
             static let gap: CGFloat = 3
             static let height: CGFloat = 20
             static let verdictHeight: CGFloat = 15
-            static let spacing: CGFloat = 10
+            /// Between stacked runway blocks (a verdict line and the next limit's title): twice the 3 inside a block
+            /// and more.
+            static let spacing: CGFloat = 16
             static let line: CGFloat = 1.5
             static let dot: CGFloat = 2.5
             static let dash: [CGFloat] = [3, 3]
@@ -395,7 +388,9 @@ extension UI {
         static let fillPress = Color(light: .init(white: 0, alpha: 0.075), dark: .init(white: 1, alpha: 0.09))
         /// The inset fill behind a command.
         static let inset = Color(light: .init(white: 0, alpha: 0.045), dark: .init(white: 1, alpha: 0.055))
-        static let green = Color(light: .init(hex: 0x1A7F37), dark: .init(hex: 0x3FD06A))
+        /// Working. #167534 light (the mock's darker step): #1A7F37 measured 4.45:1 on the window's sidebar and 4.3:1 on
+        /// the Settings window's surface; this one is 5.5:1 on the panel, 5.1:1 on the sidebar.
+        static let green = Color(light: .init(hex: 0x167534), dark: .init(hex: 0x3FD06A))
         static let amber = Color(light: .init(hex: 0x8A5C00), dark: .init(hex: 0xE3B341))
         static let red = Color(light: .init(hex: 0xC4320A), dark: .init(hex: 0xFF6B5E))
         static let claude = Color(light: .init(hex: 0xC2603F), dark: .init(hex: 0xD97857))
@@ -424,10 +419,14 @@ extension UI.Instrument {
         static let size = CGSize(width: 1100, height: 760)
         static let minimum = CGSize(width: 980, height: 640)
         static let sidebarWidth: CGFloat = 220
+        /// Where the toolbar's first control starts while the sidebar is collapsed: past the traffic lights.
+        static let trafficLights: CGFloat = 84
         /// The toolbar, and the traffic lights' row above the sidebar's filter.
         static let toolbarHeight: CGFloat = 52
         /// The page's side margin (the panel's gutter is 16).
         static let margin: CGFloat = 24
+        /// From the readout's hairline to what follows it on a workspace's page (the action row's pills).
+        static let belowReadout: CGFloat = 24
         /// The page title: the macOS window-title size, the only new type size.
         static let title: CGFloat = 15
         static let titleFont = SwiftUI.Font.system(size: title, weight: .semibold)
@@ -482,6 +481,78 @@ extension UI.Instrument {
         static let rangeSegment: CGFloat = 44
         static let shareLine: CGFloat = 64
         static let dayStrip: CGFloat = 40
+    }
+
+    /// The window's workspace and History pages (the mock's window Spec): widths, heights and gaps only.
+    enum Page {
+        /// Between side-by-side columns (the workspace page's lower band, History's Claude | Codex).
+        static let columnGap: CGFloat = Step.s24
+        /// Column headers over the window's tables.
+        static let columnHeader: CGFloat = 22
+        /// The workspace page's sessions table: Agent, Context and For.
+        static let agentColumn: CGFloat = 168
+        static let contextColumn: CGFloat = 64
+        static let forColumn: CGFloat = 64
+        /// Between table columns.
+        static let columnSpacing: CGFloat = Step.s8
+        /// A session's context bar under its percentage.
+        static let contextBar = CGSize(width: 24, height: 2)
+        /// A subagent's state square, and its tree line's inset.
+        static let subagentMark: CGFloat = 5
+        /// The corner of a subagent's state square.
+        static let subagentCorner: CGFloat = 1
+        /// The action row under the workspace readout.
+        static let actionRow: CGFloat = 36
+        static let actionGlyph: CGFloat = 12
+        /// Processes: the CPU level line, CPU %, memory.
+        static let levelLine: CGFloat = 48
+        static let cpuColumn: CGFloat = 56
+        static let memoryColumn: CGFloat = 72
+        /// A small trace in a 24-tall line (the workspace's memory and energy).
+        static let lineTrace = CGSize(width: 64, height: 12)
+        /// History: the per-day chart, its cost trace, a date axis, a runway's drawing, a peaks strip, a share line.
+        static let dayChart: CGFloat = 64
+        static let costTrace: CGFloat = 22
+        static let axis: CGFloat = 13
+        static let historyRunway: CGFloat = 32
+        static let peaks: CGFloat = 24
+        static let shareLine: CGFloat = 64
+        static let shareLineHeight: CGFloat = 2
+        /// The range control: 22 tall, radius 6, a strong hairline.
+        static let rangeHeight: CGFloat = 22
+        static let rangeRadius: CGFloat = 6
+        static let rangeSegment: CGFloat = 9
+        /// History's day table and ranks: figure columns, the day column.
+        static let figureColumn: CGFloat = 72
+        static let dayColumn: CGFloat = 88
+        /// A tool block's heading (glyph, name, plan).
+        static let toolHeading: CGFloat = 24
+        /// Between a block's 5-hour and weekly runways: twice any gap inside a runway, so the two read as two groups.
+        static let runwayGap: CGFloat = Step.s20
+    }
+}
+
+extension UI.Instrument {
+    /// The Usage tab's own sizes (from the mock's Spec, "Usage").
+    enum Usage {
+        /// A tool's heading row.
+        static let headingHeight: CGFloat = 26
+        /// The Experimental tag.
+        static let tagHorizontal: CGFloat = 7
+        static let tagVertical: CGFloat = 1
+        /// A limit without a window (Claude's extra usage): its plain meter's box.
+        static let plainMeter: CGFloat = 6
+        /// The by-hour strip in a Today fold, and its widest bar.
+        static let hourStrip: CGFloat = 28
+        static let hourBar: CGFloat = 8
+    }
+}
+
+extension UI.Instrument {
+    /// The System tab's metric rows: the small drawing in each, 64 × 18, as the mock draws it.
+    enum Metric {
+        static let width: CGFloat = 64
+        static let height: CGFloat = 18
     }
 }
 

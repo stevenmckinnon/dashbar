@@ -3,45 +3,6 @@ import AppKit
 
 // MARK: - Workspace detail
 
-/// A figure with its recent history underneath, labelled above its surface as the System tab's metrics are.
-struct UsageTile: View {
-    let title: String
-    let value: String
-    let unit: String
-    let values: [Double]
-    var style: Sparkbars.Style = .bars
-    let caption: String
-    let help: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: UI.labelGap) {
-            SectionHeader(title: title)
-            VStack(alignment: .leading, spacing: UI.cardStack) {
-                HStack(alignment: .lastTextBaseline, spacing: UI.Space.xs) {
-                    Text(value).font(.system(size: UI.Size.numeral, weight: .semibold, design: .rounded).monospacedDigit())
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                    if !unit.isEmpty {
-                        Text(unit).font(.system(size: UI.Size.caption, weight: .semibold)).foregroundStyle(UI.textSecondary).fixedSize()
-                    }
-                }
-                if style == .none {
-                    Color.clear.frame(height: Sparkbars.defaultHeight)   // keeps a row of tiles level
-                } else {
-                    Sparkbars(values: Array(values.suffix(Sparkbars.count)), style: style)
-                }
-                Text(caption).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
-                    .lineLimit(1).minimumScaleFactor(0.85)
-            }
-            .padding(UI.cardPadding)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .surface()
-        }
-        .help(help)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title) \(value) \(unit), \(caption)")
-    }
-}
-
 /// Recent samples, newest on the right and darkest. Bars suit bursty figures (CPU, energy) and are scaled to their own
 /// peak: they show the shape of the last few minutes, the figure above gives the size. A line suits figures that drift
 /// (memory): its scale spans at least 10% either side of the average, so a small drift draws as a small slope.
@@ -227,136 +188,13 @@ struct ProcessRow: View {
 
 private typealias T = UI.Instrument
 
-/// Measures the window's Instrument pages add to `UI.Instrument` (from the Spec in `dashbar-design/instrument/window.html`).
-/// Kept here until the window's shell moves them into `DesignTokens.swift`; every value is a width, a height or a gap.
-enum WindowPage {
-    /// Between side-by-side columns (the workspace page's lower band, History's Claude | Codex).
-    static let columnGap: CGFloat = T.Step.s24
-    /// Column headers over the window's tables.
-    static let columnHeader: CGFloat = 22
-    /// The workspace page's sessions table: Agent, Tokens, Context and For.
-    static let agentColumn: CGFloat = 168
-    static let tokensColumn: CGFloat = 72
-    static let contextColumn: CGFloat = 64
-    static let forColumn: CGFloat = 64
-    /// Between table columns.
-    static let columnSpacing: CGFloat = T.Step.s8
-    /// A session's context bar under its percentage.
-    static let contextBar = CGSize(width: 24, height: 2)
-    /// A subagent's state square, and its tree line's inset.
-    static let subagentMark: CGFloat = 5
-    /// The action row under the workspace readout.
-    static let actionRow: CGFloat = 36
-    static let actionGlyph: CGFloat = 12
-    /// Processes: the CPU level line, CPU %, memory.
-    static let levelLine: CGFloat = 48
-    static let cpuColumn: CGFloat = 56
-    static let memoryColumn: CGFloat = 72
-    /// A small trace in a 24-tall line (the workspace's memory and energy).
-    static let lineTrace = CGSize(width: 64, height: 12)
-    /// History: the per-day chart, its cost trace, a date axis, a runway's drawing, a peaks strip, a share line.
-    static let dayChart: CGFloat = 64
-    static let costTrace: CGFloat = 22
-    static let axis: CGFloat = 13
-    static let historyRunway: CGFloat = 32
-    static let peaks: CGFloat = 24
-    static let shareLine: CGFloat = 64
-    static let shareLineHeight: CGFloat = 2
-    /// The range control: 22 tall, radius 6, a strong hairline.
-    static let rangeHeight: CGFloat = 22
-    static let rangeRadius: CGFloat = 6
-    static let rangeSegment: CGFloat = 9
-    /// History's day table and ranks: figure columns, the day column.
-    static let figureColumn: CGFloat = 72
-    static let dayColumn: CGFloat = 88
-    /// A tool block's heading (glyph, name, plan).
-    static let toolHeading: CGFloat = 24
-    /// Between a block's 5-hour and weekly runways.
-    static let runwayGap: CGFloat = T.Step.s12
-}
-
-/// A `Readout` drawn the window's way: the panel's sentence, figure and band (`ReadoutView`) at the page's own edge,
-/// then cells that carry their note after the value ("52m since 13:40"), which the panel's cells have no room for.
-struct WindowReadout<Band: View>: View {
-    let readout: Readout
-    @ViewBuilder var band: () -> Band
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ReadoutView(first: readout.sentence.line1, second: readout.sentence.line2.isEmpty ? nil : readout.sentence.line2,
-                        figure: Self.figure(readout.figure), tone: Self.tone(readout.figure.tone), band: band)
-                .padding(.horizontal, -T.gutter)   // the page has its own margin
-            WindowReadoutCells(cells: readout.cells)
-                .padding(.bottom, T.Readout.vertical)
-        }
-    }
-
-    static func figure(_ f: Readout.Figure) -> ReadoutFigure {
-        if let e = f.emphasis, f.caption.hasPrefix(e) {
-            return ReadoutFigure(value: f.value, dim: f.tenths, unit: f.unit, caption: String(f.caption.dropFirst(e.count)), captionLead: e)
-        }
-        return ReadoutFigure(value: f.value, dim: f.tenths, unit: f.unit, caption: f.caption)
-    }
-
-    static func tone(_ t: Readout.Tone) -> ReadoutTone {
-        switch t {
-        case .needsYou: return .needsYou
-        case .working: return .working
-        case .neutral, .problem: return .plain
-        }
-    }
-}
-
-extension WindowReadout where Band == EmptyView {
-    init(readout: Readout) { self.init(readout: readout) { EmptyView() } }
-}
-
-/// Four cells split by hairlines, the first 1.2 times as wide: label over value, unit and note.
-struct WindowReadoutCells: View {
-    let cells: [Readout.Cell]
-
-    var body: some View {
-        WeightedColumns(weights: cells.indices.map { $0 == 0 ? T.Readout.firstCellWeight : 1 }) {
-            ForEach(Array(cells.enumerated()), id: \.offset) { i, cell in
-                HStack(spacing: 0) {
-                    if i > 0 { Hairline(axis: .vertical).padding(.trailing, T.Readout.cellInset) }
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(cell.label).font(T.Font.l1).foregroundStyle(T.text3).lineLimit(1).frame(height: T.Size.l1Line)
-                        Spacer(minLength: 0)
-                        HStack(spacing: 0) {
-                            if let tool = cell.tool.flatMap(InstrumentTool.init(rawValue:)) {
-                                ToolGlyph(tool: tool, size: T.Size.cellGlyph).padding(.trailing, T.Step.s4)
-                            }
-                            Text(cell.value).font(T.Font.f1).foregroundStyle(cell.isLink ? T.link : T.text)
-                                .lineLimit(1).layoutPriority(1)
-                            if let unit = cell.unit {
-                                Text(unit).font(T.Font.l2).foregroundStyle(T.text3).padding(.leading, T.Step.s2).lineLimit(1).fixedSize()
-                            }
-                            if let note = cell.note {
-                                Text(note).font(T.Font.l2).monospacedDigit().foregroundStyle(T.text3)
-                                    .padding(.leading, T.Step.s8).lineLimit(1).truncationMode(.tail)
-                            }
-                        }
-                        .frame(height: T.Size.f1Line)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(height: T.Readout.cellHeight)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel([cell.label, cell.value + (cell.unit.map { " " + $0 } ?? ""), cell.note.map(InstrumentSpeech.expand)]
-                    .compactMap { $0 }.joined(separator: ", "))
-            }
-        }
-    }
-}
-
 /// A table's column header: 22 tall, l1 tertiary, hairlines above and below.
 struct WindowColumnHeader<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         HStack(spacing: 0) { content }
             .font(T.Font.l1).foregroundStyle(T.text3).lineLimit(1)
-            .frame(height: WindowPage.columnHeader)
+            .frame(height: UI.Instrument.Page.columnHeader)
             .overlay(alignment: .top) { Hairline() }
             .overlay(alignment: .bottom) { Hairline() }
             .accessibilityHidden(true)
@@ -379,7 +217,7 @@ struct WindowActionPill: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: T.Step.s6) {
-                Image(systemName: symbol).font(.system(size: WindowPage.actionGlyph, weight: .medium)).accessibilityHidden(true)
+                Image(systemName: symbol).font(.system(size: UI.Instrument.Page.actionGlyph, weight: .medium)).accessibilityHidden(true)
                 Text(title).font(T.Font.l2).lineLimit(1)
             }
             .foregroundStyle(color)
@@ -416,7 +254,9 @@ struct WorkspaceDetailPage: View {
         let history = store.workspaceHistory[workspace.root] ?? WorkspaceHistory()
         VStack(alignment: .leading, spacing: 0) {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in readout(usage, history, now: ctx.date) }
+            Hairline()
             WorkspaceActionRow(workspace: workspace)
+                .padding(.top, UI.Instrument.Window.belowReadout - (UI.Instrument.Page.actionRow - T.Pill.height) / 2)
             sessions
             lower(usage, history)
             Text("Counts its agents, its dev servers, everything they started (MCP servers too) and anything else running inside this folder.")
@@ -431,10 +271,11 @@ struct WorkspaceDetailPage: View {
     @ViewBuilder private func readout(_ usage: WorkspaceUsage?, _ history: WorkspaceHistory, now: Date) -> some View {
         let trace = ReadoutRules.cpuTrace(history.cpu, interval: settings.refreshSeconds)
         let r = ReadoutRules.workspace(input(usage, history, now: now), now: now)
-        WindowReadout(readout: r) {
+        RulesReadout(readout: r, notes: .separate, hairline: false) {
             TraceBand(values: trace.values, range: 0...max(trace.values.max() ?? 0, 0.02), startLabel: trace.startLabel,
                       accessibilityText: ReadoutRules.cpuTraceSpoken(trace.startLabel, now: usage?.cpu ?? 0))
         }
+        .padding(.horizontal, -T.gutter)   // the page has its own margin
     }
 
     private func input(_ usage: WorkspaceUsage?, _ history: WorkspaceHistory, now: Date) -> ReadoutRules.WorkspaceInput {
@@ -524,10 +365,9 @@ struct WorkspaceDetailPage: View {
             WindowColumnHeader {
                 Text("#").frame(width: T.Row.number + T.Row.glyph, alignment: .leading)
                 Text("Session").frame(maxWidth: .infinity, alignment: .leading)
-                Text("Agent").frame(width: WindowPage.agentColumn, alignment: .leading).padding(.leading, WindowPage.columnSpacing)
-                Text("Tokens").frame(width: WindowPage.tokensColumn, alignment: .trailing)
-                Text("Context").frame(width: WindowPage.contextColumn, alignment: .trailing)
-                Text("For").frame(width: WindowPage.forColumn, alignment: .trailing)
+                Text("Agent").frame(width: UI.Instrument.Page.agentColumn, alignment: .leading).padding(.leading, UI.Instrument.Page.columnSpacing)
+                Text("Context").frame(width: UI.Instrument.Page.contextColumn, alignment: .trailing)
+                Text("For").frame(width: UI.Instrument.Page.forColumn, alignment: .trailing)
             }
             if groups.isEmpty && orphans.isEmpty {
                 Text(workspace.servers.isEmpty ? "No agents running here." : "No agents running here. Its dev servers are below.")
@@ -578,7 +418,7 @@ struct WorkspaceDetailPage: View {
     // MARK: Lower band
 
     @ViewBuilder private func lower(_ usage: WorkspaceUsage?, _ history: WorkspaceHistory) -> some View {
-        HStack(alignment: .top, spacing: WindowPage.columnGap) {
+        HStack(alignment: .top, spacing: UI.Instrument.Page.columnGap) {
             VStack(alignment: .leading, spacing: 0) {
                 if !workspace.servers.isEmpty { WorkspaceServers(workspace: workspace) }
                 WorkspaceRecent(usage: usage, history: history, rule: !workspace.servers.isEmpty)
@@ -588,7 +428,7 @@ struct WorkspaceDetailPage: View {
             WorkspaceProcesses(groups: usage?.processes ?? [])
                 .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .overlay(alignment: .top) { Hairline() }
+        .headingRule()
     }
 }
 
@@ -638,13 +478,13 @@ struct WorkspaceActionRow: View {
             }
         }
         .padding(.horizontal, -T.Step.s8)   // the first word sits on the page's edge
-        .frame(height: WindowPage.actionRow)
-        .overlay(alignment: .top) { Hairline() }
+        .frame(height: UI.Instrument.Page.actionRow)
     }
 }
 
-/// A session in the workspace table: its number and glyph, its title over where it runs, then the agent and model,
-/// tokens (not counted per session), its context, and how long it has been in its state. A click goes back to it.
+/// A session in the workspace table: its number and glyph, its title over where it runs, then the agent and model, its
+/// context, and how long it has been in its state. No tokens: Dashbar counts them by day, project and model, not by
+/// session (a subagent's line under it carries its own). A click goes back to it.
 private struct WorkspaceSessionRow: View {
     @EnvironmentObject var store: Store
     let session: LiveSession
@@ -676,16 +516,13 @@ private struct WorkspaceSessionRow: View {
                         .font(T.Font.l2).foregroundStyle(T.text3).frame(height: T.Size.l2Line)
                 }
                 .lineLimit(1)
-                .frame(width: WindowPage.agentColumn, alignment: .leading)
-                .padding(.leading, WindowPage.columnSpacing)
-                Text("—").font(T.Font.f1).foregroundStyle(T.text3)
-                    .frame(width: WindowPage.tokensColumn, height: T.Size.l3Line, alignment: .trailing)
-                    .help("Dashbar counts tokens by day, project and model, not by session.")
+                .frame(width: UI.Instrument.Page.agentColumn, alignment: .leading)
+                .padding(.leading, UI.Instrument.Page.columnSpacing)
                 contextCell
-                    .frame(width: WindowPage.contextColumn, alignment: .trailing)
+                    .frame(width: UI.Instrument.Page.contextColumn, alignment: .trailing)
                 Text(OverviewRules.rowValue(group, since: session.since, now: now))
                     .font(T.Font.f1).foregroundStyle(group == .needsYou ? T.amber : group == .working ? T.text : T.text2)
-                    .frame(width: WindowPage.forColumn, height: T.Size.l3Line, alignment: .trailing)
+                    .frame(width: UI.Instrument.Page.forColumn, height: T.Size.l3Line, alignment: .trailing)
             }
             .padding(.vertical, T.Row.vertical)
             .background(RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
@@ -729,9 +566,9 @@ private struct WorkspaceSessionRow: View {
                     .font(T.Font.f1).frame(height: T.Size.l3Line)
                 ZStack(alignment: .leading) {
                     Capsule().fill(T.hairStrong)
-                    Capsule().fill(level == .fine ? T.text2 : color).frame(width: WindowPage.contextBar.width * c.fraction)
+                    Capsule().fill(level == .fine ? T.text2 : color).frame(width: UI.Instrument.Page.contextBar.width * c.fraction)
                 }
-                .frame(width: WindowPage.contextBar.width, height: WindowPage.contextBar.height)
+                .frame(width: UI.Instrument.Page.contextBar.width, height: UI.Instrument.Page.contextBar.height)
             }
             .help(c.explanation)
         } else {
@@ -750,23 +587,24 @@ private struct WorkspaceSubagentLine: View {
         HStack(spacing: 0) {
             Color.clear.frame(width: T.Row.number + T.Row.glyph)
             HStack(spacing: T.Step.s8) {
-                RoundedRectangle(cornerRadius: 1).fill(agent.isRunning ? T.green : T.text3)
-                    .frame(width: WindowPage.subagentMark, height: WindowPage.subagentMark)
+                RoundedRectangle(cornerRadius: UI.Instrument.Page.subagentCorner).fill(agent.isRunning ? T.green : T.text3)
+                    .frame(width: UI.Instrument.Page.subagentMark, height: UI.Instrument.Page.subagentMark)
                 Text(agent.description).font(T.Font.l2).foregroundStyle(agent.isRunning ? T.text : T.text3)
                     .lineLimit(1).truncationMode(.tail)
             }
-            .padding(.leading, T.Step.s10 + WindowPage.subagentMark)
+            .padding(.leading, T.Step.s10 + UI.Instrument.Page.subagentMark)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .overlay(alignment: .leading) { Hairline(axis: .vertical).padding(.leading, WindowPage.subagentMark) }
-            Text(agent.detail)
-                .font(T.Font.l2).foregroundStyle(T.text2).lineLimit(1)
-                .frame(width: WindowPage.agentColumn, alignment: .leading).padding(.leading, WindowPage.columnSpacing)
-            Text(agent.tokens > 0 ? Fmt.tokens(agent.tokens) : "—").font(T.Font.l2).monospacedDigit().foregroundStyle(T.text2)
-                .frame(width: WindowPage.tokensColumn, alignment: .trailing)
-            Text("—").font(T.Font.l2).foregroundStyle(T.text3).frame(width: WindowPage.contextColumn, alignment: .trailing)
+            .overlay(alignment: .leading) { Hairline(axis: .vertical).padding(.leading, UI.Instrument.Page.subagentMark) }
+            // Its type and model, then its tokens (a subagent's own count; sessions have none, so no column).
+            (Text(agent.detail).foregroundStyle(T.text2)
+             + Text(agent.tokens > 0 ? " · " + Fmt.tokens(agent.tokens) + " tokens" : "").foregroundStyle(T.text3))
+                .font(T.Font.l2).monospacedDigit().lineLimit(1).truncationMode(.tail)
+                // Over the Agent and Context columns: a subagent has no context of its own.
+                .frame(width: UI.Instrument.Page.agentColumn + UI.Instrument.Page.contextColumn, alignment: .leading)
+                .padding(.leading, UI.Instrument.Page.columnSpacing)
             Text(agent.isRunning ? Fmt.span(Int(now.timeIntervalSince(agent.started))) : "done")
                 .font(T.Font.l2).monospacedDigit().foregroundStyle(agent.isRunning ? T.text2 : T.text3)
-                .frame(width: WindowPage.forColumn, alignment: .trailing)
+                .frame(width: UI.Instrument.Page.forColumn, alignment: .trailing)
         }
         .frame(height: T.Row.oneLine)
         .accessibilityElement(children: .ignore)
@@ -871,9 +709,9 @@ private struct WorkspaceRecent: View {
             Text(title).font(T.Font.l3).foregroundStyle(T.text2)
             Spacer(minLength: T.Step.s8)
             Trace(values: values, range: domain.upperBound > domain.lowerBound ? domain : nil, endDot: true)
-                .frame(width: WindowPage.lineTrace.width, height: WindowPage.lineTrace.height)
+                .frame(width: UI.Instrument.Page.lineTrace.width, height: UI.Instrument.Page.lineTrace.height)
             Text(value).font(T.Font.f1).foregroundStyle(T.text).lineLimit(1)
-                .frame(minWidth: WindowPage.memoryColumn + WindowPage.cpuColumn, alignment: .trailing)
+                .frame(minWidth: UI.Instrument.Page.memoryColumn + UI.Instrument.Page.cpuColumn, alignment: .trailing)
         }
         .frame(height: T.Row.oneLine)
         .help(help)
@@ -961,8 +799,8 @@ private struct WorkspaceProcesses: View {
             } else {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    Text("CPU").frame(width: WindowPage.cpuColumn, alignment: .trailing)
-                    Text("Memory").frame(width: WindowPage.memoryColumn, alignment: .trailing)
+                    Text("CPU").frame(width: UI.Instrument.Page.cpuColumn, alignment: .trailing)
+                    Text("Memory").frame(width: UI.Instrument.Page.memoryColumn, alignment: .trailing)
                 }
                 .font(T.Font.l1).foregroundStyle(T.text3)
                 .frame(height: T.Size.l1Line + T.Step.s4)
@@ -1006,14 +844,14 @@ private struct WorkspaceProcessRow: View {
                 }
                 ZStack(alignment: .leading) {
                     Capsule().fill(T.hairStrong).frame(height: T.hairline)
-                    Capsule().fill(T.text2).frame(width: top > 0 ? WindowPage.levelLine * group.cpu / top : 0, height: WindowPage.contextBar.height)
+                    Capsule().fill(T.text2).frame(width: top > 0 ? UI.Instrument.Page.levelLine * group.cpu / top : 0, height: UI.Instrument.Page.contextBar.height)
                 }
-                .frame(width: WindowPage.levelLine)
+                .frame(width: UI.Instrument.Page.levelLine)
                 .accessibilityHidden(true)
                 Text(UsageText.percent(group.cpu) + "%").font(T.Font.f1).foregroundStyle(T.text2)
-                    .frame(width: WindowPage.cpuColumn, alignment: .trailing)
+                    .frame(width: UI.Instrument.Page.cpuColumn, alignment: .trailing)
                 Text(Fmt.bytes(group.memory)).font(T.Font.f1).foregroundStyle(T.text2)
-                    .frame(width: WindowPage.memoryColumn, alignment: .trailing)
+                    .frame(width: UI.Instrument.Page.memoryColumn, alignment: .trailing)
             }
         }
         .frame(height: T.Row.oneLine)

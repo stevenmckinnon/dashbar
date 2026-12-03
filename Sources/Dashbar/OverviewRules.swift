@@ -80,10 +80,6 @@ enum OverviewRules {
     /// When the workspace's agents last changed state.
     static func latest(_ w: Workspace) -> Date { w.sessions.map(\.since).max() ?? .distantPast }
 
-    /// The Servers card shows on Overview only for dev servers no workspace row already shows (Docker, servers started
-    /// from / or ~). An empty card, or one kept alive only by other apps listening, belongs to the Servers tab.
-    static func showsServersCard(looseServers: [Listener]) -> Bool { !looseServers.isEmpty }
-
     /// The clean-up line shows once the caches are scanned and add up to 1 GB or more.
     static func showsCleanupLine(scanned: Bool, total: UInt64) -> Bool { scanned && total >= cleanupThreshold }
 

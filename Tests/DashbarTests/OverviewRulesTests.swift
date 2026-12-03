@@ -99,14 +99,7 @@ import SwiftUI
         #expect(OverviewRules.shownSessions(workspace("one", "busy", minutesAgo: 1), prompted: []).count == 1)
     }
 
-    // MARK: Servers card and clean-up line
-
-    @Test func serversCardOnlyForServersOutsideEveryWorkspace() {
-        #expect(!OverviewRules.showsServersCard(looseServers: []))
-        var docker = Listener(pid: 2, port: 5432, command: "com.docker.backend", address: "127.0.0.1")
-        docker.isDev = true
-        #expect(OverviewRules.showsServersCard(looseServers: [docker]))
-    }
+    // MARK: Clean-up line
 
     @Test func cleanupLineFromOneGigabyteOnceScanned() {
         #expect(!OverviewRules.showsCleanupLine(scanned: false, total: 7_000_000_000))

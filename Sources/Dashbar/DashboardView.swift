@@ -129,7 +129,6 @@ struct DashboardView: View {
         case .servers: ServersReadout()
         case .system: SystemReadout()
         case .cleanup: CleanupReadout(query: query)
-        default: EmptyView()
         }
     }
 
@@ -187,6 +186,7 @@ struct DashboardView: View {
                 // for the old clean-up line.
                 OverviewTab(keys: overviewKeys, query: query, clearQuery: { query = "" }, filterFocused: searchFocused,
                             openUsage: { tab = .agents })
+                    .instrumentTabBody()
             case .agents:
                 // Usage: one block per tool, the one closest to running out first, edge to edge under the readout (its
                 // blocks draw their own gutters and hairlines). The workspaces live on Overview.
@@ -432,61 +432,6 @@ struct WindowVisibilityReader: NSViewRepresentable {
 
 // MARK: - Chrome
 
-/// "1 needs you", "2 working", pause and refresh: shared by the panel's header and the window's.
-struct LiveControls: View {
-    @EnvironmentObject var store: Store
-    /// The window draws pause and refresh itself, grouped with its pin.
-    var buttons = true
-    var body: some View {
-        HStack(spacing: UI.Header.spacing) {
-            if store.paused {
-                Text("Paused").font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textSecondary)
-            }
-            if !store.paused, store.waitingCount > 0 {
-                HStack(spacing: UI.Pill.dotGap) {
-                    StatusDot(active: false, waiting: true, size: 6)
-                    Text("\(store.waitingCount) \(store.waitingCount == 1 ? "needs" : "need") you")
-                }
-                .font(.system(size: UI.Size.caption, weight: .medium))
-                .foregroundStyle(UI.textAttention)
-                .padding(.horizontal, UI.Pill.horizontal).padding(.vertical, UI.Pill.vertical)
-                .background(Capsule().fill(UI.attention.opacity(0.14)))
-                .fixedSize()
-                .help("An agent has stopped to ask for permission or an answer")
-            }
-            if !store.paused, store.busyCount > 0 {
-                HStack(spacing: UI.Pill.dotGap) {
-                    StatusDot(active: true, size: 6)
-                    Text("\(store.busyCount) working")
-                }
-                .font(.system(size: UI.Size.caption, weight: .medium))
-                .foregroundStyle(UI.textSecondary)
-                .padding(.horizontal, UI.Pill.horizontal).padding(.vertical, UI.Pill.vertical)
-                .background(Capsule().fill(UI.working.opacity(0.12)))
-                .fixedSize()   // with two status pills, the title gives way rather than a pill wrapping
-            }
-            if buttons { LiveButtons() }
-        }
-    }
-}
-
-/// Pause or resume live updates, and refresh now.
-struct LiveButtons: View {
-    @EnvironmentObject var store: Store
-    @Environment(\.touchFriendly) private var touch
-    var body: some View {
-        // On a touch Mac each button's 30-point hit area already holds the gap, so they sit edge to edge.
-        HStack(spacing: touch ? 0 : UI.Header.spacing) {
-            IconButton(symbol: store.paused ? "play.fill" : "pause.fill",
-                       help: store.paused ? "Resume live updates" : "Pause live updates") {
-                store.paused.toggle()
-                if !store.paused { store.refreshNow() }
-            }
-            IconButton(symbol: "arrow.clockwise", help: "Refresh now") { store.refreshNow() }
-        }
-    }
-}
-
 /// The panel's header, 40 tall: "Dashbar", the Local marker on a local build, the counts in words in their colours
 /// ("1 need you" amber, "2 working" green; "5 idle" or "Paused" in tertiary when there's nothing else), then pause,
 /// refresh and open window.
@@ -573,8 +518,9 @@ extension KeyHint {
     static func defaults(for tab: PanelTab) -> [KeyHint] {
         switch tab {
         case .agents:
-            // ↑↓ move between the Today rows, ⏎ opens one (`UsagePanel`); ⌘K goes to Overview's filter.
-            return [KeyHint(key: "↑↓", word: "select"), KeyHint(key: "⏎", word: "open"),
+            // ↑↓ move between the Today rows, ⏎ opens one, ←→ step the range under the readout (`UsagePanel`); ⌘K goes
+            // to Overview's filter.
+            return [KeyHint(key: "↑↓", word: "select"), KeyHint(key: "⏎", word: "open"), KeyHint(key: "←→", word: "range"),
                     KeyHint(key: "1–5", word: "tabs"), KeyHint(key: "⌘K", word: "filter")]
         case .servers:
             return [KeyHint(key: "↑↓", word: "select"), KeyHint(key: "⏎", word: "open"),

@@ -39,12 +39,6 @@ struct SystemTab: View {
     }
 }
 
-/// The small drawing in a metric row: 64 × 18, as the mock draws it.
-private enum MetricViz {
-    static let width: CGFloat = 64
-    static let height: CGFloat = 18
-}
-
 /// A metric: its name (and a quiet note) over a caption, the drawing, the figure with its unit over a word. 41 tall.
 private struct MetricRow: View {
     let line: ReadoutRules.MetricLine
@@ -62,7 +56,7 @@ private struct MetricRow: View {
                     .frame(height: T.Size.l2Line)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            viz.frame(width: MetricViz.width, height: MetricViz.height)
+            viz.frame(width: UI.Instrument.Metric.width, height: UI.Instrument.Metric.height)
             VStack(alignment: .trailing, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: T.Step.s2) {
                     Text(line.value).font(T.Font.f1).foregroundStyle(color)
@@ -148,7 +142,7 @@ private struct BusiestTable: View {
                             .frame(width: T.Row.glyph, alignment: .leading)
                         Text(app.name).font(T.Font.l3).foregroundStyle(T.text2).lineLimit(1).truncationMode(.middle)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        LevelLine(fraction: app.cpu / peak).frame(width: MetricViz.width, height: MetricViz.height)
+                        LevelLine(fraction: app.cpu / peak).frame(width: UI.Instrument.Metric.width, height: UI.Instrument.Metric.height)
                         Text(SW.share(app.cpu)).font(T.Font.f1).foregroundStyle(T.text2)
                             .frame(minWidth: T.Row.trailingMin, alignment: .trailing)
                             .padding(.leading, T.Row.trailingLead)

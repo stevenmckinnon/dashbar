@@ -141,7 +141,7 @@ struct OverviewReadoutArea: View {
         let counting = !store.paused && !store.permissionRequests.isEmpty
         VStack(alignment: .leading, spacing: 0) {
             TimelineView(.periodic(from: .now, by: counting && !reduceMotion ? 0.1 : 1)) { ctx in
-                InstrumentReadout(readout: readout(ctx.date))
+                RulesReadout(readout: readout(ctx.date), keepsVerb: true, notes: .dropped, hairline: false)
             }
             if let warning = store.formatWarning { WarningLine(text: warning) }
             Hairline()
@@ -152,50 +152,6 @@ struct OverviewReadoutArea: View {
         var r = ReadoutRules.overview(OverviewInputs.input(store, now: now), now: now)
         if reduceMotion { r.figure.tenths = nil }
         return r
-    }
-}
-
-/// A `Readout` drawn as a `ReadoutView`.
-struct InstrumentReadout: View {
-    let readout: Readout
-
-    var body: some View {
-        let s = readout.sentence
-        // "billing-api wants" / "to run a command.": the name gives way, the verb never does.
-        let split = !s.line1.hasSuffix(".") && !s.line2.isEmpty ? s.line1.range(of: " ", options: .backwards) : nil
-        let first = split.map { String(s.line1[..<$0.lowerBound]) } ?? s.line1
-        let keep = split.map { String(s.line1[$0.lowerBound...]) }
-        let second = s.line2.isEmpty ? nil : s.line2
-        if case let .countdown(waited, total, endLabel)? = readout.band {
-            ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells) {
-                CountdownRuler(waited: waited, total: total, endLabel: endLabel)
-            }
-        } else {
-            ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells)
-        }
-    }
-
-    private var figure: ReadoutFigure {
-        let f = readout.figure
-        if let e = f.emphasis, f.caption.hasPrefix(e) {
-            return ReadoutFigure(value: f.value, dim: f.tenths, unit: f.unit, caption: String(f.caption.dropFirst(e.count)), captionLead: e)
-        }
-        return ReadoutFigure(value: f.value, dim: f.tenths, unit: f.unit, caption: f.caption)
-    }
-
-    private var tone: ReadoutTone {
-        switch readout.figure.tone {
-        case .needsYou: return .needsYou
-        case .working: return .working
-        case .neutral, .problem: return .plain
-        }
-    }
-
-    private var cells: [ReadoutCell] {
-        readout.cells.map { c in
-            ReadoutCell(label: c.label, value: c.value, unit: c.unit, tool: c.tool.flatMap(InstrumentTool.init(rawValue:)),
-                        color: c.isLink ? T.link : nil)
-        }
     }
 }
 
@@ -277,9 +233,6 @@ struct OverviewTab: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2),
                    value: table.groups.flatMap { g in g.rows.map { "\(g.group.rawValue):\($0.id)" } })
         .onChange(of: signature, initial: true) { _, _ in keys.focus.update(prompts: prompts.map(\.focusPrompt), now: Date()) }
-        // The panel's content has a 12 gutter and room above it; the table sits flush under the readout at 16.
-        .padding(.horizontal, T.gutter - UI.gutter)
-        .padding(.top, -UI.Space.m)
     }
 
     // MARK: Groups
@@ -402,123 +355,7 @@ struct OverviewTab: View {
 
 // MARK: - The window's widgets
 
-struct StatusPill: View {
-    let workspace: Workspace
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let waiting = workspace.sessions.first(where: \.isWaiting)
-            let busy = workspace.sessions.first(where: \.isBusy)
-            let s = waiting ?? busy ?? workspace.sessions.first
-            HStack(spacing: 5) {
-                StatusDot(active: waiting == nil && busy != nil, waiting: waiting != nil, size: 6)
-                Text(waiting.map(\.waitingLabel) ?? (busy != nil ? "Working" : "Idle"))
-                    .foregroundStyle(waiting != nil ? AnyShapeStyle(UI.textAttention) : AnyShapeStyle(.primary))
-                if let s { Text(Fmt.ago(s.since, now: ctx.date)).foregroundStyle(UI.textSecondary) }
-            }
-            .font(.system(size: UI.Size.caption, weight: .medium).monospacedDigit())
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(Capsule().fill(waiting != nil ? UI.attention.opacity(0.14)
-                                       : (busy != nil ? UI.working : Color.primary).opacity(busy != nil ? 0.12 : 0.06)))
-            .accessibilityElement(children: .combine)   // "Working, 4m" as one, not a bare time
-        }
-    }
-}
-
 // MARK: - Widgets: context, last 5 hours, today
-
-struct WidgetRow: View {
-    @EnvironmentObject var store: Store
-
-    var body: some View {
-        let days = store.claude.last14
-        let recent = days.suffix(7).reduce(0) { $0 + $1.tokens }
-        let before = days.prefix(7).reduce(0) { $0 + $1.tokens }
-        HStack(spacing: UI.gap) {
-            // Claude Code's usage only: the title says so, as the plan limits card's "Claude · Max 5x" does.
-            Widget(title: "Claude · today") {
-                BigNumber(Fmt.tokens(store.claude.today.total), unit: "tokens")
-                Spacer(minLength: 4)
-                DayBars(points: Array(days.suffix(7)), tint: UI.claudeFill)
-                Spacer(minLength: 4)
-                Footnote(Self.sessionsText(store.claude.sessionsToday))
-                    .help(Self.messagesHelp(store.claude.today.messages))
-            }
-            Widget(title: "Claude · last 7 days") {
-                BigNumber(Fmt.tokens(recent), unit: "tokens")
-                Spacer(minLength: 4)
-                WeekCompare(this: recent, last: before)
-                Spacer(minLength: 4)
-                Footnote(Self.changeText(this: recent, last: before))
-            }
-        }
-    }
-
-    static func sessionsText(_ n: Int) -> String { n == 1 ? "1 session today" : "\(n) sessions today" }
-
-    /// The message count counts each of Claude's replies and tool steps, not what you typed, so it lives in the tooltip.
-    static func messagesHelp(_ n: Int) -> String {
-        "Claude Code tokens since midnight. Claude sent \(n.formatted()) \(n == 1 ? "message" : "messages") today, "
-            + "counting each step of its tool use."
-    }
-
-    /// Direction in words, so the change never rests on colour. The span is a rolling 7 days, not a calendar week.
-    static func changeText(this: Int, last: Int) -> String {
-        guard last > 0 else { return "No usage the 7 days before" }
-        let pct = Int((Double(this - last) / Double(last) * 100).rounded())
-        if pct == 0 { return "Same as the 7 days before" }
-        return "\(pct > 0 ? "Up" : "Down") \(abs(pct))% on the 7 days before"
-    }
-}
-
-struct WeekCompare: View {
-    let this: Int
-    let last: Int
-
-    var body: some View {
-        let maxV = Double(max(this, last, 1))
-        VStack(alignment: .leading, spacing: 5) {
-            bar("Last 7", value: this, maxV: maxV, fill: UI.claudeFill)
-            bar("Prior 7", value: last, maxV: maxV, fill: UI.dataPast)
-        }
-        .accessibilityElement()
-        .accessibilityLabel("Last 7 days \(Fmt.tokens(this)) tokens, the 7 days before \(Fmt.tokens(last))")
-    }
-
-    private func bar(_ label: String, value: Int, maxV: Double, fill: Color) -> some View {
-        HStack(spacing: 6) {
-            Text(label).font(.system(size: UI.Size.micro)).foregroundStyle(UI.textSecondary).fixedSize()
-                .frame(minWidth: 34, alignment: .leading)
-            GeometryReader { g in
-                // Nothing drawn for nothing used; a tiny week still shows as a sliver.
-                Capsule().fill(fill).frame(width: Meter.width(Double(value) / maxV, in: g.size.width, minimum: 3))
-            }
-            .frame(height: 5)
-            // Sized to its text, so "12.4B" or "1.20T" never truncates; the bar takes what is left.
-            Text(Fmt.tokens(value)).font(.system(size: UI.Size.micro).monospacedDigit()).foregroundStyle(UI.textSecondary)
-                .fixedSize().frame(minWidth: 34, alignment: .trailing)
-        }
-    }
-}
-
-struct Widget<Content: View>: View {
-    let title: String
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 5) {
-                Image(systemName: "asterisk").font(.system(size: UI.Size.micro, weight: .bold)).foregroundStyle(UI.claude)
-                    .accessibilityHidden(true)
-                Text(title).font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textSecondary)
-            }
-            .padding(.bottom, 8)
-            content
-        }
-        .padding(UI.cardPadding)
-        .frame(maxWidth: .infinity, minHeight: 130, maxHeight: 130, alignment: .topLeading)
-        .surface()
-    }
-}
 
 /// A tool's tokens for each day, today last and in the tool's colour (earlier days neutral), each bar over its
 /// weekday's initial in the user's language. Bars keep a bar's width however wide the widget is, unless `stretch`
@@ -563,27 +400,4 @@ struct DayBars: View {
     }
 
     static func dayName(_ date: Date) -> String { date.formatted(.dateTime.weekday(.wide)) }
-}
-
-/// A widget's figure, with its unit small and secondary beside it, as the Clean-up tile sets "GB".
-struct BigNumber: View {
-    let text: String
-    var unit: String? = nil
-    init(_ text: String, unit: String? = nil) { self.text = text; self.unit = unit }
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(text).font(.system(size: UI.Size.numeral, weight: .semibold, design: .rounded).monospacedDigit()).lineLimit(1)
-            if let unit {
-                Text(unit).font(.system(size: UI.Size.caption, weight: .semibold)).foregroundStyle(UI.textSecondary).fixedSize()
-            }
-        }
-    }
-}
-
-struct Footnote: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary).lineLimit(1).truncationMode(.tail)
-    }
 }

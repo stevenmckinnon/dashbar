@@ -13,11 +13,11 @@ struct WidgetPalette {
     private func pick(_ light: UInt32, _ dark: UInt32) -> Color { Color(hex: self.dark ? dark : light) }
 
     var claude: Color { pick(0xC2603F, 0xD97857) }
-    var codex: Color { pick(0x0F8296, 0x40C8E0) }
-    var google: Color { pick(0x4F4DD0, 0x9C9AFF) }
+    var codex: Color { pick(0x0F7A8C, 0x40C8E0) }
+    var google: Color { pick(0x5856D6, 0x7D7AFF) }
     /// OpenCode and GitHub Copilot (`UI.neutralTool`): they run on other providers' models, so no colour of their own.
-    var neutralTool: Color { pick(0x5F6670, 0xA9AFB8) }
-    var working: Color { pick(0x1A7F37, 0x3FD06A) }
+    var neutralTool: Color { pick(0x6E6E73, 0x98989D) }
+    var working: Color { pick(0x167534, 0x3FD06A) }
     var attention: Color { pick(0xBF8700, 0xE3B341) }
     var danger: Color { pick(0xC4320A, 0xFF6B5E) }
     var track: Color { dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08) }

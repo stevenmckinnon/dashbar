@@ -108,7 +108,7 @@ struct OverviewPlanLimits: View {
                 .padding(.top, T.Step.s2)
             }
             .padding(.bottom, T.Step.s4)
-            .overlay(alignment: .top) { Hairline() }
+            .headingRule()
         }
     }
 

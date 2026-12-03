@@ -34,9 +34,15 @@ final class AppWindowModel: ObservableObject {
     }
     /// Bumped by the Go menu's "Filter Workspaces" (⌘K); the view focuses its filter field.
     @Published var filterRequests = 0
+    static let sidebarKey = "windowSidebarShown"
+    /// The sidebar shown or collapsed (the toolbar's sidebar button, View → Hide Sidebar, ⌃⌘S), kept between launches.
+    @Published var sidebarShown: Bool {
+        didSet { UserDefaults.standard.set(sidebarShown, forKey: Self.sidebarKey) }
+    }
 
     init(page: AppPage? = nil) {
         self.page = page ?? UserDefaults.standard.string(forKey: Self.pageKey).flatMap(AppPage.init(key:)) ?? .tab(.overview)
+        sidebarShown = UserDefaults.standard.object(forKey: Self.sidebarKey) == nil || UserDefaults.standard.bool(forKey: Self.sidebarKey)
     }
 }
 
@@ -105,6 +111,12 @@ final class AppWindow: NSObject, NSWindowDelegate {
     func focusFilter() {
         guard let window, window.isKeyWindow else { return }
         model.filterRequests += 1
+    }
+
+    /// View → Hide Sidebar / Show Sidebar (⌃⌘S), as the toolbar's sidebar button does.
+    func toggleSidebar() {
+        guard let window, window.isKeyWindow else { return }
+        model.sidebarShown.toggle()
     }
 
     /// Applies the "keep on top" setting to the open window.

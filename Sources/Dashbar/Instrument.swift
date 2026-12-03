@@ -161,6 +161,8 @@ struct ReadoutCell: Hashable {
     var tool: InstrumentTool? = nil
     /// The value's colour when it isn't primary: `UI.Instrument.link` for a port.
     var color: Color? = nil
+    /// After the value and unit, tertiary at l2 (the window's cells): "since 13:40", "of 30".
+    var note: String? = nil
 }
 
 /// The top of every tab: a sentence of at most two lines (first primary, second secondary), a large figure beside it,
@@ -197,7 +199,8 @@ struct ReadoutView<Band: View>: View {
                     .padding(.top, T.Readout.cellsGap)
             }
         }
-        .padding(.vertical, T.Readout.vertical)
+        .padding(.top, T.Readout.top)
+        .padding(.bottom, T.Readout.bottom)
         .padding(.horizontal, T.gutter)
         .accessibilityElement(children: .contain)
     }
@@ -284,10 +287,14 @@ struct ReadoutCells: View {
                                 ToolGlyph(tool: tool, size: T.Size.cellGlyph).padding(.trailing, T.Step.s4)
                             }
                             Text(cell.value).font(T.Font.f1).foregroundStyle(cell.color ?? T.text)
-                                .lineLimit(1).truncationMode(.tail)
+                                .lineLimit(1).truncationMode(.tail).layoutPriority(1)
                             if let unit = cell.unit {
                                 Text(unit).font(T.Font.l2).foregroundStyle(T.text3).padding(.leading, T.Step.s2)
                                     .lineLimit(1).fixedSize()
+                            }
+                            if let note = cell.note {
+                                Text(note).font(T.Font.l2).monospacedDigit().foregroundStyle(T.text3)
+                                    .padding(.leading, T.Step.s8).lineLimit(1).truncationMode(.tail)
                             }
                         }
                         .frame(height: T.Size.f1Line)
@@ -296,7 +303,8 @@ struct ReadoutCells: View {
                 }
                 .frame(height: T.Readout.cellHeight)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(cell.label), \(cell.value)\(cell.unit.map { " " + $0 } ?? "")")
+                .accessibilityLabel([cell.label, cell.value + (cell.unit.map { " " + $0 } ?? ""), cell.note.map(InstrumentSpeech.expand)]
+                    .compactMap { $0 }.joined(separator: ", "))
             }
         }
     }
@@ -324,6 +332,118 @@ struct WeightedColumns: Layout {
         for (sub, w) in zip(subviews, widths(bounds.width, count: subviews.count)) {
             sub.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: w, height: bounds.height))
             x += w
+        }
+    }
+}
+
+// MARK: RulesReadout
+
+/// Every readout drawn from its rules' `Readout` (`ReadoutRules`): the one wrapper the panel's five tabs and the window's
+/// pages use. The figure's emphasised lead, the tone and the cells are mapped once here.
+struct RulesReadout<Band: View>: View {
+    /// What a cell's note becomes: appended to the value (the panel's narrow cells), the value's quiet unit (the window's
+    /// Overview), its own tertiary text after the unit (the window's other pages), or left out.
+    enum Notes { case appended, unit, separate, dropped }
+
+    let readout: Readout
+    /// The trace's start tag, and what VoiceOver hears for it.
+    var bandLabel = ""
+    var bandSpoken = ""
+    /// Overview: "billing-api wants" / "to run a command." — the name gives way, the verb never does.
+    var keepsVerb = false
+    var notes: Notes = .appended
+    /// The hairline that tops the table under the readout.
+    var hairline = true
+    /// A band of the page's own instead of the readout's (the workspace page's CPU trace over its own range).
+    @ViewBuilder var band: () -> Band
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if Band.self != EmptyView.self {
+                ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells, band: band)
+            } else {
+                switch readout.band {
+                case .cpuTrace(let values)?:
+                    ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells) {
+                        TraceBand(values: values, range: 0...1, startLabel: bandLabel, accessibilityText: bandSpoken)
+                    }
+                case .countdown(let waited, let total, let end)?:
+                    ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells) {
+                        CountdownRuler(waited: waited, total: total, endLabel: end)
+                    }
+                case nil:
+                    ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells)
+                }
+            }
+            if hairline { Hairline() }
+        }
+    }
+
+    private var split: Range<String.Index>? {
+        let s = readout.sentence
+        return keepsVerb && !s.line1.hasSuffix(".") && !s.line2.isEmpty ? s.line1.range(of: " ", options: .backwards) : nil
+    }
+    private var first: String { split.map { String(readout.sentence.line1[..<$0.lowerBound]) } ?? readout.sentence.line1 }
+    private var keep: String? { split.map { String(readout.sentence.line1[$0.lowerBound...]) } }
+    private var second: String? { readout.sentence.line2.isEmpty ? nil : readout.sentence.line2 }
+
+    private var figure: ReadoutFigure {
+        let f = readout.figure
+        let lead = f.emphasis.flatMap { e in f.caption.hasPrefix(e) ? e : nil }
+        return ReadoutFigure(value: f.value, dim: f.tenths, unit: f.unit,
+                             caption: lead.map { String(f.caption.dropFirst($0.count)) } ?? f.caption, captionLead: lead)
+    }
+
+    private var tone: ReadoutTone { ReadoutTone(readout.figure.tone) }
+
+    private var cells: [ReadoutCell] {
+        readout.cells.map { c in
+            var cell = ReadoutCell(label: c.label, value: c.value, unit: c.unit, tool: c.tool.flatMap(InstrumentTool.init(rawValue:)),
+                                   color: c.isLink ? T.link : nil)
+            switch notes {
+            case .appended: if let n = c.note { cell.value += " " + n }
+            case .unit: if c.unit == nil, let n = c.note { cell.unit = n } else { cell.note = c.note }
+            case .separate: cell.note = c.note
+            case .dropped: break
+            }
+            return cell
+        }
+    }
+}
+
+extension RulesReadout where Band == EmptyView {
+    init(readout: Readout, bandLabel: String = "", bandSpoken: String = "", keepsVerb: Bool = false,
+         notes: Notes = .appended, hairline: Bool = true) {
+        self.init(readout: readout, bandLabel: bandLabel, bandSpoken: bandSpoken, keepsVerb: keepsVerb, notes: notes,
+                  hairline: hairline) { EmptyView() }
+    }
+}
+
+extension ReadoutTone {
+    /// A rules tone as the figure's colour: a problem reads in words, so its figure stays plain.
+    init(_ t: Readout.Tone) {
+        switch t {
+        case .needsYou: self = .needsYou
+        case .working: self = .working
+        case .neutral, .problem: self = .plain
+        }
+    }
+}
+
+extension View {
+    /// An Instrument tab's body inside the panel's scroll area: the Instrument gutter (16, not the old 12), and its first
+    /// heading or row `Readout.below` under the readout's hairline (the panel's content has 12 above it already). Every
+    /// tab's body uses it.
+    func instrumentTabBody() -> some View {
+        padding(.horizontal, UI.Instrument.gutter - UI.gutter).padding(.top, T.Readout.below - UI.Space.m)
+    }
+
+    /// The hairline over a heading that follows other content, `Group.above` over the heading: the space between groups.
+    @ViewBuilder func headingRule(_ shown: Bool = true) -> some View {
+        if shown {
+            padding(.top, T.Group.above).overlay(alignment: .top) { Hairline() }
+        } else {
+            self
         }
     }
 }
@@ -531,7 +651,7 @@ struct GroupHeading: View {
         }
         .lineLimit(1)
         .frame(height: T.Group.height)
-        .overlay(alignment: .top) { if rule { Hairline() } }
+        .headingRule(rule)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, count.map(String.init), column].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isHeader)
@@ -613,8 +733,10 @@ struct InstrumentPill: View {
             .foregroundStyle(textColor)
             .padding(.horizontal, style == .text ? T.Pill.textHorizontal : T.Pill.horizontal)
             .frame(height: T.Pill.height)
-            .background(Capsule().fill(fill))
-            .overlay(Capsule().strokeBorder(stroke, lineWidth: T.hairline))
+            // Circular ends: a hosted (layer-backed) render draws a continuous capsule's outline with flat stubs at
+            // its ends, which read as the pill being clipped.
+            .background(Capsule(style: .circular).fill(fill))
+            .overlay(Capsule(style: .circular).strokeBorder(stroke, lineWidth: T.hairline))
             .touchTarget()
             .contentShape(Capsule())
         }
@@ -673,6 +795,7 @@ struct KeyHint: View, Hashable {
         case "⏎": return "Return"
         case "⌫": return "Delete"
         case "↑↓": return "Up and down arrows"
+        case "←→": return "Left and right arrows"
         case "⌘K": return "Command K"
         case "⌘O": return "Command O"
         case "1–5": return "1 to 5"
@@ -772,6 +895,13 @@ struct InstrumentRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hover = false
 
+    /// The trailing value's drawn width (f1, monospaced digits), so the caption stops at its left edge. Measured from
+    /// the font rather than read back from layout, so the first frame (and an offline render) is already right.
+    private var valueWidth: CGFloat {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: T.Size.f1, weight: .regular)
+        return ceil(((value ?? "") as NSString).size(withAttributes: [.font: font]).width)
+    }
+
     private var isCompact: Bool { compact ?? (caption == nil) }
     private var showsActions: Bool { actions != nil && (touch || hover || isSelected || isOpen) }
 
@@ -793,8 +923,16 @@ struct InstrumentRow: View {
             glyphView
                 .frame(width: T.Row.glyph, height: T.Size.l3Line, alignment: .leading)
             VStack(alignment: .leading, spacing: 0) {
-                titleLine.frame(height: T.Size.l3Line)
-                if let caption { captionLine(caption).frame(height: T.Size.l2Line) }
+                // The value sits on the title's line only: the caption under it runs on to the value's own left edge,
+                // not to the trailing column's 56-point minimum.
+                HStack(alignment: .top, spacing: 0) {
+                    titleLine.frame(height: T.Size.l3Line).frame(maxWidth: .infinity, alignment: .leading)
+                    trailing
+                }
+                if let caption {
+                    captionLine(caption).frame(height: T.Size.l2Line)
+                        .padding(.trailing, (value ?? "").isEmpty ? 0 : valueWidth + T.Row.trailingLead)
+                }
                 if touch, let actions {
                     HStack(spacing: T.IconButton.spacing) { actions }
                         .frame(minHeight: TouchSize.target)
@@ -802,7 +940,6 @@ struct InstrumentRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            trailing
         }
         .padding(.vertical, isCompact ? T.Row.compactVertical : T.Row.vertical)
         .background {

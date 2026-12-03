@@ -16,13 +16,22 @@ struct AppView: View {
     /// Filters the sidebar's workspaces and the open page, like the panel's filter.
     @State private var query = ""
     @FocusState private var searchFocused: Bool
+    /// The sidebar's list has the keyboard: ↑↓ move through its pages and workspaces, and the page's own arrow keys
+    /// stand aside.
+    @FocusState private var sidebarFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
-            AppSidebar(selection: $model.page, query: $query, searchFocused: $searchFocused)
-                .frame(width: W.sidebarWidth)
-            Hairline(axis: .vertical)
-            AppDetail(page: model.page, query: query.trimmingCharacters(in: .whitespaces), filterFocused: searchFocused) {
+            if model.sidebarShown {
+                AppSidebar(selection: $model.page, query: $query, searchFocused: $searchFocused, listFocused: $sidebarFocused)
+                    .frame(width: W.sidebarWidth)
+                    .transition(.move(edge: .leading))
+                Hairline(axis: .vertical)
+            }
+            AppDetail(page: model.page, query: query.trimmingCharacters(in: .whitespaces),
+                      filterFocused: searchFocused || sidebarFocused, sidebarShown: model.sidebarShown,
+                      toggleSidebar: toggleSidebar) {
                 model.page = $0
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -38,7 +47,14 @@ struct AppView: View {
         .environment(\.inWindow, true)
         .environment(\.touchFriendly, TouchDisplay.present)
         // ⌘1…⌘6 and ⌘K are items in the app's Go menu (WindowCommands); ⌘K arrives here as a request.
-        .onChange(of: model.filterRequests) { _, _ in searchFocused = true }
+        .onChange(of: model.filterRequests) { _, _ in
+            if !model.sidebarShown { model.sidebarShown = true }
+            searchFocused = true
+        }
+    }
+
+    private func toggleSidebar() {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { model.sidebarShown.toggle() }
     }
 }
 
@@ -57,6 +73,11 @@ struct WindowCommands: Commands {
             Divider()
             Button("Filter Workspaces") { AppWindow.shared.focusFilter() }
                 .keyboardShortcut("k")
+        }
+        // The View menu's sidebar item, where macOS puts it (⌃⌘S, as Finder and Mail have it).
+        CommandGroup(replacing: .sidebar) {
+            Button("Show or Hide Sidebar") { AppWindow.shared.toggleSidebar() }
+                .keyboardShortcut("s", modifiers: [.control, .command])
         }
     }
 }
@@ -137,6 +158,15 @@ struct InstrumentHeaderCounts: View {
     }
 }
 
+/// The sidebar's list has the keyboard (its selected row draws the ring).
+private struct SidebarListFocusedKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    fileprivate var sidebarListFocused: Bool {
+        get { self[SidebarListFocusedKey.self] }
+        set { self[SidebarListFocusedKey.self] = newValue }
+    }
+}
+
 // MARK: - Dragging the window by its top row
 
 /// The sidebar's top row and the toolbar's empty space move the window, and a double-click there does what the
@@ -170,9 +200,17 @@ private struct AppSidebar: View {
     @Binding var selection: AppPage
     @Binding var query: String
     var searchFocused: FocusState<Bool>.Binding
+    var listFocused: FocusState<Bool>.Binding
+    @Namespace private var rotor
+
+    /// Every row in order, pages then workspaces: what ↑↓ step through and the VoiceOver rotor lists.
+    private func order(_ workspaces: [Workspace]) -> [AppPage] {
+        PanelTab.allCases.map { AppPage.tab($0) } + [.history] + workspaces.map { .workspace($0.root) }
+    }
 
     var body: some View {
         let workspaces = store.workspaces.filter { $0.matches(query) }
+        let order = order(workspaces)
         VStack(alignment: .leading, spacing: 0) {
             // The traffic lights' row.
             WindowDragArea().frame(height: W.toolbarHeight)
@@ -186,12 +224,14 @@ private struct AppSidebar: View {
                             pageLabel(t.title, symbol: t.symbol)
                             count(t)
                         }
+                        .accessibilityRotorEntry(id: AppPage.tab(t), in: rotor)
                     }
                     SidebarRow(selected: selection == .history, help: "History (⌘\(PanelTab.allCases.count + 1))") {
                         selection = .history
                     } content: {
                         pageLabel("History", symbol: "chart.bar.xaxis")
                     }
+                    .accessibilityRotorEntry(id: AppPage.history, in: rotor)
                     HStack(spacing: T.Step.s6) {
                         Text(WW.workspaces).font(T.Font.l2Bold).foregroundStyle(T.text3)
                         Spacer(minLength: 0)
@@ -214,6 +254,7 @@ private struct AppSidebar: View {
                                                     selected: selection == .workspace(w.root), now: ctx.date) {
                                     selection = .workspace(w.root)
                                 }
+                                .accessibilityRotorEntry(id: AppPage.workspace(w.root), in: rotor)
                             }
                         }
                     }
@@ -228,9 +269,41 @@ private struct AppSidebar: View {
                 .padding(.bottom, T.Step.s8)
             }
             .scrollIndicators(.automatic)
+            // As the sidebar list was: a click on a row gives the list the keyboard, then ↑↓ move through the pages
+            // and workspaces (Tab reaches it with keyboard navigation on). The keys go to the list, not to each row,
+            // so no button wears a ring of its own; the selected row shows the ring instead.
+            .focusable()
+            .focused(listFocused)
+            .focusEffectDisabled()
+            .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                guard let i = order.firstIndex(of: selection) else {
+                    if let first = order.first { selection = first }
+                    return .handled
+                }
+                let next = press.key == .upArrow ? i - 1 : i + 1
+                if order.indices.contains(next) { selection = order[next] }
+                return .handled
+            }
+            .simultaneousGesture(TapGesture().onEnded { listFocused.wrappedValue = true })
+            .environment(\.sidebarListFocused, listFocused.wrappedValue)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Sidebar")
+            .accessibilityRotor("Pages and workspaces") {
+                ForEach(order, id: \.self) { page in
+                    AccessibilityRotorEntry(Text(rotorName(page, workspaces)), id: page, in: rotor)
+                }
+            }
             SidebarFooter()
         }
         .background(W.sidebar)
+    }
+
+    private func rotorName(_ page: AppPage, _ workspaces: [Workspace]) -> String {
+        switch page {
+        case .tab(let t): return t.title
+        case .history: return "History"
+        case .workspace(let root): return workspaces.first { $0.root == root }?.name ?? URL(fileURLWithPath: root).lastPathComponent
+        }
     }
 
     private func pageLabel(_ title: String, symbol: String) -> some View {
@@ -278,6 +351,8 @@ private struct SidebarRow<Content: View>: View {
     let action: () -> Void
     @ViewBuilder var content: Content
     @State private var hover = false
+    /// The list has the keyboard: the selected row wears the keyboard selection's ring, as a table row does.
+    @Environment(\.sidebarListFocused) private var listFocused
 
     var body: some View {
         Button(action: action) {
@@ -287,6 +362,12 @@ private struct SidebarRow<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: W.sidebarRadius, style: .continuous)
                     .fill(selected ? T.fillPress : hover ? T.fillHover : Color.clear))
+                .overlay {
+                    if selected && listFocused {
+                        RoundedRectangle(cornerRadius: W.sidebarRadius, style: .continuous)
+                            .strokeBorder(T.link.opacity(T.Opacity.selectionRing), lineWidth: T.FocusRing.rowWidth)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -439,9 +520,16 @@ private struct WindowToolbar: View {
     @Environment(\.touchFriendly) private var touch
     @AppStorage(AppWindow.floatKey) private var floating = false
     let page: AppPage
+    var sidebarShown = true
+    var toggleSidebar: () -> Void = {}
 
     var body: some View {
         HStack(spacing: T.barGap) {
+            // With the sidebar collapsed the traffic lights sit over the toolbar: the button and title start past them.
+            if !sidebarShown { Color.clear.frame(width: W.trafficLights - W.margin) }
+            InstrumentIconButton(symbol: "sidebar.left", help: sidebarShown ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)",
+                                 glyph: T.IconButton.barGlyph, color: T.text3, action: toggleSidebar)
+                .padding(.leading, -T.Step.s6)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(W.titleFont).foregroundStyle(T.text).lineLimit(1).truncationMode(.middle)
                     .accessibilityAddTraits(.isHeader)
@@ -500,42 +588,18 @@ private struct WindowToolbar: View {
 
 // MARK: - Detail
 
-/// The Dashbar window's own measures for the pages still built from the older parts (History, a workspace's page),
-/// on the panel's tokens (`UI`).
-enum WindowUI {
-    /// The detail pane's side and bottom margins.
-    static let margin: CGFloat = UI.Space.xl + UI.Space.xs
-    /// A page's title in the header, and a workspace's name there.
-    static let pageTitle: CGFloat = 20
-    /// A heading over several labelled sections (History's "Plan limits"): between the page title and a section label
-    /// (`UI.Size.body`), so the two levels never compete.
-    static let groupTitle: CGFloat = 16
-    /// From a group heading to its first section's label: closer than `groupGap`, so the heading reads with what follows.
-    static let headingGap: CGFloat = UI.Space.s
-    /// Between one group of sections and the next heading: wider than `UI.sectionGap`, so groups read as groups.
-    static let groupGap: CGFloat = UI.Space.xl + UI.Space.m
-    /// Between side-by-side columns inside one card (History's 5-hour and Weekly).
-    static let columnGap: CGFloat = UI.Space.xl + UI.Space.xs
-    /// The narrowest a card may get in a grid of cards before the grid drops a column.
-    static let gridMinimum: CGFloat = 290
-    /// A workspace's tile in the sidebar, and on its page's header.
-    static let sidebarIcon: CGFloat = 18
-    static let identityIcon: CGFloat = 40
-
-    /// A grid of sibling cards: `UI.gap` between them, as between any surfaces of one section.
-    static var grid: [GridItem] { [GridItem(.adaptive(minimum: gridMinimum), spacing: UI.gap, alignment: .top)] }
-}
-
 private struct AppDetail: View {
     @EnvironmentObject var store: Store
     let page: AppPage
     let query: String
     let filterFocused: Bool
+    var sidebarShown = true
+    var toggleSidebar: () -> Void = {}
     let select: (AppPage) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            WindowToolbar(page: page)
+            WindowToolbar(page: page, sidebarShown: sidebarShown, toggleSidebar: toggleSidebar)
             if let notice = store.notice {
                 NoticeBanner(text: notice) { store.notice = nil }
                     .padding(.horizontal, W.margin).padding(.top, T.Step.s12)
@@ -565,9 +629,9 @@ private struct AppDetail: View {
                 InstrumentPage { CleanupReadout(query: query) } content: { CleanupTab(query: query) }.pageWidth()
             }
         case .history:
-            legacy { HistoryPage() }
+            column { HistoryPage() }
         case .workspace(let root):
-            legacy {
+            column {
                 if let w = store.workspaces.first(where: { $0.root == root }) {
                     WorkspaceDetailPage(workspace: w)
                 } else {
@@ -577,12 +641,13 @@ private struct AppDetail: View {
         }
     }
 
-    /// History and a workspace's page, as they plug in: their own sections in a column at the page's margin.
-    private func legacy<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    /// History and a workspace's page: their own sections in a column at the page's margin. No margin above: their
+    /// readout starts as far under the toolbar as every other page's (the readout carries its own space above).
+    private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: UI.sectionGap) { content() }
+            VStack(alignment: .leading, spacing: 0) { content() }
                 .padding(.horizontal, W.margin)
-                .padding(.vertical, W.margin)
+                .padding(.bottom, W.margin)
                 .frame(maxWidth: W.pageMax + 2 * W.margin, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -616,6 +681,7 @@ private struct InstrumentPage<Top: View, Content: View>: View {
             content
                 .frame(maxWidth: W.column, alignment: .topLeading)
                 .padding(.horizontal, W.margin)
+                .padding(.top, T.Readout.below)
         }
     }
 }
@@ -797,18 +863,13 @@ private struct WindowOverviewReadout: View {
     var body: some View {
         let counting = !store.paused && !store.permissionRequests.isEmpty
         TimelineView(.periodic(from: .now, by: counting && !reduceMotion ? 0.1 : 1)) { ctx in
-            InstrumentReadout(readout: readout(ctx.date))
+            RulesReadout(readout: readout(ctx.date), keepsVerb: true, notes: .unit, hairline: false)
         }
     }
 
     private func readout(_ now: Date) -> Readout {
         var r = ReadoutRules.windowOverview(OverviewInputs.input(store, now: now), now: now)
         if reduceMotion { r.figure.tenths = nil }
-        r.cells = r.cells.map { c in
-            var c = c
-            if c.unit == nil, let note = c.note { c.unit = note; c.note = nil }
-            return c
-        }
         return r
     }
 }
@@ -903,13 +964,16 @@ private struct WindowOverviewRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            cols.trailing(agent: agentColumn(lead), forTime: forColumn, context: contextColumn(lead),
-                          subagents: subagentsColumn, server: serverColumn,
-                          cpu: figure(usage.map { UsageText.percent($0.cpu) }, unit: "%"),
-                          memory: memoryFigure(usage),
-                          energy: figure(usage?.watts.map(UsageText.watts), unit: "W"))
-                .opacity(1)
-                .overlay(alignment: .topTrailing) { actions }
+            // One container, so the overlay is drawn once over the trailing columns: `trailing` is a view builder of
+            // several columns, and a modifier on it would apply to each of them.
+            HStack(alignment: .top, spacing: 0) {
+                cols.trailing(agent: agentColumn(lead), forTime: forColumn, context: contextColumn(lead),
+                              subagents: subagentsColumn, server: serverColumn,
+                              cpu: figure(usage.map { UsageText.percent($0.cpu) }, unit: "%"),
+                              memory: memoryFigure(usage),
+                              energy: figure(usage?.watts.map(UsageText.watts), unit: "W"))
+            }
+            .overlay(alignment: .topTrailing) { actions }
         }
         .padding(.vertical, compact ? T.Row.compactVertical : T.Row.vertical)
         .background {
@@ -1133,24 +1197,33 @@ private struct WindowOverviewRow: View {
 private struct WindowLowerBand: View {
     @EnvironmentObject var store: Store
     @AppStorage(CostLine.showKey) private var showCost = true
+    /// Settings → General → "Today's totals" (stored as `showWidgets`): the Today column.
+    @ObservedObject private var settings = AppSettings.shared
     /// The table's width: two columns of runways while each keeps `W.runwayMin`, one below that.
     let width: CGFloat
     let select: (AppPage) -> Void
 
-    private var twoColumns: Bool { (width - W.todayWidth - 2 * W.lowerGap) / 2 >= W.runwayMin }
+    private var twoColumns: Bool {
+        (width - (settings.showWidgets ? W.todayWidth + W.lowerGap : 0) - W.lowerGap) / 2 >= W.runwayMin
+    }
 
     var body: some View {
         let rows = WindowLimits.rows(store)
-        HStack(alignment: .top, spacing: W.lowerGap) {
-            if !rows.isEmpty {
-                limits(rows).frame(maxWidth: .infinity, alignment: .topLeading)
+        let showsToday = settings.showWidgets
+        if !rows.isEmpty || showsToday {
+            HStack(alignment: .top, spacing: W.lowerGap) {
+                if !rows.isEmpty {
+                    limits(rows).frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                if showsToday {
+                    today.frame(width: rows.isEmpty ? nil : W.todayWidth)
+                        .frame(maxWidth: rows.isEmpty ? W.column / 2 : nil, alignment: .leading)
+                }
+                if rows.isEmpty { Spacer(minLength: 0) }
             }
-            today.frame(width: rows.isEmpty ? nil : W.todayWidth)
-                .frame(maxWidth: rows.isEmpty ? W.column / 2 : nil, alignment: .leading)
-            if rows.isEmpty { Spacer(minLength: 0) }
+            .padding(.bottom, T.Step.s8)
+            .headingRule()
         }
-        .padding(.bottom, T.Step.s8)
-        .overlay(alignment: .top) { Hairline() }
     }
 
     private func heading(_ title: String, link: String, help: String, action: @escaping () -> Void) -> some View {
@@ -1332,7 +1405,7 @@ private struct WindowUsageBreakdown: View {
                 RangeControl(selection: $periodRaw)
             }
             .frame(height: T.Usage.headingHeight)
-            .overlay(alignment: .top) { Hairline() }
+            .headingRule()
             if services.isEmpty {
                 Text(period.noUsage).font(T.Font.l2).foregroundStyle(T.text3).frame(height: T.Row.oneLine)
             }
@@ -1391,7 +1464,7 @@ private struct ToolBreakdown: View {
                 }
             }
             .frame(height: T.Usage.headingHeight)
-            .overlay(alignment: .top) { Hairline() }
+            .headingRule()
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             details(usage, tool: tool)
@@ -1547,210 +1620,7 @@ private struct GoneWorkspace: View {
     }
 }
 
-private struct PageTitle: View {
-    let text: String
-    var body: some View {
-        Text(text).font(.system(size: WindowUI.pageTitle, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
 // MARK: - Workspace page
-
-/// The page header for a workspace: its icon, name, state and where it lives. The pill says the state, so the tile
-/// carries no dot.
-private struct WorkspaceIdentity: View {
-    let workspace: Workspace
-    let usage: WorkspaceUsage?
-
-    var body: some View {
-        HStack(spacing: UI.Space.m) {
-            Monogram(name: workspace.name, root: workspace.root, active: false, size: WindowUI.identityIcon)
-            VStack(alignment: .leading, spacing: UI.Space.xxs) {
-                HStack(spacing: UI.Space.s) {
-                    PageTitle(text: workspace.name)
-                    if !workspace.sessions.isEmpty { StatusPill(workspace: workspace).fixedSize() }
-                }
-                Text(subtitle).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
-                    .lineLimit(1).truncationMode(.middle)
-            }
-        }
-    }
-
-    /// "~/Development/storefront-web · checkout-flow"
-    private var subtitle: String {
-        ([Fmt.tilde(workspace.root)] + [usage?.branch].compactMap { $0 }).joined(separator: " · ")
-    }
-}
-
-/// One workspace on its own: what it costs right now and everything running in it.
-private struct WorkspacePage: View {
-    @EnvironmentObject var store: Store
-    @ObservedObject private var settings = AppSettings.shared
-    let workspace: Workspace
-
-    var body: some View {
-        let usage = store.workspaceUsage[workspace.root]
-        let history = store.workspaceHistory[workspace.root] ?? WorkspaceHistory()
-        WorkspaceActions(workspace: workspace)
-        VStack(alignment: .leading, spacing: UI.labelGap) {
-            HStack(alignment: .top, spacing: UI.gap) { metrics(usage, history) }
-            // What the figures count, said once, right under them.
-            Text("Counts its agents, its dev servers, everything they started (MCP servers too) and anything else running inside this folder.")
-                .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, UI.cardPadding)
-        }
-        if !workspace.servers.isEmpty || !workspace.sessions.isEmpty {
-            HStack(alignment: .top, spacing: UI.gap) {
-                if !workspace.servers.isEmpty {
-                    Card(title: "Dev servers", count: Set(workspace.servers.map(\.pid)).count) {
-                        VStack(spacing: 0) {
-                            ForEach(byProcess(workspace.servers), id: \.first!.id) { group in
-                                ServerRow(listener: group[0], inWorkspace: true, extraPorts: group.dropFirst().map(\.port))
-                            }
-                        }
-                        .frame(maxHeight: .infinity, alignment: .top)   // the card takes the taller one's height
-                    }
-                    .frame(maxHeight: .infinity, alignment: .top)
-                }
-                if !workspace.sessions.isEmpty {
-                    Card(title: "Agents", count: workspace.sessions.count) {
-                        VStack(spacing: 0) {
-                            ForEach(workspace.sessions) { SessionBlock(session: $0) }
-                        }
-                        .frame(maxHeight: .infinity, alignment: .top)
-                    }
-                    .frame(maxHeight: .infinity, alignment: .top)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)   // both cards take the taller one's height
-        }
-        if let usage, !usage.processes.isEmpty {
-            ProcessList(groups: usage.processes, shown: 10)
-        }
-        WorkspaceCleanup(root: workspace.root, name: workspace.name)
-    }
-
-    @ViewBuilder private func metrics(_ usage: WorkspaceUsage?, _ history: WorkspaceHistory) -> some View {
-        let measuring = history.cpu.count < 2
-        let window = Fmt.minutes(max(1, Int((Double(history.cpu.count) * settings.refreshSeconds / 60).rounded())))
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
-            UsageTile(title: "Uptime", value: usage?.started.map { Fmt.ago($0, now: ctx.date) } ?? "–", unit: "",
-                      values: [], style: .none,
-                      caption: usage?.started.map { "Since " + Self.clock($0, now: ctx.date) } ?? "Not known",
-                      help: "How long its oldest dev server or agent has been running.")
-        }
-        UsageTile(title: "CPU", value: measuring ? "–" : UsageText.percent(usage?.cpu ?? 0), unit: measuring ? "" : "%",
-                  values: history.cpu,
-                  caption: measuring ? "Measuring…" : "Peak \(UsageText.percent(history.cpu.max() ?? 0))% · \(window)",
-                  help: "Share of your Mac's total CPU. Peak is the highest in the last \(window).")
-        let (mem, memUnit) = Fmt.bytesSplit(usage?.memory ?? 0, style: .memory)
-        let count = usage?.processes.reduce(0) { $0 + $1.count } ?? 0
-        UsageTile(title: "Memory", value: usage == nil ? "–" : mem, unit: usage == nil ? "" : memUnit,
-                  values: history.memory, style: .line,
-                  caption: count == 1 ? "1 process" : "\(count) processes",
-                  help: "Memory its processes are holding, added up.")
-        let watts = usage?.watts
-        UsageTile(title: "Energy", value: watts.map(UsageText.watts) ?? "–", unit: watts == nil ? "" : "W",
-                  values: history.watts,
-                  caption: watts.map { w in
-                      let avg = history.watts.reduce(0, +) / Double(max(history.watts.count, 1))
-                      return WorkspaceUsage.energyWord(w) + " · avg " + UsageText.watts(avg) + " W"
-                  } ?? (measuring ? "Measuring…" : "Not reported"),
-                  help: "Power its processes are drawing, as macOS estimates it. Average is over the last \(window).")
-    }
-
-    /// "10:14", or "Thu 10:14" when it started on another day.
-    static func clock(_ date: Date, now: Date) -> String {
-        Calendar.current.isDate(date, inSameDayAs: now)
-            ? date.formatted(date: .omitted, time: .shortened)
-            : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-    }
-
-    private func byProcess(_ ls: [Listener]) -> [[Listener]] {
-        var order: [Int32] = []
-        var groups: [Int32: [Listener]] = [:]
-        for l in ls {
-            if groups[l.pid] == nil { order.append(l.pid) }
-            groups[l.pid, default: []].append(l)
-        }
-        return order.compactMap { groups[$0]?.sorted { $0.port < $1.port } }
-    }
-}
-
-/// This workspace's rebuildable folders, from the clean-up scan: each with its own Trash button, or all at once after
-/// a confirm. Only ever moves them to the Trash. Hidden when the scan found nothing here. Laid out as the Clean-up tab.
-private struct WorkspaceCleanup: View {
-    @EnvironmentObject var store: Store
-    let root: String
-    let name: String
-    @State private var confirmAll = false
-
-    var body: some View {
-        let items = Cleanup.items(in: root, from: store.cleanup)
-        if store.cleanupScanned, !items.isEmpty {
-            let total = items.reduce(0) { $0 + $1.size }
-            Card(title: "Clean-up", count: nil, trailing: Fmt.diskBytes(total)) {
-                VStack(spacing: 0) { ForEach(items) { CleanupRow(item: $0) } }
-                HStack(alignment: .firstTextBaseline, spacing: UI.Space.s) {
-                    Text(CleanupNote.text)
-                        .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    if confirmAll {
-                        ConfirmButton(title: "Move \(items.count == 1 ? "it" : "all \(items.count)") to Trash (\(Fmt.diskBytes(total)))") {
-                            for item in items { store.trash(item) }
-                            confirmAll = false
-                        }
-                        IconButton(symbol: "xmark", help: "Cancel") { confirmAll = false }
-                    } else if items.count > 1 {
-                        Button("Clean up \(name)…") { confirmAll = true }
-                            .buttonStyle(PressStyle())
-                            .font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textInfo)
-                            .fixedSize()
-                            .help("Move all \(items.count) folders here to the Trash, after you confirm")
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Open the project in the agent's app, the editor, a terminal, Finder or the browser: the panel's slim action tiles
-/// (`ActionTile`), each with its whole name, since the window has room for them.
-private struct WorkspaceActions: View {
-    let workspace: Workspace
-    var body: some View {
-        HStack(spacing: UI.Space.xs + UI.Space.xxs) {
-            ForEach(HostApp.shortcuts(for: workspace, limit: 2), id: \.name) { host in
-                tile("bubble.left", host.name, help: "Open in \(host.name)") { HostApp.open(host, in: workspace) }
-            }
-            if let editor = Launcher.editor {
-                tile("curlybraces", "Open in \(editor.name)", help: "Open in \(editor.name)") {
-                    Launcher.open(workspace.root, in: editor)
-                }
-            }
-            if let term = Launcher.terminal {
-                tile("terminal", term.name, help: "Open in \(term.name)") { Launcher.open(workspace.root, in: term) }
-            }
-            tile("folder", "Finder", help: "Reveal in Finder") { Launcher.reveal(workspace.root) }
-            ForEach(workspace.ports.prefix(2), id: \.self) { port in
-                tile("safari", "localhost:" + String(port), help: "Open localhost:" + String(port)) { Launcher.browse(port: port) }
-            }
-            tile("doc.on.doc", "Copy path", help: "Copy path") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(workspace.root, forType: .string)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    /// Its own width, not a share of the row: the window's row has room to spare.
-    private func tile(_ symbol: String, _ title: String, help: String, action: @escaping () -> Void) -> some View {
-        ActionTile(symbol: symbol, help: help, title: title, action: action).fixedSize()
-    }
-}
 
 /// How the usage figures are written.
 enum UsageText {

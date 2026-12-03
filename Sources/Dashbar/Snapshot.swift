@@ -3,6 +3,12 @@ import AppKit
 import DashbarStatus
 import DashbarWidgetUI
 
+/// A window AppKit never shrinks or moves to fit a screen: an offline render's window can be taller than the display
+/// (`DASHBAR_APP_HEIGHT=1800` for History whole), which a plain `NSWindow` would cut to the screen's height when ordered in.
+final class UnconstrainedWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
 /// `Dashbar --snapshot out.png [--dark]` renders the dashboard with live data to a PNG and exits.
 /// Handy for README screenshots and visual checks without clicking the menu bar.
 @MainActor
@@ -160,7 +166,8 @@ enum Snapshot {
                 let controller = NSHostingController(rootView: AppView(model: AppWindowModel(page: page), snapshot: true)
                     .environmentObject(store).environment(\.colorScheme, dark ? .dark : .light))
                 controller.sizingOptions = []
-                let window = NSWindow(contentViewController: controller)
+                // A window AppKit doesn't fit to the screen, so DASHBAR_APP_HEIGHT can be taller than the display.
+                let window = UnconstrainedWindow(contentViewController: controller)
                 AppWindow.configureChrome(window)
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 // DASHBAR_APP_HEIGHT renders a taller window, to see a long page whole; DASHBAR_APP_WIDTH a narrower one.

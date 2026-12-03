@@ -25,31 +25,6 @@ extension View {
     func surface(selected: Bool = false) -> some View { modifier(Surface(selected: selected)) }
 }
 
-/// Search and filter fields: a Liquid Glass capsule on macOS 26 and later, like the system's own fields there;
-/// before that, the quiet rounded fill the panel always had.
-struct SearchFieldSurface: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: Capsule())
-        } else {
-            content.background(RoundedRectangle(cornerRadius: UI.fieldRadius, style: .continuous).fill(Color.primary.opacity(0.06)))
-        }
-    }
-}
-
-/// Groups glass controls that sit together (macOS 26 and later), so they render as one layer and blend where they meet.
-struct GlassGroup<Content: View>: View {
-    var spacing: CGFloat = 6
-    @ViewBuilder var content: Content
-    var body: some View {
-        if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
-        }
-    }
-}
-
 /// Presses scale to 0.96 over 150ms; under Reduce Motion they dim instead. Disabled buttons never react.
 struct PressStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
@@ -274,15 +249,6 @@ struct ListRowCaption: View {
     }
 }
 
-/// The hairline between `ListRow`s, starting at the rows' title so the leading slots read as one column.
-struct RowDivider: View {
-    /// From the card's content edge; the default is a `ListRow`'s title.
-    var inset: CGFloat = UI.Row.textInset
-    var body: some View {
-        Divider().opacity(UI.dividerOpacity).padding(.leading, inset)
-    }
-}
-
 /// The symbol leading a card's title. Plain, in secondary ink; only the agents' own symbols (Claude's asterisk, Codex's
 /// brackets, Google's sparkle, opencode's square, Copilot's goggles) keep their colour, because there it names the agent.
 struct IconChip: View {
@@ -486,13 +452,6 @@ struct AgentChips: View {
     @MainActor static func items(_ agents: [AgentProcess], sessions: [LiveSession]) -> [String] {
         guard !agents.isEmpty else { return [] }
         return items(agents, hosts: Set(sessions.compactMap { HostApp.info(for: $0)?.name }))
-    }
-}
-
-extension Sequence where Element: Hashable {
-    func uniqued() -> [Element] {
-        var seen = Set<Element>()
-        return filter { seen.insert($0).inserted }
     }
 }
 

@@ -1,117 +1,7 @@
 import SwiftUI
 import AppKit
 
-struct WorkspaceStatus: View {
-    @EnvironmentObject var store: Store
-    let workspace: Workspace
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            Text(text(now: ctx.date))
-                .font(.system(size: UI.Size.caption).monospacedDigit())
-                .foregroundStyle(workspace.isWaiting ? AnyShapeStyle(UI.textAttention)
-                                 : workspace.isBusy || subagentsRunning ? AnyShapeStyle(UI.textSuccess) : AnyShapeStyle(UI.textSecondary))
-                .lineLimit(1)
-        }
-    }
-
-    private var subagentsRunning: Bool {
-        workspace.sessions.contains { !store.subagents(for: $0).running.isEmpty }
-    }
-
-    private func text(now: Date) -> String {
-        let s = workspace.sessions
-        let more = s.count > 1 ? " · " + SessionLine.moreAgents(s.count - 1) : ""
-        if let waiting = s.first(where: \.isWaiting) {
-            return "\(waiting.waitingSentence) · \(Fmt.ago(waiting.since, now: now))" + more
-        }
-        let subagents = s.reduce(0) { $0 + store.subagents(for: $1).running.count }
-        let helpers = subagents == 0 ? "" : subagents == 1 ? " · 1 subagent" : " · \(subagents) subagents"
-        if let busy = s.first(where: \.isBusy) {
-            return "\(busy.agent.name) working · \(Fmt.ago(busy.since, now: now))" + helpers + more
-        }
-        if subagents > 0 {   // the session waits while its background subagents work
-            return (subagents == 1 ? "1 subagent working" : "\(subagents) subagents working") + more
-        }
-        if let idle = s.first {
-            return "\(idle.agent.name) idle · \(Fmt.ago(idle.since, now: now))" + more
-        }
-        return workspace.servers.map(\.hint).uniqued().prefix(2).joined(separator: " · ")
-    }
-}
-
 // MARK: - A session, the one way it is drawn
-
-/// A session, drawn the same way everywhere: in an active workspace's card, in an opened workspace row, and on the
-/// Dashbar window's workspace page. The agent's own symbol in its colour, the title, then a caption that starts with the
-/// state and how long it has held ("Working 4m", in the state's colour) followed by the account, the agent's note, the
-/// app it runs in and the ports it opened; at the trailing edge, how full its context is. A click goes back to it.
-struct SessionLine: View {
-    @EnvironmentObject var store: Store
-    let session: LiveSession
-    let context: ContextInfo?
-    /// Two in an active workspace's card, where the title has room to finish; one in a list.
-    var titleLines = 1
-
-    /// "1 more agent", "2 more agents".
-    static func moreAgents(_ n: Int) -> String { n == 1 ? "1 more agent" : "\(n) more agents" }
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            HStack(spacing: UI.Row.leadingGap) {
-                Image(systemName: session.agent.symbol)
-                    .font(.system(size: UI.Size.emphasis, weight: .semibold))
-                    .foregroundStyle(session.agent.tint)
-                    .frame(width: UI.Row.leading)
-                    .help(session.agent.name)
-                    .accessibilityHidden(true)   // the title says the agent's name to VoiceOver (`spokenTitle`)
-                VStack(alignment: .leading, spacing: UI.Row.lineSpacing) {
-                    Text(session.title).font(.system(size: UI.Size.body, weight: .medium))
-                        .lineLimit(titleLines)
-                        .fixedSize(horizontal: false, vertical: titleLines > 1)
-                        .help("\(session.name)\n\(Fmt.tilde(session.cwd))\n\(OpenSession.hint(session))")
-                        .accessibilityLabel(session.spokenTitle)
-                    caption(now: ctx.date)
-                        .font(.system(size: UI.Size.caption).monospacedDigit())
-                        .lineLimit(1)
-                        .help(store.spawned[session.pid]?.tooltip ?? "")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if let context {
-                    HStack(spacing: UI.Space.xs + UI.Space.xxs) {
-                        ContextLabel(context: context)
-                        ContextRing(fraction: context.fraction)
-                    }
-                    .help(context.explanation)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(context.accessibilityText)
-                }
-            }
-            .padding(.vertical, UI.Row.vertical)
-        }
-        .modifier(OpenSession(session: session))
-    }
-
-    /// "Working 4m · Work · Terminal · runs :3000": the state and its time first, in the state's colour, so it survives
-    /// a narrow panel; then the account, the agent's note, the app it runs in (unless that only repeats the agent) and
-    /// its ports, in secondary ink.
-    private func caption(now: Date) -> Text {
-        let state = state
-        let host = HostApp.info(for: session)?.name ?? session.surface
-        let rest = [session.account, session.agentNote,
-                    host == session.agent.name || host == session.agentNote ? nil : host,
-                    store.spawned[session.pid]?.portsText].compactMap { $0 }
-        let lead = Text(verbatim: "\(state.words) \(Fmt.ago(session.since, now: now))").foregroundColor(state.tint)
-        return rest.isEmpty ? lead : lead + Text(verbatim: " · " + rest.joined(separator: " · ")).foregroundColor(UI.textSecondary)
-    }
-
-    private var state: (words: String, tint: Color) {
-        if session.isWaiting { return (session.waitingLabel, UI.textAttention) }
-        if session.isBusy { return ("Working", UI.textSuccess) }
-        // Idle while its background subagents work: it is still working, through them.
-        if !store.subagents(for: session).running.isEmpty { return ("Subagents working", UI.textSuccess) }
-        return (session.status.capitalized, UI.textSecondary)
-    }
-}
 
 /// A session row's actions: a click goes back to the app the session runs in (its terminal, VS Code, T3 Code, the
 /// Desktop app); the context menu also opens its folder in the editor or Finder.
@@ -149,22 +39,6 @@ struct OpenSession: ViewModifier {
         .accessibilityAction(named: "Reveal in Finder") {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.root)])
         }
-    }
-}
-
-/// "22%" over "context used", so the number explains itself.
-struct ContextLabel: View {
-    let context: ContextInfo
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            Text("\(Int((context.fraction * 100).rounded()))%")
-                .font(.system(size: UI.Size.caption, weight: .semibold).monospacedDigit())
-                .foregroundStyle(ContextRing.textColor(context.fraction))
-            Text("context used")
-                .font(.system(size: UI.Size.micro))
-                .foregroundStyle(UI.textSecondary)
-        }
-        .fixedSize()
     }
 }
 
@@ -231,55 +105,6 @@ struct ContextRing: View {
         }
         .frame(width: size, height: size)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.5), value: fraction)
-    }
-}
-
-/// One workspace action: an icon, with its short name on the same line in an active workspace's card. A quiet fill that
-/// darkens on hover; the tooltip and VoiceOver say the whole action ("Open in VS Code").
-struct ActionTile: View {
-    /// Some symbols draw bigger and heavier than their neighbours at the same point size (the braces fill their whole
-    /// box, the copy icon is two pages): a little smaller, judged by eye, so a row of tiles reads as one size.
-    static func opticalScale(_ symbol: String) -> CGFloat {
-        switch symbol {
-        case "curlybraces", "doc.on.doc": return 0.88
-        default: return 1
-        }
-    }
-    /// A tile's height, and an icon-only tile's least width.
-    static let height: CGFloat = 28
-    let symbol: String
-    let help: String
-    /// A short visible name beside the icon; without one the tile is the icon alone, named by its tooltip.
-    var title: String? = nil
-    let action: () -> Void
-    @State private var hover = false
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: UI.Space.xs + UI.Space.xxs) {
-                Image(systemName: symbol)
-                    .font(.system(size: (title == nil ? UI.Size.body : UI.Size.caption) * Self.opticalScale(symbol), weight: .medium))
-                if let title {
-                    Text(title).font(.system(size: UI.Size.caption, weight: .medium)).lineLimit(1)
-                }
-            }
-            // Its own width at least, so a name is never cut; the row shares out what is left.
-            .fixedSize()
-            .padding(.horizontal, title == nil ? 0 : UI.Space.s)
-            .frame(width: title == nil ? Self.height : nil)
-            // A 30-point target on a touch Mac (the tile draws 30 high there). Inside the stretching frame, so the
-            // row still sees each tile's own width as its least and never squeezes a name.
-            .touchTarget()
-            .fixedSize()   // the touch target's frame would otherwise take a squeezed width
-            .frame(maxWidth: .infinity, minHeight: Self.height)
-            .background(RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous)
-                .fill(Color.primary.opacity(hover ? UI.buttonHover : UI.rowHover)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .foregroundStyle(hover ? AnyShapeStyle(.primary) : AnyShapeStyle(UI.textSecondary))
-        .onHover { hover = $0 }
-        .help(help)
-        .accessibilityLabel(help)
     }
 }
 

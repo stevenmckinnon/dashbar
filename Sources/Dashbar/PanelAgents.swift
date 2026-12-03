@@ -1023,22 +1023,6 @@ enum OpenCodeUsageText {
 
 private typealias IU = UI.Instrument
 
-extension UI.Instrument {
-    /// The Usage tab's own sizes (from the mock's Spec, "Usage").
-    enum Usage {
-        /// A tool's heading row.
-        static let headingHeight: CGFloat = 26
-        /// The Experimental tag.
-        static let tagHorizontal: CGFloat = 7
-        static let tagVertical: CGFloat = 1
-        /// A limit without a window (Claude's extra usage): its plain meter's box.
-        static let plainMeter: CGFloat = 6
-        /// The by-hour strip in a Today fold, and its widest bar.
-        static let hourStrip: CGFloat = 28
-        static let hourBar: CGFloat = 8
-    }
-}
-
 /// The verdict each runway showed last, so a held "runs out" waits out the margin instead of flipping on one reading
 /// (`RunwayModel.make(previous:)`). Shared by the readout and the list, which ask with the same inputs.
 @MainActor final class UsageVerdictMemory {
@@ -1277,35 +1261,20 @@ struct UsageReadout: View {
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 let r = UsagePanelModel.readout(store: store, settings: settings, antigravityInstalled: antigravity.status.isInstalled,
                                                 showCost: showCost, period: period, now: ctx.date)
-                ReadoutView(first: r.sentence.line1, second: r.sentence.line2.isEmpty ? nil : r.sentence.line2,
-                            figure: ReadoutFigure(value: r.figure.value, dim: r.figure.tenths, unit: r.figure.unit,
-                                                  caption: r.figure.caption),
-                            tone: Self.tone(r.figure.tone),
-                            cells: r.cells.map { ReadoutCell(label: $0.label, value: $0.value, unit: $0.unit,
-                                                             tool: $0.tool.flatMap(InstrumentTool.init(rawValue:))) })
+                RulesReadout(readout: r, notes: .dropped, hairline: false)
             }
-            // "Tokens and cost for" with the range at the right, on a hairline row above the first tool. One l2 line and
-            // 4 of air, drawn into the readout's bottom margin by 4, so the tab grows by 15: with Claude, Codex and one
-            // grey tool it stays within 640. The chosen range's underline sits on the first tool's hairline, as the
-            // tab bar's does on its own.
+            // "Tokens and cost for" with the range at the right, on a hairline row of its own above the first tool (a
+            // group heading's height). With Claude, Codex and one grey tool the tab stays within 700. The chosen range's
+            // underline sits on the first tool's hairline, as the tab bar's does on its own.
             HStack(spacing: IU.Step.s8) {
                 Text(UsageRules.rangeLabel).font(IU.Font.l2).foregroundStyle(IU.text3).lineLimit(1)
                     .accessibilityHidden(true)
                 Spacer(minLength: IU.Step.s8)
                 UsageRangeControl(selection: Binding(get: { period }, set: { periodRaw = $0.rawValue }))
             }
-            .frame(height: IU.Size.l2Line + IU.Step.s4)
+            .frame(height: IU.Group.height)
             .padding(.horizontal, IU.gutter)
             .overlay(alignment: .top) { Hairline() }
-            .padding(.top, -IU.Step.s4)
-        }
-    }
-
-    static func tone(_ t: Readout.Tone) -> ReadoutTone {
-        switch t {
-        case .needsYou: return .needsYou
-        case .working: return .working
-        case .neutral, .problem: return .plain
         }
     }
 }
@@ -1478,7 +1447,7 @@ struct UsageToolBlock: View {
         .padding(.horizontal, IU.gutter)
         .padding(.bottom, IU.Step.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .top) { Hairline() }
+        .headingRule()
     }
 
     /// 26 tall: glyph, name, account, plan; then the Experimental tag, or (with no limits block) the Today row; and

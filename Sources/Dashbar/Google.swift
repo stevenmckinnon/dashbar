@@ -48,9 +48,9 @@ enum SessionAgent: String, Equatable, CaseIterable {
 extension UI {
     /// Google's agents (Gemini CLI, Antigravity), as orange is Claude and teal is Codex: brand only, never status.
     /// Indigo, from the blue-to-violet of Gemini's mark. Plain blue is already the ink for ports and links
-    /// (`textInfo`), so indigo keeps "this is Google's" apart from "this is clickable". Each pair keeps 4.5:1 or more
-    /// on the card surface as text.
-    static let google = Color(light: .init(hex: 0x4F4DD0), dark: .init(hex: 0x9C9AFF))
+    /// (`textInfo`), so indigo keeps "this is Google's" apart from "this is clickable". One colour per tool everywhere:
+    /// the Instrument value (5.4:1 on the light panel, 5.6:1 on the dark one as text).
+    static let google = UI.Instrument.google
     static let googleSymbol = "sparkle"
 }
 
