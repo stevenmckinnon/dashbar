@@ -1025,6 +1025,8 @@ extension ReadoutRules {
         static func selectAll(allTicked: Bool) -> String { allTicked ? "Select none" : "Select all" }
         /// The button under the table: "Move to Trash", or "Move 3 to Trash" once some are ticked.
         static func moveButton(ticked: Int) -> String { ticked > 0 ? "Move \(ticked) to Trash" : moveToTrash }
+        /// The move bar pinned under the panel's list, beside Select all once some are ticked: "3 ticked · 3.2 GB".
+        static func tickedSummary(count: Int, size: UInt64) -> String { "\(count) ticked · \(Fmt.diskBytes(size))" }
         /// "Move three folders, 3.4 GB, to the Trash?", or for one row's own button "Move node_modules in billing-api,
         /// 920 MB, to the Trash?"
         static func confirm(count: Int, size: UInt64, single: (kind: String, project: String)? = nil) -> String {

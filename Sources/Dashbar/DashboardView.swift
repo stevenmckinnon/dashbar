@@ -80,6 +80,8 @@ struct DashboardView: View {
                             .id(current)   // each tab opens scrolled to the top
                     }
                     .scrollIndicators(.never)
+                    .layoutValue(key: PanelScrollSlot.self, value: true)
+                    fixedBottom(for: current)
                     footer
                 }
             } else {
@@ -87,6 +89,7 @@ struct DashboardView: View {
                     chromeTop
                     fixedTop(for: current)
                     cards
+                    fixedBottom(for: current)
                     footer
                 }
             }
@@ -130,6 +133,12 @@ struct DashboardView: View {
         case .system: SystemReadout()
         case .cleanup: CleanupReadout(query: query)
         }
+    }
+
+    /// A tab's fixed bottom, held under the scrolling body and above the footer: Clean-up's move bar (Select all, Move
+    /// to Trash and its one question), so it is in sight however long the list. Nothing on the other tabs.
+    @ViewBuilder private func fixedBottom(for tab: PanelTab) -> some View {
+        if tab == .cleanup { CleanupMoveBar(query: query) }
     }
 
     private var footer: some View {
@@ -199,7 +208,7 @@ struct DashboardView: View {
             case .system:
                 SystemTab(query: query).instrumentTabBody()
             case .cleanup:
-                CleanupTab(query: query).instrumentTabBody()
+                CleanupTab(query: query, pinnedBar: true, filterFocused: searchFocused).instrumentTabBody()
             }
         }
         .padding(.horizontal, UI.gutter)
@@ -233,10 +242,16 @@ enum PanelSizing {
     }
 }
 
-/// The panel's column: fixed children (header and tabs, a tab's fixed top, the footer) at their own heights, and the
-/// `ScrollView` (the child before the footer) as tall as its content, clamped so the whole panel stays within
-/// `panelCap` and the scroll area within `scrollCap`, all in one layout pass: it asks the scroll view for its ideal
-/// height (the content's full height) and takes the clamped value.
+/// Marks the panel's `ScrollView` for `PanelColumn`: every other child is fixed.
+struct PanelScrollSlot: LayoutValueKey {
+    static let defaultValue = false
+}
+
+/// The panel's column: fixed children (header and tabs, a tab's fixed top, a tab's fixed bottom, the footer) at their
+/// own heights, and the `ScrollView` (marked `PanelScrollSlot`; else the child before the footer) as tall as its content,
+/// clamped so the whole panel, fixed parts included, stays within `panelCap` and the scroll area within `scrollCap`,
+/// all in one layout pass: it asks the scroll view for its ideal height (the content's full height) and takes the
+/// clamped value.
 struct PanelColumn: Layout {
     /// The scroll area's cap from the screen (`PanelSizing.maxScroll`).
     var scrollCap: CGFloat
@@ -244,7 +259,7 @@ struct PanelColumn: Layout {
     var panelCap: CGFloat
 
     private func heights(width: CGFloat, subviews: Subviews) -> [CGFloat] {
-        let s = max(0, subviews.count - 2)
+        let s = subviews.firstIndex { $0[PanelScrollSlot.self] } ?? max(0, subviews.count - 2)
         var hs = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
         guard s < hs.count else { return hs }
         let fixed = hs.enumerated().filter { $0.offset != s }.map(\.element).reduce(0, +)

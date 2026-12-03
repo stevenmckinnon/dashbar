@@ -70,13 +70,17 @@ enum CleanupMove {
 
 // MARK: - The Clean-up tab (Instrument)
 
-/// What's ticked on the Clean-up tab, shared by its readout (above the scroll) and its table (inside it).
+/// What's ticked on the Clean-up tab, shared by its readout (above the scroll), its table (inside it) and, in the panel,
+/// the move bar pinned under it.
 @MainActor
 final class CleanupSelection: ObservableObject {
     static let shared = CleanupSelection()
     @Published var ticked: Set<String> = [] { didSet { touched = true } }
     /// The ticked folders are waiting on the one confirmation.
     @Published var confirming = false
+    /// A single row's own Move to Trash, waiting on its confirmation under that row. One question at a time: asking
+    /// about the ticked folders closes it, and asking about a row closes theirs.
+    @Published var askingOne: String?
     private var touched = false
 
     /// Snapshots only: `DASHBAR_DEMO_TICKED=N` ticks the first N rows, `=confirm` ticks two and asks.
@@ -92,6 +96,22 @@ final class CleanupSelection: ObservableObject {
         return shown.filter { ticked.contains($0.id) }
     }
     var isConfirming: Bool { confirming || (demo?.confirm == true && !touched) }
+
+    /// Asks about the ticked folders (it only asks; nothing moves until the red button).
+    func askTicked() { askingOne = nil; confirming = true }
+    func askOne(_ id: String) { askingOne = id; confirming = false }
+    func cancel() { confirming = false; askingOne = nil }
+    /// Select all, or Select none once every shown folder is ticked.
+    func toggleAll(_ shown: [CleanupItem]) {
+        let ids = shown.map(\.id)
+        if ticked(in: shown).count == shown.count { ticked.subtract(ids) } else { ticked.formUnion(ids) }
+    }
+    /// After the confirmation: the ticked folders go to the Trash through the store (`CleanupMove`), never deleted.
+    func moveTicked(_ items: [CleanupItem], store: Store) {
+        confirming = false
+        ticked.subtract(items.map(\.id))
+        store.trash(items)
+    }
 }
 
 /// The folders in the order the table lists them: Xcode, Packages, Build output, each largest first, narrowed by the
@@ -106,6 +126,38 @@ enum CleanupTable {
         }
     }
     static func shown(_ items: [CleanupItem], query: String) -> [CleanupItem] { groups(items, query: query).flatMap(\.items) }
+
+    /// The panel pins the move bar under the list only while the table shows folders: never while the first scan runs,
+    /// with nothing to rebuild, or when the filter matches none.
+    static func showsMoveBar(scanned: Bool, shown: Int) -> Bool { scanned && shown > 0 }
+}
+
+/// What a key does on the Clean-up tab. Pure, so the routing is tested: ↑↓ select (from the top or the bottom when
+/// nothing is), space ticks the selected row, ⌫ asks about the ticked folders or else the selected row (it only ever
+/// asks), Esc closes a question. Nothing while a text field has the keyboard, and `.none` for a key with nothing to do,
+/// so the key carries on as usual (Esc then closes the panel).
+enum CleanupKeys {
+    enum Key { case up, down, space, delete, escape }
+    enum Action: Equatable { case none, select(String), toggle(String), askTicked, askOne(String), cancel }
+
+    static func action(_ key: Key, ids: [String], cursor: String?, ticked: Int, asking: Bool, askingOne: String?,
+                       textFieldFocused: Bool) -> Action {
+        guard !textFieldFocused else { return .none }
+        let i = cursor.flatMap { ids.firstIndex(of: $0) }
+        switch key {
+        case .up, .down:
+            guard !ids.isEmpty else { return .none }
+            let next = key == .down ? (i.map { min($0 + 1, ids.count - 1) } ?? 0) : (i.map { max($0 - 1, 0) } ?? ids.count - 1)
+            return .select(ids[next])
+        case .space:
+            return i.map { .toggle(ids[$0]) } ?? .none
+        case .delete:
+            if ticked > 0 { return .askTicked }
+            return i.map { .askOne(ids[$0]) } ?? .none
+        case .escape:
+            return asking || askingOne != nil ? .cancel : .none
+        }
+    }
 }
 
 /// The Clean-up tab's readout: what can be rebuilt, or what's ticked.
@@ -124,48 +176,59 @@ struct CleanupReadout: View {
     }
 }
 
-/// Clean-up as a table: grouped by kind with each group's size, a tick box per folder, then the note, Select all and
-/// Move to Trash (one confirmation that states the count and size). A row's own trash button moves just that folder,
-/// in two clicks as before. Keys: ↑↓ select, space ticks, ⌫ asks to move.
+/// Clean-up as a table: grouped by kind with each group's size, a tick box per folder, then the note. In the panel
+/// (`pinnedBar`) Select all and Move to Trash (one confirmation that states the count and size) are `CleanupMoveBar`,
+/// pinned under the scroll so they are always in sight, and the keys come through invisible shortcut buttons, so they
+/// work wherever focus is, never while the filter field has it. In the Dashbar window they sit after the note and the
+/// keys need the table focused, as before. A row's own trash button moves just that folder, in two clicks, asking under
+/// its row. Keys: ↑↓ select (keeping the row in sight), space ticks, ⌫ asks to move, Esc closes the question.
 struct CleanupTab: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var selection = CleanupSelection.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let query: String
+    /// The panel: the move bar is pinned outside the scroll (`CleanupMoveBar`) and the keys are shortcuts.
+    var pinnedBar = false
+    /// The panel's filter field has the keyboard: the keys are the field's.
+    var filterFocused = false
     @State private var cursor: String?
-    /// A single row's own Move to Trash, waiting on its confirmation.
-    @State private var confirmOne: String?
     @FocusState private var focused: Bool
 
     var body: some View {
         let groups = CleanupTable.groups(store.cleanup, query: query)
         let shown = groups.flatMap(\.items)
         let ticked = selection.ticked(in: shown)
-        VStack(alignment: .leading, spacing: 0) {
-            if store.cleanupScanned && !store.cleanup.isEmpty {
-                if shown.isEmpty {
-                    Text(ReadoutRules.noMatch("folders", query: query))
-                        .font(T.Font.l2).foregroundStyle(T.text2)
-                        .frame(height: T.Row.detailLine, alignment: .leading)
-                        .padding(.top, T.Step.s8)
-                } else {
-                    table(groups, ticked: Set(ticked.map(\.id)))
-                    Hairline().padding(.top, T.Group.bottom)
-                    footer(shown: shown, ticked: ticked)
+        ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 0) {
+                if store.cleanupScanned && !store.cleanup.isEmpty {
+                    if shown.isEmpty {
+                        Text(ReadoutRules.noMatch("folders", query: query))
+                            .font(T.Font.l2).foregroundStyle(T.text2)
+                            .frame(height: T.Row.detailLine, alignment: .leading)
+                            .padding(.top, T.Step.s8)
+                    } else {
+                        table(groups, ticked: Set(ticked.map(\.id)))
+                        Hairline().padding(.top, T.Group.bottom)
+                        footer(shown: shown, ticked: ticked)
+                    }
                 }
             }
+            .background { if pinnedBar { keyCarriers(shown: shown, ticked: ticked, proxy: proxy) } }
+            .focusable(!pinnedBar)
+            .focusEffectDisabled()
+            .focused($focused)
+            .onKeyPress(keys: [.upArrow, .downArrow, .space, .delete, .escape]) { press in
+                guard !pinnedBar, let key = Self.key(press.key) else { return .ignored }
+                return handle(key, shown: shown, ticked: ticked, proxy: proxy) ? .handled : .ignored
+            }
+            .onAppear { if !pinnedBar { DispatchQueue.main.async { focused = true } } }
         }
-        .focusable()
-        .focusEffectDisabled()
-        .focused($focused)
-        .onKeyPress(keys: [.upArrow, .downArrow, .space, .delete, .escape]) { press in
-            handle(press.key, shown: shown, ticked: ticked) ? .handled : .ignored
-        }
-        .onAppear { DispatchQueue.main.async { focused = true } }
         .onChange(of: store.cleanup.map(\.id)) { _, ids in
-            // Folders that went (moved, or gone from a rescan) can't stay ticked.
+            // Folders that went (moved, or gone from a rescan) can't stay ticked or be asked about.
             let keep = selection.ticked.intersection(ids)
             if keep != selection.ticked { selection.ticked = keep }
             if keep.isEmpty { selection.confirming = false }
+            if let one = selection.askingOne, !ids.contains(one) { selection.askingOne = nil }
         }
     }
 
@@ -180,51 +243,47 @@ struct CleanupTab: View {
                 GroupHeading(title: W.groupTitle(g.group), count: g.rows.count, column: Fmt.diskBytes(size), rule: i > 0)
                 ForEach(g.rows, id: \.1.id) { n, item in
                     CleanupTableRow(item: item, number: n, ticked: ticked.contains(item.id), selected: cursor == item.id,
-                                    confirming: confirmOne == item.id,
+                                    confirming: selection.askingOne == item.id,
                                     toggle: { toggle(item) },
-                                    askToMove: { confirmOne = item.id; selection.confirming = false },
-                                    cancel: { confirmOne = nil },
-                                    move: { confirmOne = nil; store.trash(item) })
+                                    askToMove: { selection.askOne(item.id) },
+                                    cancel: { selection.askingOne = nil },
+                                    move: { selection.askingOne = nil; store.trash(item) })
+                        .id(item.id)
                 }
                 Color.clear.frame(height: T.Group.bottom)
             }
         }
     }
 
+    /// After the table: the note, then (in the window only) Select all and Move to Trash, or the one confirmation. The
+    /// panel has these in `CleanupMoveBar`.
     @ViewBuilder private func footer(shown: [CleanupItem], ticked: [CleanupItem]) -> some View {
         VStack(alignment: .leading, spacing: T.Step.s8) {
             Text(W.note)
                 .font(T.Font.l2).foregroundStyle(T.text2)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: T.Step.s6) {
-                if selection.isConfirming && !ticked.isEmpty {
-                    let size = ticked.reduce(UInt64(0)) { $0 + $1.size }
-                    Text(W.confirm(count: ticked.count, size: size))
-                        .font(T.Font.l2).foregroundStyle(T.text).lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    InstrumentPill(title: W.moveToTrash, style: .danger) {
-                        let items = ticked
-                        selection.confirming = false
-                        selection.ticked.subtract(items.map(\.id))
-                        store.trash(items)
+            if !pinnedBar {
+                HStack(spacing: T.Step.s6) {
+                    if selection.isConfirming && !ticked.isEmpty {
+                        let size = ticked.reduce(UInt64(0)) { $0 + $1.size }
+                        Text(W.confirm(count: ticked.count, size: size))
+                            .font(T.Font.l2).foregroundStyle(T.text).lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        InstrumentPill(title: W.moveToTrash, style: .danger) { selection.moveTicked(ticked, store: store) }
+                        InstrumentPill(title: W.cancel, style: .text) { selection.confirming = false }
+                    } else {
+                        InstrumentPill(title: W.selectAll(allTicked: ticked.count == shown.count), style: .text) {
+                            selection.toggleAll(shown)
+                        }
+                        .padding(.leading, -T.Pill.textHorizontal)
+                        Spacer(minLength: 0)
+                        InstrumentPill(title: W.moveButton(ticked: ticked.count), key: "⌫") { selection.askTicked() }
+                            .disabled(ticked.isEmpty)
+                            .opacity(ticked.isEmpty ? T.Opacity.stale : 1)
                     }
-                    InstrumentPill(title: W.cancel, style: .text) { selection.confirming = false }
-                } else {
-                    let all = ticked.count == shown.count
-                    InstrumentPill(title: W.selectAll(allTicked: all), style: .text) {
-                        if all { selection.ticked.subtract(shown.map(\.id)) } else { selection.ticked.formUnion(shown.map(\.id)) }
-                    }
-                    .padding(.leading, -T.Pill.textHorizontal)
-                    Spacer(minLength: 0)
-                    InstrumentPill(title: W.moveButton(ticked: ticked.count), key: "⌫") {
-                        confirmOne = nil
-                        selection.confirming = true
-                    }
-                    .disabled(ticked.isEmpty)
-                    .opacity(ticked.isEmpty ? T.Opacity.stale : 1)
                 }
+                .accessibilityElement(children: .contain)
             }
-            .accessibilityElement(children: .contain)
         }
         .padding(.top, T.Step.s10)
     }
@@ -234,31 +293,116 @@ struct CleanupTab: View {
         cursor = item.id
     }
 
-    private func handle(_ key: KeyEquivalent, shown: [CleanupItem], ticked: [CleanupItem]) -> Bool {
-        let ids = shown.map(\.id)
-        switch key {
-        case .upArrow, .downArrow:
-            guard !ids.isEmpty else { return false }
-            let i = cursor.flatMap { ids.firstIndex(of: $0) }
-            let next = key == .downArrow ? (i.map { min($0 + 1, ids.count - 1) } ?? 0) : (i.map { max($0 - 1, 0) } ?? ids.count - 1)
-            cursor = ids[next]
-            return true
-        case .space:
-            guard let c = cursor, let item = shown.first(where: { $0.id == c }) else { return false }
-            toggle(item)
-            return true
-        case .delete:
-            // The ticked folders, or else the selected row: either way it only asks.
-            if !ticked.isEmpty { confirmOne = nil; selection.confirming = true; return true }
-            if let c = cursor, ids.contains(c) { confirmOne = c; return true }
+    private static func key(_ k: KeyEquivalent) -> CleanupKeys.Key? {
+        switch k {
+        case .upArrow: return .up
+        case .downArrow: return .down
+        case .space: return .space
+        case .delete: return .delete
+        case .escape: return .escape
+        default: return nil
+        }
+    }
+
+    private func action(_ key: CleanupKeys.Key, shown: [CleanupItem], ticked: [CleanupItem]) -> CleanupKeys.Action {
+        CleanupKeys.action(key, ids: shown.map(\.id), cursor: cursor, ticked: ticked.count, asking: selection.isConfirming,
+                           askingOne: selection.askingOne, textFieldFocused: pinnedBar && filterFocused)
+    }
+
+    /// Does what `CleanupKeys` decided, and keeps the selected row (with any question under it) in sight.
+    @discardableResult
+    private func handle(_ key: CleanupKeys.Key, shown: [CleanupItem], ticked: [CleanupItem], proxy: ScrollViewProxy) -> Bool {
+        switch action(key, shown: shown, ticked: ticked) {
+        case .none:
             return false
-        case .escape:
-            guard selection.confirming || confirmOne != nil else { return false }
-            selection.confirming = false
-            confirmOne = nil
-            return true
-        default:
-            return false
+        case .select(let id):
+            cursor = id
+            reveal(id, proxy: proxy)
+        case .toggle(let id):
+            if let item = shown.first(where: { $0.id == id }) { toggle(item) }
+        case .askTicked:
+            selection.askTicked()
+        case .askOne(let id):
+            selection.askOne(id)
+            reveal(id, proxy: proxy)
+        case .cancel:
+            selection.cancel()
+        }
+        return true
+    }
+
+    /// Scrolls just far enough to show the row and anything under it, once a question there is laid out.
+    private func reveal(_ id: String, proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+        }
+    }
+
+    /// The panel's keys as invisible shortcut buttons, as Overview's are: they reach the tab wherever focus is (after a
+    /// click on a row or a button, the filter closed again, another tab and back, the panel reopened), never while the
+    /// filter field has the keyboard, and each is off while it has nothing to do, so that key carries on as usual (Esc
+    /// closes the panel).
+    private func keyCarriers(shown: [CleanupItem], ticked: [CleanupItem], proxy: ScrollViewProxy) -> some View {
+        Group {
+            carrier(.up, .upArrow, shown: shown, ticked: ticked, proxy: proxy)
+            carrier(.down, .downArrow, shown: shown, ticked: ticked, proxy: proxy)
+            carrier(.space, .space, shown: shown, ticked: ticked, proxy: proxy)
+            carrier(.delete, .delete, shown: shown, ticked: ticked, proxy: proxy)
+            carrier(.escape, .escape, shown: shown, ticked: ticked, proxy: proxy)
+        }
+        .opacity(0)
+        .focusable(false)
+        .accessibilityHidden(true)
+    }
+
+    private func carrier(_ key: CleanupKeys.Key, _ equivalent: KeyEquivalent, shown: [CleanupItem], ticked: [CleanupItem],
+                         proxy: ScrollViewProxy) -> some View {
+        Button("") { handle(key, shown: shown, ticked: ticked, proxy: proxy) }
+            .keyboardShortcut(equivalent, modifiers: [])
+            .disabled(action(key, shown: shown, ticked: ticked) == .none)
+    }
+}
+
+/// Clean-up's move bar in the panel, pinned between the scrolling list and the footer's key hints (`fixedBottom(for:)` in
+/// `DashboardView`), so ticking, ⌫ and the question are always in sight however long the list is. One place, one height,
+/// three states: Select all and a dimmed Move to Trash; Select all (or none), what's ticked in words and "Move 3 to
+/// Trash"; or the one confirmation. Nothing while the table shows no folders.
+struct CleanupMoveBar: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var selection = CleanupSelection.shared
+    let query: String
+
+    var body: some View {
+        let shown = CleanupTable.shown(store.cleanup, query: query)
+        if CleanupTable.showsMoveBar(scanned: store.cleanupScanned, shown: shown.count) {
+            let ticked = selection.ticked(in: shown)
+            let size = ticked.reduce(UInt64(0)) { $0 + $1.size }
+            HStack(spacing: T.Step.s6) {
+                if selection.isConfirming && !ticked.isEmpty {
+                    Text(W.confirm(count: ticked.count, size: size))
+                        .font(T.Font.l2).foregroundStyle(T.text).lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    InstrumentPill(title: W.moveToTrash, style: .danger) { selection.moveTicked(ticked, store: store) }
+                    InstrumentPill(title: W.cancel, style: .text) { selection.confirming = false }
+                } else {
+                    InstrumentPill(title: W.selectAll(allTicked: ticked.count == shown.count), style: .text) {
+                        selection.toggleAll(shown)
+                    }
+                    .padding(.leading, -T.Pill.textHorizontal)
+                    if !ticked.isEmpty {
+                        Text(W.tickedSummary(count: ticked.count, size: size))
+                            .font(T.Font.l2).foregroundStyle(T.text2).monospacedDigit().lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    InstrumentPill(title: W.moveButton(ticked: ticked.count), key: "⌫") { selection.askTicked() }
+                        .disabled(ticked.isEmpty)
+                        .opacity(ticked.isEmpty ? T.Opacity.stale : 1)
+                }
+            }
+            .frame(height: T.moveBarHeight)
+            .overlay(alignment: .top) { Hairline() }
+            .padding(.horizontal, T.gutter)
+            .accessibilityElement(children: .contain)
         }
     }
 }

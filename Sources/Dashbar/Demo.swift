@@ -300,10 +300,21 @@ enum DemoData {
         ]
         store.cleanupScanned = true
         store.lastCleanupScan = now.addingTimeInterval(-120)
-        // DASHBAR_DEMO_CLEANUP=empty: nothing left to rebuild; =scanning: the first scan still running.
+        // DASHBAR_DEMO_CLEANUP=empty: nothing left to rebuild; =scanning: the first scan still running; =many: more
+        // folders than the panel shows at once, so the list scrolls under the pinned move bar.
         switch ProcessInfo.processInfo.environment["DASHBAR_DEMO_CLEANUP"] {
         case "empty": store.cleanup = []
         case "scanning": store.cleanup = []; store.cleanupScanned = false; store.lastCleanupScan = nil
+        case "many":
+            let more: [(String, String, UInt64)] = [
+                ("recipe-box", "node_modules", 780_000_000), ("pixel-forge", "node_modules", 660_000_000),
+                ("trail-maps", "node_modules", 430_000_000), ("ledger-ui", "node_modules", 390_000_000),
+                ("chat-widget", "node_modules", 310_000_000), ("design-tokens", "node_modules", 120_000_000),
+                ("trail-maps", ".next", 280_000_000), ("ledger-ui", ".turbo", 95_000_000),
+                ("weather-kit", ".build", 840_000_000), ("pixel-forge", ".parcel-cache", 1_020_000_000),
+                ("habit-tracker", ".build", 360_000_000),
+            ]
+            store.cleanup += more.map { CleanupItem(path: "\(home)/\($0.0)/\($0.1)", kind: $0.1, project: $0.0, size: $0.2) }
         default: break
         }
         if ProcessInfo.processInfo.environment["DASHBAR_DEMO_GOOGLE"] != nil { applyGoogle(to: store, now: now) }

@@ -129,6 +129,43 @@ import Testing
         #expect(CleanupTable.shown(items, query: "next").map(\.project) == ["b"])
     }
 
+    @Test func moveBarWordsAndWhenItShows() {
+        #expect(ReadoutRules.CleanupWords.tickedSummary(count: 3, size: 3_200_000_000) == "3 ticked · 3.2 GB")
+        // Pinned under the list only while the table shows folders: not while scanning, with none, or none matching.
+        #expect(CleanupTable.showsMoveBar(scanned: true, shown: 11))
+        #expect(!CleanupTable.showsMoveBar(scanned: false, shown: 0))
+        #expect(!CleanupTable.showsMoveBar(scanned: true, shown: 0))
+    }
+
+    @Test func cleanupKeyRouting() {
+        typealias K = CleanupKeys
+        let ids = ["a", "b", "c"]
+        func act(_ k: K.Key, cursor: String? = nil, ticked: Int = 0, asking: Bool = false, one: String? = nil,
+                 field: Bool = false) -> K.Action {
+            K.action(k, ids: ids, cursor: cursor, ticked: ticked, asking: asking, askingOne: one, textFieldFocused: field)
+        }
+        // ↑↓ start at the bottom or the top, then step and stop at the ends.
+        #expect(act(.down) == .select("a") && act(.up) == .select("c"))
+        #expect(act(.down, cursor: "b") == .select("c") && act(.down, cursor: "c") == .select("c"))
+        #expect(act(.up, cursor: "a") == .select("a"))
+        #expect(K.action(.down, ids: [], cursor: nil, ticked: 0, asking: false, askingOne: nil, textFieldFocused: false) == .none)
+        // Space ticks the selected row only.
+        #expect(act(.space) == .none && act(.space, cursor: "b") == .toggle("b"))
+        // A cursor on a row the filter hid acts on nothing.
+        #expect(act(.space, cursor: "gone") == .none && act(.delete, cursor: "gone") == .none)
+        // ⌫ only asks: the ticked folders first, else the selected row, else nothing.
+        #expect(act(.delete, cursor: "b", ticked: 2) == .askTicked)
+        #expect(act(.delete, cursor: "b") == .askOne("b"))
+        #expect(act(.delete) == .none)
+        // Esc closes a question, and otherwise lets the key through (it closes the panel).
+        #expect(act(.escape) == .none)
+        #expect(act(.escape, asking: true) == .cancel && act(.escape, one: "b") == .cancel)
+        // Never while the filter field has the keyboard.
+        for k in [K.Key.up, .down, .space, .delete, .escape] {
+            #expect(act(k, cursor: "b", ticked: 2, asking: true, field: true) == .none)
+        }
+    }
+
     // MARK: Servers
 
     @Test func serverWords() {

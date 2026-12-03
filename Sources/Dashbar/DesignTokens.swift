@@ -139,6 +139,9 @@ extension UI {
         static let footerHeight: CGFloat = 36
         /// Above the footer's hairline.
         static let footerGap: CGFloat = 4
+        /// Clean-up's move bar, pinned between the list and the footer: one pill with room above and below, and the
+        /// same height for a two-line question, so the bar never changes size between its states.
+        static let moveBarHeight: CGFloat = Pill.height + 2 * Step.s8
         /// Between a header's or footer's items.
         static let barGap: CGFloat = 10
         /// Between a footer's key hints.
