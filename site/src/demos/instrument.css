@@ -9,8 +9,10 @@
    - Put class `in` on the root of the faux UI (inside a Stageshow Stage). It sets the tokens, the typeface
      (system-ui, as the app) and the text colour. Dark follows the stage: any ancestor with data-theme="dark" (the
      Stage's .ss-stage has it), or data-theme="dark" on the `.in` element itself. `.in-surface` paints the panel colour.
-   - React parts are in Instrument.tsx (Glyph, Readout, GroupHeading, Row, Runway, RunwayBlock, KeyHints, Pill,
-     Hairline, Header, TabBar). They only emit the classes below, so plain HTML with the same classes works too.
+   - React parts are in Instrument.tsx: the hero's (Glyph, Readout, GroupHeading, Row, Runway, RunwayBlock, KeyHints,
+     Pill, Hairline, Header, TabBar), then the Window section's and the Feature parts section's. They only emit the
+     classes below, so plain HTML with the same classes works too. Each part is defined once: a later section reuses
+     an earlier one's class or component (extending it with an optional prop or a data-attribute), never redefines it.
    - Every class starts with `in-`, so nothing collides with the older demo CSS (dd-, fd-, wd-).
    - No card, shadow, gradient or tint anywhere: hairlines and alignment group things. Colour carries meaning only:
      --in-green working, --in-amber needs you / running out, --in-red a problem, --in-claude, --in-codex, --in-google,
@@ -27,7 +29,7 @@
      Spacing   --in-gutter 16, steps 2 4 6 8 10 12 16 20 24 as --in-s2 … --in-s24
      Radii     --in-r-panel 14, --in-r-row 7, --in-r-command 6, --in-r-checkbox 4
 
-   PARTS
+   HERO PARTS (the panel's own; every demo uses them)
    .in-header         40 tall: .in-brand ("Dashbar", l3 semibold), .in-counts (b[data-tone=needs|working]), then
                       .in-iconbtn (24 square, 14 glyph, text3). The last button overhangs the gutter by 6, as the app.
    .in-tabs           28 tall over a hairline, tabs spread across the content width. .in-tab > .in-tab-word + .in-tab-n
@@ -63,9 +65,28 @@
    .in-glyph          A tool glyph, 12 square, in its tool colour: [data-tool=claude|codex|google|opencode|copilot|server].
    .in-mono           SF Mono (row numbers, commands).  .in-num tabular digits.
 
+   WINDOW (the "Window" section at the end; UI.Instrument.Window and .Page)
+     Token     --in-win-sidebar (the sidebar's surface, one step off the page).
+   .in-side           The sidebar, 220 wide: .in-side-top (52, .in-lights) · .in-side-filter (28, inset fill, kbd) ·
+                      .in-side-list of .in-side-row (28 tall, [data-on] the press fill: .in-side-icon 14, .in-side-name,
+                      .in-side-count [data-mono], .in-side-dot green) and .in-side-head ("Workspaces 5", 16 above) ·
+                      .in-side-foot (44, hairline above: .in-brandmark, "Dashbar", version, gear).
+   .in-toolbar        52 tall, 24 margin, hairline under: .in-iconbtn (sidebar), .in-toolbar-title (b 15 semibold, small
+                      l1 mono path), then .in-counts and .in-iconbar as the panel's header.
+   .in-band           A readout's trace band inside .in-readout: .in-band-tags ("CPU, 2 min ago" … "now"), then .in-trace.
+   .in-trace          A small line drawing (<Trace>): .in-trace-line, .in-trace-dot; [data-drawn="false"] draws it in.
+   .in-cell-note      Words after a cell's value ("since 13:56", "peak 24%"), l2 secondary, 8 after it.
+   .in-colhead        A table's column header, 22 tall, l1 tertiary, hairlines above and below.
+   .in-action         The workspace page's action pill: 12 pt glyph and an l2 word, secondary; [data-link] blue.
+   .in-level          A level line (2 tall track; [data-thin] a 1 pt hairline track) with an <i> fill.
+
    FEATURE PARTS (the "Feature parts" section at the end of this file; React parts at the end of Instrument.tsx)
-   .in-band           The readout's band (27 tall, 8 above the cells' 10): CountdownRuler or Trace's <svg> inside it.
-                      .in-band-tags (11 tall, l1 text3): "asked", "times out at 1:00", and .in-band-now (amber, semibold).
+                      The System tab's CPU band is the Window section's <TraceBand> (with range 0…100), its metric
+                      drawings <Trace className="in-metric-viz"> and <ShareLine> (the System tab's own level line,
+                      a different part from the window's .in-level).
+   .in-band[data-ruler]  The Window section's .in-band holding <CountdownRuler> (a prompt's 60 s): .in-band-tags "asked" …
+                      "times out at 1:00", and .in-band-now (amber, semibold) riding the playhead.
+   .in-spacer         A flexible gap in a row of pills (flex 1).
    .in-say-whole      On a wrapper round a Readout whose sentence is one sentence over two lines (both lines primary).
    .in-row[data-hl]   A row's fill while open, hovered or selected (fill-hover, radius 7, 8 past the content each side).
    .in-row-actions    Quick actions in the value's place while a row is open: .in-iconbtn (24, 14 glyph), 4 past the edge.
@@ -526,14 +547,130 @@
 }
 
 /* ============================================================================================================
-   Feature parts: the pieces the feature demos need beyond the hero's (documented at the top under FEATURE PARTS).
-   Each mirrors the part named beside it in Sources/Dashbar; sizes are the app's points.
+   Window: the Dashbar window's shell and page parts (UI.Instrument.Window and .Page). React parts at the end of
+   Instrument.tsx (TrafficLights, BrandMark, Trace, TraceBand, ActionPill, LevelLine).
    ============================================================================================================ */
 
-/* ---------- Readout band: CountdownRuler, Trace (T.Readout.bandHeight 27, bandTags 11, bandGap 8) ---------- */
-.in-band { position: relative; height: 27px; margin-top: 8px; }
-.in-band-tags {
+/* Window.sidebar: one step off the page surface */
+.in { --in-win-sidebar: #f1f0ec; }
+[data-theme="dark"] .in,
+.in[data-theme="dark"] { --in-win-sidebar: #19191b; }
+
+/* ---------- Sidebar: 220 wide; the traffic lights' row 52, the filter 28, rows 28 inset 10, footer 44 ---------- */
+.in-side {
   position: relative;
+  flex: none;
+  width: 220px;
+  display: flex;
+  flex-direction: column;
+  background: var(--in-win-sidebar);
+  box-shadow: 1px 0 0 var(--in-hair);
+}
+.in-side-top { height: 52px; flex: none; display: flex; align-items: center; padding-left: 20px; }
+.in-lights { display: flex; gap: 8px; }
+.in-lights i { width: 12px; height: 12px; border-radius: 50%; background: var(--in-hair); box-shadow: inset 0 0 0 0.5px var(--in-hair); }
+.in-side-filter {
+  flex: none;
+  height: 28px;
+  margin: 0 10px 8px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  background: var(--in-inset);
+  font-size: var(--in-l3);
+  color: var(--in-text3);
+}
+.in-side-filter svg { flex: none; width: 14px; height: 14px; }
+.in-side-filter > span { flex: 1; opacity: 0.75; }
+.in-side-filter kbd { font: inherit; font-size: var(--in-l1); }
+.in-side-list { flex: 1; min-height: 0; padding: 0 10px 8px; overflow: hidden; }
+.in-side-row {
+  height: 28px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  transition: background 0.25s ease;
+}
+.in-side-row[data-on] { background: var(--in-fill-press); }
+.in-side-icon { flex: none; width: 14px; display: grid; place-items: center; color: var(--in-text3); }
+.in-side-icon svg { width: 14px; height: 14px; }
+.in-side-name {
+  flex: 1;
+  min-width: 0;
+  margin-left: 2px;
+  font-size: var(--in-l3);
+  color: var(--in-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.in-side-count { flex: none; font-size: var(--in-l2); font-variant-numeric: tabular-nums; color: var(--in-text3); white-space: nowrap; }
+.in-side-count[data-mono] { font-family: var(--in-mono-font); font-size: var(--in-l1); }
+.in-side-dot { flex: none; width: 6px; height: 6px; margin-left: 2px; border-radius: 50%; background: var(--in-green); }
+.in-side-head {
+  height: 28px;
+  margin-top: 16px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--in-l2);
+  font-weight: 600;
+  color: var(--in-text3);
+}
+.in-side-head span { font-weight: 400; font-variant-numeric: tabular-nums; }
+.in-side-foot {
+  flex: none;
+  height: 44px;
+  padding: 0 10px 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: inset 0 1px 0 var(--in-hair);
+}
+.in-side-foot b { font-size: var(--in-l3); font-weight: 600; }
+.in-side-foot .in-side-count { margin-left: auto; }
+.in-side-foot .in-iconbtn { color: var(--in-text); }
+.in-brandmark { flex: none; display: block; color: var(--in-text); }
+
+/* ---------- Toolbar: 52 tall, margin 24, a hairline under it; the page title is 15 semibold ---------- */
+.in-toolbar {
+  position: relative;
+  height: 52px;
+  flex: none;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: inset 0 -1px 0 var(--in-hair);
+}
+.in-toolbar > .in-iconbtn:first-of-type { margin-left: -6px; }
+.in-toolbar-title { min-width: 0; display: flex; flex-direction: column; }
+.in-toolbar-title b {
+  font-size: 15px;
+  line-height: 19px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.in-toolbar-title small {
+  font-family: var(--in-mono-font);
+  font-size: var(--in-l1);
+  line-height: var(--in-l1-line);
+  color: var(--in-text3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- A readout's trace band (8 above, 27 tall: tags 11, the line 16) and a cell's note ---------- */
+.in-band { margin-top: 8px; height: 27px; }
+.in-band-tags {
   height: 11px;
   display: flex;
   justify-content: space-between;
@@ -541,8 +678,54 @@
   line-height: 11px;
   color: var(--in-text3);
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
+.in-trace { display: block; overflow: visible; }
+.in-trace-line { fill: none; stroke: var(--in-text2); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: stroke-dashoffset 1.1s cubic-bezier(0.25, 0.8, 0.25, 1); }
+.in-trace-dot { fill: var(--in-text); transition: opacity 0.3s ease 0.9s; }
+.in-trace[data-drawn="false"] .in-trace-line { stroke-dashoffset: 1; transition: none; }
+.in-trace[data-drawn="false"] .in-trace-dot { opacity: 0; transition: none; }
+.in-cell-note { margin-left: 8px; font-size: var(--in-l2); color: var(--in-text2); overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Tables: the column header (22, l1 tertiary, hairlines above and below) ---------- */
+.in-colhead {
+  height: 22px;
+  display: flex;
+  align-items: center;
+  font-size: var(--in-l1);
+  color: var(--in-text3);
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 var(--in-hair), inset 0 -1px 0 var(--in-hair);
+}
+
+/* ---------- The workspace page's action pills (24 tall, 8 inside, 12 pt glyph) ---------- */
+.in-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: var(--in-l2);
+  color: var(--in-text2);
+  white-space: nowrap;
+}
+.in-action svg { flex: none; width: 14px; height: 14px; }
+.in-action[data-link] { color: var(--in-link); }
+
+/* ---------- Level lines ---------- */
+.in-level { position: relative; display: block; flex: none; height: 2px; border-radius: 1px; background: var(--in-hair-strong); }
+.in-level i { position: absolute; left: 0; top: 0; height: 2px; border-radius: 1px; background: var(--in-text2); }
+.in-level[data-thin] { height: 1px; }
+.in-level[data-thin] i { top: -0.5px; }
+
+/* ============================================================================================================
+   Feature parts: the pieces the feature demos need beyond the hero's (documented at the top under FEATURE PARTS).
+   Each mirrors the part named beside it in Sources/Dashbar; sizes are the app's points.
+   ============================================================================================================ */
+
+/* ---------- The countdown band (CountdownRuler): the Window section's .in-band, with "now" riding the playhead ---------- */
+.in-band[data-ruler] .in-band-tags { position: relative; font-variant-numeric: tabular-nums; }
+.in-band[data-ruler] svg { display: block; overflow: visible; }
 .in-band-now {
   position: absolute;
   top: 0;
@@ -550,7 +733,6 @@
   color: var(--in-amber);
   transform: translateX(-50%);
 }
-.in-band svg { position: absolute; left: 0; bottom: 0; display: block; overflow: visible; }
 .in-say-whole .in-say .in-say-2 { color: var(--in-text); }
 
 /* ---------- Rows: open or hovered, and their quick actions (InstrumentRow) ---------- */

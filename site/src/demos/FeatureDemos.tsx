@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 import { CircleStop, Search, Settings, SquareArrowOutUpRight, ArrowUpRight } from 'lucide-react'
 import { Stage, type Act } from '../stageshow/kit'
 import {
-  Chevron, CountdownRuler, DetailLines, Glyph, GroupHeading, Hairline, HourStrip, KeyHints, LevelLine, MetricRow, PromptBlock,
-  Readout, RichRow, RunwayBlock, TickBox, Trace, type Cell, type RunwaySpec,
+  Chevron, CountdownRuler, DetailLines, Glyph, GroupHeading, Hairline, HourStrip, KeyHints, MetricRow, PromptBlock,
+  Readout, RichRow, RunwayBlock, ShareLine, TickBox, Trace, TraceBand, type Cell, type RunwaySpec,
 } from './Instrument'
 import './feature-demos.css'
 
@@ -440,11 +440,11 @@ const CPU = CPU_SAMPLES.map((v) => 33 + (v - 33) * 6)
 const wave = (cycles: number, n = 40) => Array.from({ length: n }, (_, i) => Math.sin((i / (n - 1)) * cycles * Math.PI * 2 - Math.PI / 2))
 
 const METRICS = [
-  { title: 'Memory', inline: 'of 36 GB', caption: 'App 14 GB · Wired 4 GB · Compressed 3 GB', viz: <Trace className="in-metric-viz" values={[21.2, 21.15, 21.1, 21.05, 21]} width={64} height={18} max={30} />, value: '21', unit: 'GB', sub: 'swap 512 MB' },
+  { title: 'Memory', inline: 'of 36 GB', caption: 'App 14 GB · Wired 4 GB · Compressed 3 GB', viz: <Trace className="in-metric-viz" values={[21.2, 21.15, 21.1, 21.05, 21]} width={64} height={18} range={[0, 30]} />, value: '21', unit: 'GB', sub: 'swap 512 MB' },
   { title: 'Network', caption: 'Up 180 KB/s · Peak down 3.3 MB/s', viz: <Trace className="in-metric-viz" values={wave(2).map((v) => -v)} width={64} height={18} />, value: '2.4', unit: 'MB/s', sub: 'down' },
   { title: 'GPU', inline: 'Apple M3 Pro', caption: 'Average 17% · Peak 25%', viz: <Trace className="in-metric-viz" values={wave(1).map((v) => -v)} width={64} height={18} />, value: '18', unit: '%' },
-  { title: 'Disk', inline: 'of 994 GB', caption: '573 GB used', viz: <LevelLine className="in-metric-viz" fraction={0.58} />, value: '421', unit: 'GB', sub: 'free' },
-  { title: 'Battery', caption: '5h 20m left at this rate', viz: <LevelLine className="in-metric-viz" fraction={0.82} />, value: '82', unit: '%' },
+  { title: 'Disk', inline: 'of 994 GB', caption: '573 GB used', viz: <ShareLine className="in-metric-viz" fraction={0.58} />, value: '421', unit: 'GB', sub: 'free' },
+  { title: 'Battery', caption: '5h 20m left at this rate', viz: <ShareLine className="in-metric-viz" fraction={0.82} />, value: '82', unit: '%' },
 ]
 
 async function systemScript(a: Act<Y>) {
@@ -467,10 +467,7 @@ export function SystemDemo({ dark = false }: Props) {
               { label: 'Load', value: '3.10' },
               { label: 'Uptime', value: '3d 4h' },
             ]}>
-            <div className="in-band">
-              <div className="in-band-tags"><span>CPU, 2 min ago</span><span>now</span></div>
-              <Trace values={CPU} width={388} height={16} max={100} dot drawn={s.on} />
-            </div>
+            <TraceBand values={CPU} width={388} start="CPU, 2 min ago" range={[0, 100]} drawn={s.on} />
           </Readout>
           <Hairline />
           <div className="fd-table fd-metrics">

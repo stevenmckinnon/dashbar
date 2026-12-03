@@ -96,6 +96,22 @@ Updated for the app as of the permission prompts, cost and History work: the age
   dark; the page at 390, 905, 1000, 1180 and 1280 with no horizontal overflow; Replay restarts; reduced motion shows the
   poster. The film gate was not run.
 
+## The window demo rebuilt in Instrument (`WindowDemo.tsx`)
+
+- **Story, as before:** opens on Overview, the cursor clicks storefront-web, its page fills in (the CPU trace draws,
+  the figures roll), then its subagents and the processes behind the numbers arrive (poster). Now on the real window at
+  the app's points (1160 × 760, the stage's size): sidebar (Filter, the six pages with their counts, Workspaces), toolbar,
+  Overview's table by state with the plan limits and Today under it, and the workspace page (readout with its trace,
+  action row, sessions with subagents, dev server, Recent, Clean-up, Processes). Every word is copied from
+  `--snapshot --demo --app` renders of `overview` and `storefront-web` at `DASHBAR_APP_WIDTH=1160`.
+- **Shared layer:** a "Window" section at the end of `instrument.css` and `Instrument.tsx` (sidebar, toolbar, trace
+  band, column header, action pill, level line, brand mark, traffic lights). It no longer uses the legacy card parts.
+- **Compact** (below 560): a 480-wide window with the sidebar collapsed (the lights over the toolbar, as the app draws
+  it), the tables kept to the name and For columns, the lower bands in one column. The app has no window this narrow.
+- Checked in headless Chrome: side-by-sides with the app renders at the same scale, light and dark, for both pages; the
+  page at 390, 905, 1000, 1180 and 1280 with no horizontal overflow; Replay restarts; reduced motion shows the poster.
+  The film gate was not run.
+
 ## Feature demos rebuilt in Instrument
 
 - Each is a crop of the 420-point panel in a 452-wide stage (16 gutter), grown to at most 600 wide (`.fd.ss-fit`).
@@ -109,6 +125,10 @@ Updated for the app as of the permission prompts, cost and History work: the age
   `DASHBAR_DEMO_RUNS_OUT=early`, `DASHBAR_USAGE_OPEN=claude`, `DASHBAR_DEMO_SERVER=open`, the System tab,
   `DASHBAR_DEMO_TICKED=1|2|confirm`). The one state the app can't render, after Allow once, takes its words from
   `ReadoutRules.overview` ("Two agents working." / "storefront-web, the longest").
-- New shared parts appended to `instrument.css` / `Instrument.tsx` under "Feature parts".
+- New shared parts appended to `instrument.css` / `Instrument.tsx` under "Feature parts", after the Window section.
+  Merged with the window demo's layer, each part is defined once: the System tab's CPU band is the window's
+  `TraceBand` (with an optional `range`), its metric drawings the window's `Trace` (with an optional `className`), the
+  countdown ruler sits in the window's `.in-band` (`[data-ruler]` for its riding "now"), and the System tab's own level
+  line is `ShareLine` (the window's `LevelLine` is a different part of the app).
 - Checked in headless Chrome: side-by-sides with the app at the same scale, light and dark; each demo filmed from a
   fresh load; the page at 390, 905, 1000, 1180 and 1280, light and dark, no horizontal overflow. The film gate was not run.

@@ -272,6 +272,89 @@ export function TabBar({ tabs, on, targets }: { tabs: string[]; on: number; targ
 export const PANEL_TABS = ['Overview', 'Usage', 'Servers', 'System', 'Clean-up']
 
 /* ============================================================================================================
+   Window: the Dashbar window's own parts (UI.Instrument.Window and .Page in DesignTokens.swift; Trace, TraceBand,
+   WindowColumnHeader and WindowActionPill in Instrument.swift and WorkspaceDetail.swift). Classes in the "Window"
+   section of instrument.css.
+   ============================================================================================================ */
+
+/** The traffic lights of a window that isn't key (grey, as the app's own captures show them). */
+export function TrafficLights() {
+  return <span className="in-lights"><i /><i /><i /></span>
+}
+
+/** The brand mark (`BrandMarkView`): an arc over a bar, drawn flat. */
+export function BrandMark({ size = 14 }: { size?: number }) {
+  const s = size
+  const track = { x: s * 0.1, y: s * 0.7, w: s * 0.8, h: s * 0.24 }
+  const inset = track.h * 0.15
+  const inner = { x: track.x + inset, y: track.y + inset, w: track.w - 2 * inset, h: track.h - 2 * inset }
+  const fill = Math.max(inner.h, inner.w * 0.66)
+  const r = s * 0.35, cx = s * 0.5, cy = s * 0.56
+  return (
+    <svg className="in-brandmark" width={s} height={s} viewBox={`0 0 ${s} ${s}`} aria-hidden="true">
+      <path d={`M${cx - r} ${cy} A${r} ${r} 0 0 1 ${cx + r} ${cy}`} fill="none" stroke="#1aa6bf" strokeWidth={Math.max(1.5, s * 0.085)} strokeLinecap="round" />
+      <rect x={track.x} y={track.y} width={track.w} height={track.h} rx={track.h / 2} fill="currentColor" opacity={0.14} />
+      <rect x={inner.x} y={inner.y} width={fill} height={inner.h} rx={inner.h / 2} fill="#1aa6bf" />
+      <rect x={inner.x + fill * 0.62} y={inner.y} width={fill * 0.38} height={inner.h} rx={inner.h / 2} fill="#f97316" />
+    </svg>
+  )
+}
+
+/** Recent samples as a line (`Trace`), oldest first: scaled to `range` (default the samples' own), a dot on the latest
+ *  value and, with `baseline`, a hairline under it. Drawn at `width` × `height` points, never stretched. `drawn` false
+ *  hides the line and dot so a demo can draw them in. */
+export function Trace({ values, width, height, range, endDot, baseline, drawn = true, className }: {
+  values: number[]; width: number; height: number; range?: [number, number]; endDot?: boolean; baseline?: boolean; drawn?: boolean
+  /** Added to `in-trace` (the System tab's metric rows pass `in-metric-viz`). */
+  className?: string
+}) {
+  const lo = range ? range[0] : Math.min(...values)
+  const hi = range ? range[1] : Math.max(...values)
+  const span = Math.max(hi - lo, Number.EPSILON)
+  const inset = endDot ? 2.5 : 0.75
+  const pts = values.map((v, i): [number, number] => [
+    (i / (values.length - 1)) * width,
+    inset + (1 - (Math.min(Math.max(v, lo), hi) - lo) / span) * (height - 2 * inset),
+  ])
+  const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ')
+  const [ex, ey] = pts[pts.length - 1]
+  return (
+    <svg className={className ? `in-trace ${className}` : 'in-trace'} data-drawn={String(drawn)} width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ width }} aria-hidden="true">
+      {baseline && <line x1={0} x2={width} y1={height + 0.5} y2={height + 0.5} stroke="var(--in-hair)" strokeWidth={1} />}
+      <path className="in-trace-line" d={d} pathLength={1} strokeDasharray="1 1" />
+      {endDot && <circle className="in-trace-dot" cx={ex} cy={ey} r={2.5} />}
+    </svg>
+  )
+}
+
+/** A trace as a readout band (`TraceBand`, 27 tall): "CPU, 2 min ago" … "now" above the line. Pass it to `<Readout>`
+ *  as its child, so it sits between the sentence and the cells. */
+export function TraceBand({ values, width, start, end = 'now', drawn, range }: {
+  values: number[]; width: number; start: string; end?: string; drawn?: boolean
+  /** The scale (`TraceBand.range`), by default 0 to the highest sample. The System tab's CPU uses 0…100. */
+  range?: [number, number]
+}) {
+  return (
+    <div className="in-band">
+      <div className="in-band-tags"><span>{start}</span><span>{end}</span></div>
+      <Trace values={values} width={width} height={16} range={range ?? [0, Math.max(...values, 0.02)]} endDot baseline drawn={drawn} />
+    </div>
+  )
+}
+
+/** The workspace page's action pill (`WindowActionPill`): a 12 pt glyph and a word, secondary; blue when it opens a
+ *  page in the browser. */
+export function ActionPill({ icon, title, link, className }: { icon: ReactNode; title: string; link?: boolean; className?: string }) {
+  return <span className={className ? `in-action ${className}` : 'in-action'} data-link={link || undefined}>{icon}{title}</span>
+}
+
+/** A level line: a 2 pt fill of `fraction` on a 2 pt track (a session's context), or on a 1 pt hairline with `thin`
+ *  (Processes' CPU). */
+export function LevelLine({ fraction, width, thin }: { fraction: number; width: number; thin?: boolean }) {
+  return <span className="in-level" data-thin={thin || undefined} style={{ width }}><i style={{ width: `${Math.min(Math.max(fraction, 0), 1) * 100}%` }} /></span>
+}
+
+/* ============================================================================================================
    Feature parts: what the feature demos (FeatureDemos.tsx) need beyond the hero's parts. Each mirrors the part of
    the same name in Sources/Dashbar and emits the classes under FEATURE PARTS at the top of instrument.css.
    ============================================================================================================ */
@@ -286,7 +369,7 @@ export function CountdownRuler({ waited, total, endLabel, width = 388 }: { waite
   const px = Math.min(1, Math.max(0, waited / total)) * w
   const ticks = Array.from({ length: 61 }, (_, i) => i)
   return (
-    <div className="in-band">
+    <div className="in-band" data-ruler="">
       <div className="in-band-tags">
         <span>asked</span>
         <span className="in-band-now" style={{ left: Math.min(Math.max(px, 10), w - 10) }}>now</span>
@@ -311,29 +394,9 @@ export function CountdownRuler({ waited, total, endLabel, width = 388 }: { waite
   )
 }
 
-/** A small line (`Trace`): `values` scaled to their own span (or 0…`max`), 1.5 pt, secondary; a dot on the latest
- *  value and a hairline along the bottom when asked. `drawn` false hides it so a demo can draw it in. */
-export function Trace({ values, width, height, max, dot, baseline, drawn = true, className }: {
-  values: number[]; width: number; height: number; max?: number; dot?: boolean; baseline?: boolean; drawn?: boolean; className?: string
-}) {
-  const lo = max !== undefined ? 0 : Math.min(...values)
-  const hi = max ?? Math.max(...values)
-  const span = hi - lo || 1
-  const pts = values.map((v, i) => [(i / (values.length - 1)) * width, height - 1.5 - ((v - lo) / span) * (height - 3)] as const)
-  const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ')
-  const last = pts[pts.length - 1]
-  return (
-    <svg className={className} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-      {baseline && <line x1={0} x2={width} y1={height - 0.5} y2={height - 0.5} stroke="var(--in-hair)" strokeWidth={1} />}
-      <path d={d} fill="none" stroke="var(--in-text2)" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" pathLength={1}
-        strokeDasharray="1 1" style={{ strokeDashoffset: drawn ? 0 : 1, transition: 'stroke-dashoffset 1.1s cubic-bezier(0.25, 0.8, 0.25, 1)' }} />
-      {dot && <circle cx={last[0]} cy={last[1]} r={2.5} fill="var(--in-text)" style={{ opacity: drawn ? 1 : 0, transition: 'opacity 0.3s ease 0.9s' }} />}
-    </svg>
-  )
-}
-
-/** A share as a line (`LevelLine`): the hairline track, the share drawn over it in secondary. */
-export function LevelLine({ fraction, width = 64, height = 18, className }: { fraction: number; width?: number; height?: number; className?: string }) {
+/** A share as a line: the System tab's own level line (PanelSystem.swift's private `LevelLine`, not the window's
+ *  context line above): the strong hairline track, the share drawn over it in secondary, centred in a 64 × 18 box. */
+export function ShareLine({ fraction, width = 64, height = 18, className }: { fraction: number; width?: number; height?: number; className?: string }) {
   const y = height / 2
   return (
     <svg className={className} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">

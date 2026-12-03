@@ -307,7 +307,7 @@ function WindowSection() {
         <p>{`${WINDOW.before} `}<kbd>{WINDOW.shortcut}</kbd>{WINDOW.after}</p>
       </div>
       <div className="window-demo">
-        <div role="img" aria-label="A short animation of the Dashbar window. It opens on Overview, with a card for each workspace. Clicking storefront-web opens its page: uptime 52 minutes, CPU 12%, memory 1.11 GB and energy 3.1 watts, its dev server on port 3000, its Claude Code session at 34% context, and the processes behind the numbers.">
+        <div role="img" aria-label="A short animation of the Dashbar window. It opens on Overview: one agent working, then a table of every workspace by state, with the plan limits and today's figures under it. Clicking storefront-web opens its page: Claude is working, three subagents running and one done, a CPU trace of the last two minutes, uptime 52 minutes, CPU 12%, memory 1.11 GB and energy 3.1 watts. Then its subagents arrive, its session at 34% context, its dev server on port 3000, and the processes behind the numbers.">
           <div aria-hidden="true"><WindowDemo key={run} dark={dark} /></div>
         </div>
         <div className="caption-row">
