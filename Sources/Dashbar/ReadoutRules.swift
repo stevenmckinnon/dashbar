@@ -510,7 +510,12 @@ enum ReadoutRules {
             line1 = usedUp.count == 1 ? "\(possessive(first)) is used up." : "\(Words.count(usedUp.count, "limit", capitalized: true)) are used up."
             line2 = first.resetsAt.map { "It resets in \(Words.minutes($0.timeIntervalSince(now)))." } ?? todayLine
         } else if let first = out.first {
-            if out.count == 1 {
+            if out.count == 1, case let .runsOut(at, held) = first.verdict,
+               held || first.resetsAt.map({ RunwayModel.runsOutAtReset(at, resetsAt: $0) }) == true {
+                // Not early: the sentence runs over both lines, as the runway's verdict says it.
+                line1 = "\(possessive(first)) runs out"
+                line2 = "about when it resets."
+            } else if out.count == 1 {
                 let named = "\(possessive(first)) runs out early."
                 let others = Set(u.limits.map(\.tool)).subtracting([first.tool]).sorted()
                 if named.count <= usageLineFits {

@@ -302,6 +302,12 @@ import Testing
 
         let out = usage([.runsOut(at: now.addingTimeInterval(3600), held: false), ok, ok, ok])
         #expect(lines(out) == ["Claude's 5-hour runs out early.", "Codex has room to spare."])
+
+        // At the reset (72 minutes away here) or held, it isn't early.
+        let atReset = usage([.runsOut(at: now.addingTimeInterval(72 * 60 - 30), held: false), ok, ok, ok])
+        #expect(lines(atReset) == ["Claude's 5-hour runs out", "about when it resets."])
+        let held = usage([.runsOut(at: now.addingTimeInterval(3600), held: true), ok, ok, ok])
+        #expect(lines(held) == ["Claude's 5-hour runs out", "about when it resets."])
     }
 
     @Test func usageAwkwardStates() {

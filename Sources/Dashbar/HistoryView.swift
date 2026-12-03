@@ -723,6 +723,9 @@ private struct HistoryWindowView: View {
                 .lineLimit(1).frame(height: T.Size.l2Line)
                 .help(share.help)
                 .accessibilityLabel(share.spoken + (pace.map { ", " + TodayShare.paceTail($0, now: now) } ?? ""))
+        } else if case .runsOut = pace {
+            // The verdict above already says when it runs out: the line keeps its height so the columns stay level.
+            Color.clear.frame(height: T.Size.l2Line).accessibilityHidden(true)
         } else if let pace {
             Text(LimitBar.text(pace)).font(T.Font.l2).foregroundStyle(color).lineLimit(1).frame(height: T.Size.l2Line)
         }

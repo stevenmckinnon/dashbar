@@ -327,7 +327,7 @@ extension UI {
             /// From the 100% line to the top of the drawing, and the baseline's room at the bottom.
             static let topRoom: CGFloat = 3
             /// History's scale gutter left of the plot ("100%", "50%"), and from those words to the plot.
-            static let scaleGutter: CGFloat = 28
+            static let scaleGutter: CGFloat = 32
             static let scaleGap: CGFloat = 4
         }
 
