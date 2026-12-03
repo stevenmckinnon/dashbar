@@ -475,13 +475,18 @@ enum ReadoutRules {
     /// "Claude's 5-hour".
     private static func possessive(_ l: UsageInput.Limit) -> String { "\(l.tool)'s \(l.window == "5-hour" ? l.window : l.window.lowercased())" }
 
+    /// The most characters a Usage sentence line holds beside a three-digit figure ("Claude did 94% of today's work.").
+    static let usageLineFits = 31
+
     static func usage(_ u: UsageInput, now: Date) -> Readout {
         let usedUp = u.limits.filter { $0.verdict == .usedUp }
         let out = u.limits.filter { if case .runsOut = $0.verdict { return true }; return false }
         let top = u.toolTokens.max { $0.tokens < $1.tokens }
         let todayLine: String = {
             guard u.tokensToday > 0, let top, top.tokens > 0 else { return "Nothing used today." }
-            return "\(top.tool) did \(Int((Double(top.tokens) / Double(u.tokensToday) * 100).rounded()))% of today's work."
+            // One tool alone says so ("100%" runs past the figure); with others, never rounded up to 100%.
+            if top.tokens >= u.tokensToday { return "\(top.tool) did all of today's work." }
+            return "\(top.tool) did \(min(99, Int((Double(top.tokens) / Double(u.tokensToday) * 100).rounded())))% of today's work."
         }()
 
         let line1: String, line2: String
@@ -490,9 +495,16 @@ enum ReadoutRules {
             line2 = first.resetsAt.map { "It resets in \(Words.minutes($0.timeIntervalSince(now)))." } ?? todayLine
         } else if let first = out.first {
             if out.count == 1 {
-                line1 = "\(possessive(first)) runs out early."
+                let named = "\(possessive(first)) runs out early."
                 let others = Set(u.limits.map(\.tool)).subtracting([first.tool]).sorted()
-                line2 = others.count == 1 ? "\(others[0]) has room to spare." : todayLine
+                if named.count <= usageLineFits {
+                    line1 = named
+                    line2 = others.count == 1 ? "\(others[0]) has room to spare." : todayLine
+                } else {
+                    // A long name would wrap into the second line beside the figure: the limit is named there instead.
+                    line1 = "One limit runs out early."
+                    line2 = "It's \(possessive(first))."
+                }
             } else {
                 line1 = "\(Words.count(out.count, "limit", capitalized: true)) run out early."
                 let soonest = out.min { a, b in

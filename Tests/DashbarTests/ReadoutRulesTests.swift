@@ -309,6 +309,27 @@ import Testing
         #expect(lines(two) == ["Two limits run out early.", "Codex's 5-hour runs out first."])
     }
 
+    @Test func usageShareOfTodaysWork() {
+        func line2(_ tools: [(tool: String, tokens: Int)]) -> String {
+            ReadoutRules.usage(.init(tokensToday: tools.reduce(0) { $0 + $1.tokens }, toolTokens: tools), now: now).sentence.line2
+        }
+        // One tool alone did all of it: said in words, short enough to sit beside the figure.
+        #expect(line2([("Claude", 153_000_000)]) == "Claude did all of today's work.")
+        // Another tool's sliver never rounds the leader up to 100%.
+        #expect(line2([("Claude", 999_000), ("Codex", 1_000)]) == "Claude did 99% of today's work.")
+        #expect(line2([("Claude", 920), ("Codex", 80)]) == "Claude did 92% of today's work.")
+    }
+
+    /// A long tool name would wrap the first line into the second: the limit is named on the second line instead.
+    @Test func usageLongNameRunsOutEarly() {
+        let ok = RunwayModel.Verdict.onCourse(atReset: 60)
+        let ls = [ReadoutRules.UsageInput.Limit(tool: "Antigravity", window: "Weekly", verdict: .runsOut(at: now.addingTimeInterval(3600), held: false), resetsAt: nil),
+                  ReadoutRules.UsageInput.Limit(tool: "Claude", window: "5-hour", verdict: ok, resetsAt: nil)]
+        let r = ReadoutRules.usage(.init(limits: ls, tokensToday: 1, toolTokens: [("Claude", 1)]), now: now)
+        #expect(lines(r) == ["One limit runs out early.", "It's Antigravity's weekly."])
+        #expect(lines(r).allSatisfy { $0.count <= ReadoutRules.usageLineFits })
+    }
+
     // MARK: Servers
 
     private func mb(_ n: UInt64) -> UInt64 { n * 1_048_576 }

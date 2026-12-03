@@ -54,6 +54,11 @@ import Testing
         #expect(!held && abs(at.timeIntervalSince(now) - 91 * 60) < 1)
         #expect(m.forecastEnd!.y == 1 && abs(m.forecastEnd!.x - 260.0 / 300) < 0.001)
         #expect(m.isRunningOut)
+        #expect(m.markText == "100% at 16:03")
+        #expect(make(limit(used: 55, elapsedMinutes: 187.5)).markText == nil)
+        // A weekly limit running out on another day names the day: 3 of 7 days gone at 60% runs out 2 days on, Sat 14:32.
+        let weekly = limit(used: 60, elapsedMinutes: 3 * 1440, window: 7 * 86400)
+        #expect(make(weekly).markText == "100% at Sat 14:32")
     }
 
     /// The runway's forecast is pace's: wherever pace says runs out or used up, so does the runway, and the other way.
