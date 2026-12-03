@@ -306,8 +306,8 @@ struct BusiestApps: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(shown) { app in
-                        ListRow(title: app.name, caption: nil, hovers: false) {
-                            AppIcon(path: app.appPath, size: UI.Row.leading - UI.Space.xs)
+                        ListRow(title: app.name, caption: nil, hovers: false, compact: true) {
+                            AppIcon(path: app.appPath, size: UI.Row.compactLeading)
                         } trailing: {
                             HStack(spacing: UI.Space.s) {
                                 MetricMeter(fraction: app.cpu / peak).frame(width: Self.meterWidth)

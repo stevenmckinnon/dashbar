@@ -44,6 +44,8 @@ enum UI {
     enum Row {
         /// The leading slot (monogram, symbol, app icon). Wider content (a port pill) may grow it.
         static let leading: CGFloat = 28
+        /// The leading slot of a compact one-line row (`ListRow`'s `compact`): an app icon in a table.
+        static let compactLeading: CGFloat = 20
         /// From the leading slot to the title.
         static let leadingGap: CGFloat = 10
         /// Where a row's title starts, from the card's content edge; dividers between rows start here.

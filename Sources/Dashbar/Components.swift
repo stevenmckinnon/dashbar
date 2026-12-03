@@ -168,6 +168,9 @@ struct ListRow<Leading: View, Caption: View, Trailing: View, Actions: View>: Vie
     var hovers = true
     /// `.monospaced` only when the title is a literal command or folder name.
     var titleDesign: Font.Design = .default
+    /// A one-line table row (the System tab's busiest apps): a `UI.Row.compactLeading` slot, so the row is about 32
+    /// points tall instead of 40.
+    var compact = false
     @ViewBuilder var leading: Leading
     @ViewBuilder var caption: Caption
     @ViewBuilder var trailing: Trailing
@@ -185,7 +188,8 @@ struct ListRow<Leading: View, Caption: View, Trailing: View, Actions: View>: Vie
     var body: some View {
         HStack(spacing: UI.Row.trailingGap) {
             HStack(spacing: UI.Row.leadingGap) {
-                leading.frame(minWidth: UI.Row.leading, minHeight: UI.Row.leading)
+                let slot = compact ? UI.Row.compactLeading : UI.Row.leading
+                leading.frame(minWidth: slot, minHeight: slot)
                 VStack(alignment: .leading, spacing: UI.Row.lineSpacing) {
                     Text(title).font(.system(size: UI.Size.emphasis, weight: .semibold, design: titleDesign))
                         .lineLimit(1).truncationMode(titleTruncation)
@@ -240,10 +244,11 @@ extension ListRow {
 
     /// The same, with no actions.
     init(title: String, caption: String?, captionTint: Color? = nil, titleTruncation: Text.TruncationMode = .tail,
-         chevron: Chevron = .none, hovers: Bool = true,
+         chevron: Chevron = .none, hovers: Bool = true, compact: Bool = false,
          @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing) where Caption == ListRowCaption, Actions == EmptyView {
-        self.init(title: title, caption: caption, captionTint: captionTint, titleTruncation: titleTruncation,
-                  chevron: chevron, hovers: hovers, leading: leading, trailing: trailing, actions: { _ in EmptyView() })
+        self.init(title: title, titleTruncation: titleTruncation, chevron: chevron, hovers: hovers, compact: compact,
+                  leading: leading, caption: { ListRowCaption(text: caption, tint: captionTint) },
+                  trailing: trailing, actions: { _ in EmptyView() })
     }
 }
 
