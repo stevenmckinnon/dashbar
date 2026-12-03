@@ -171,7 +171,7 @@ function Hero() {
         {touchOnly ? null : <p className="note">{LATEST_VERSION ? <>Version {LATEST_VERSION}. </> : null}{HERO.note}</p>}
       </div>
       <div className="demo" data-ss-fill="">
-        <div role="img" aria-label="A short animation of Dashbar's panel, opened from the menu bar. Overview shows the workspace where Claude is working, the other workspaces, the tightest plan limits and 7 GB of rebuildable caches. Then the dev servers, two of them marked barely used, and the Usage tab, with a card for Claude Code and one for Codex, where the plan limits fill, today’s hours rise and Claude’s 5-hour limit lasts until it resets at this rate.">
+        <div role="img" aria-label="A short animation of Dashbar's panel, opened from the menu bar. Overview says one agent is working and nothing needs you, then lists the working and idle workspaces and the plan limits, each drawn as a runway to its reset. Then the dev servers, two of them barely used, and the Usage tab, where Claude Code’s and Codex’s limits draw in and every limit is on course.">
           <div aria-hidden="true"><DashbarDemo key={run} dark={dark} /></div>
         </div>
         <div className="caption-row">
