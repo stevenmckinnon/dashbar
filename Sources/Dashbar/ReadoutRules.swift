@@ -553,7 +553,7 @@ enum ReadoutRules {
         let starters = Set(s.servers.compactMap(\.startedBy))
         let byLabel = starters.count <= 1 ? "Started by \(starters.first ?? "Claude")" : "Started by agents"
         if n == 0 {
-            return Readout(sentence: .init(line1: "No dev servers running.", line2: "They show here as soon as one listens."),
+            return Readout(sentence: .init(line1: "No dev servers running.", line2: "They show here when one starts."),
                            figure: .init(value: "0", unit: "MB", caption: "memory in all", tone: .neutral),
                            cells: [Readout.Cell(label: byLabel, value: "0"), Readout.Cell(label: "Outside projects", value: "0"),
                                    Readout.Cell(label: "Ports", value: "0"), Readout.Cell(label: "Other apps", value: "\(s.otherApps)")])
@@ -632,21 +632,32 @@ enum ReadoutRules {
         var lastScan: Date? = nil
         /// Moved to the Trash since the panel opened.
         var movedToTrash: UInt64 = 0
+        /// No folders are chosen to scan, so "nothing to rebuild" wouldn't be true.
+        var noFolders = false
     }
 
     static func cleanup(_ c: CleanupInput, now: Date) -> Readout {
         let lastScan = Readout.Cell(label: "Last scan", value: c.lastScan.map { Fmt.ago($0, now: now) + " ago" } ?? "—")
-        if !c.scanned {
-            return Readout(sentence: .init(line1: "Looking for caches.", line2: "This takes a moment."),
+        // Nothing moved yet reads "None", never "Zero KB".
+        let inTrash = Readout.Cell(label: "In the Trash", value: c.movedToTrash == 0 ? "None" : Fmt.diskBytes(c.movedToTrash))
+        if c.scanned, c.items.isEmpty, c.noFolders {
+            return Readout(sentence: .init(line1: "No folders to scan.", line2: "Add your projects' folders in Settings."),
                            figure: .init(value: "0", unit: "GB", caption: "rebuildable", tone: .neutral),
+                           cells: [Readout.Cell(label: "Folders", value: "0"), Readout.Cell(label: "Projects", value: "0"),
+                                   inTrash, lastScan])
+        }
+        if !c.scanned {
+            // No size until the scan has measured one: a dash, never a zero.
+            return Readout(sentence: .init(line1: "Looking for caches.", line2: "This takes a moment."),
+                           figure: .init(value: "—", caption: "rebuildable", tone: .neutral),
                            cells: [Readout.Cell(label: "Folders", value: "—"), Readout.Cell(label: "Projects", value: "—"),
-                                   Readout.Cell(label: "In the Trash", value: Fmt.diskBytes(c.movedToTrash)), lastScan])
+                                   inTrash, lastScan])
         }
         if c.items.isEmpty {
             return Readout(sentence: .init(line1: "Nothing to rebuild.", line2: "Caches come back as you work."),
                            figure: .init(value: "0", unit: "GB", caption: "rebuildable", tone: .neutral),
                            cells: [Readout.Cell(label: "Folders", value: "0"), Readout.Cell(label: "Projects", value: "0"),
-                                   Readout.Cell(label: "In the Trash", value: Fmt.diskBytes(c.movedToTrash)), lastScan])
+                                   inTrash, lastScan])
         }
         let selected = c.items.filter(\.selected)
         let size = { (xs: [CleanupInput.Item]) in xs.reduce(UInt64(0)) { $0 + $1.size } }
@@ -798,5 +809,205 @@ enum ReadoutRules {
                                } ?? Readout.Cell(label: "Busiest day", value: "—"),
                                Readout.Cell(label: "Days with use", value: "\(used)", note: "of \(h.rangeDays)"),
                                Readout.Cell(label: "\(top ?? "Top tool") share", value: "\(share)", unit: "%")])
+    }
+}
+
+// MARK: - Servers, System and Clean-up: the words under the readout
+
+extension ReadoutRules {
+    /// "No servers match “vite”.": a filter that matched nothing. `noun` is plural ("servers", "folders", "apps").
+    static func noMatch(_ noun: String, query: String) -> String { "No \(noun) match “\(query)”." }
+
+    // MARK: Servers
+
+    enum ServerWords {
+        static let inProjects = "In projects"
+        static let outsideProjects = "Outside projects"
+        static let otherApps = "Other apps listening"
+        static let memoryColumn = "memory"
+        static let otherAppsColumn = "not dev servers"
+        static let stop = "Stop process"
+        static let cancel = "Cancel"
+    }
+
+    /// A server row's caption, status first so truncation only eats the command:
+    /// "Barely used · Started by Claude · up 52m · node next dev".
+    static func serverCaption(barelyUsed: Bool, startedBy: String?, started: Date?, command: String?, now: Date) -> String {
+        var parts: [String] = []
+        if barelyUsed { parts.append("Barely used") }
+        if let startedBy { parts.append("Started by \(startedBy)") }
+        if let started { parts.append("up " + Fmt.span(Int(now.timeIntervalSince(started)))) }
+        if let command, !command.isEmpty { parts.append(command) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// An open server row's lines: the command, the folder, the process and its ports, who started it, and why a
+    /// barely used one is probably safe to stop.
+    static func serverDetail(cmdline: String, folder: String, pid: Int32, address: String, ports: [Int],
+                             starter: String?, barelyUsed: Bool) -> [String] {
+        var lines: [String] = []
+        if !cmdline.isEmpty { lines.append(cmdline) }
+        if !folder.isEmpty { lines.append(folder) }
+        let portWords = ports.count == 1 ? "port :\(ports[0])" : "ports " + ports.map { ":\($0)" }.joined(separator: " ")
+        lines.append("pid \(pid) · \(address) · \(portWords)")
+        if let starter { lines.append("Started by \(starter)") }
+        if barelyUsed { lines.append("Up over an hour and barely using any CPU, so it's probably safe to stop.") }
+        return lines
+    }
+
+    /// The question before a server is stopped: "Stop node next dev?" with "pid 4182" after it.
+    static func serverStopQuestion(command: String, pid: Int32) -> (question: String, detail: String) {
+        ("Stop \(Words.middleTruncated(command, limit: 32))?", "pid \(pid)")
+    }
+
+    // MARK: System
+
+    /// The CPU band covers the last two minutes: as many of the newest samples as two minutes of refreshes hold.
+    static let cpuTraceSpan: TimeInterval = 120
+
+    /// The CPU readings the band draws, and its start tag ("CPU, 2 min ago", or "CPU, 9s ago" just after opening).
+    static func cpuTrace(_ samples: [Double], interval: TimeInterval) -> (values: [Double], startLabel: String) {
+        let step = max(interval, 0.1)
+        let n = max(2, Int((cpuTraceSpan / step).rounded()))
+        let values = Array(samples.suffix(n))
+        let seconds = Double(values.count) * step
+        let label = seconds < 60 ? "CPU, \(Int(seconds.rounded()))s ago" : "CPU, \(Int((seconds / 60).rounded())) min ago"
+        return (values, label)
+    }
+
+    /// What VoiceOver hears for the CPU band: "CPU over the last 2 minutes, now 34%".
+    static func cpuTraceSpoken(_ startLabel: String, now cpu: Double) -> String {
+        let span = startLabel.replacingOccurrences(of: "CPU, ", with: "").replacingOccurrences(of: " ago", with: "")
+            .replacingOccurrences(of: " min", with: " minutes")
+        return "CPU over the last \(span), now \(Int((max(0, cpu) * 100).rounded()))%"
+    }
+
+    /// One row of the System tab: a name (with a quiet note after it), a caption, a small trace or level line, and the
+    /// figure on the right with its unit and a word under it.
+    struct MetricLine: Equatable {
+        enum Viz: Equatable {
+            /// Recent samples, oldest first, scaled from zero to their peak.
+            case trace([Double])
+            /// A share, 0...1, as a level line.
+            case level(Double)
+            case none
+        }
+        var title: String
+        var inline: String? = nil
+        var caption: String
+        var value: String
+        var unit: String? = nil
+        /// Under the figure: "swap 512 MB", "down", "free".
+        var sub: String? = nil
+        var tone: Readout.Tone = .neutral
+        var viz: Viz = .none
+        /// The whole row, as VoiceOver reads it.
+        var spoken: String {
+            [title, inline, [value, unit, sub].compactMap { $0 }.joined(separator: " "), caption]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        }
+    }
+
+    private static func pct(_ v: Double) -> String { "\(Int((max(0, v) * 100).rounded()))" }
+    private static func split(_ s: String) -> (String, String?) {
+        let parts = s.split(separator: " ", maxSplits: 1)
+        return (String(parts.first ?? ""), parts.count > 1 ? String(parts[1]) : nil)
+    }
+
+    /// The System tab's rows under the readout, in order: Memory, Network, GPU (or the chip where there's no GPU
+    /// reading), Disk, Battery. Every figure the tab has shown: memory used of total, app, wired, compressed and swap,
+    /// pressure (the figure's colour and a word when it isn't normal; always in the readout); download, upload and peak
+    /// download; GPU now, average and peak, with the chip; disk free and total (and now used); battery charge, charging,
+    /// and the time left or to full.
+    static func systemRows(_ s: SystemSnapshot, history h: SystemHistory) -> [MetricLine] {
+        var rows: [MetricLine] = []
+        let (used, usedUnit) = Fmt.bytesSplit(s.memUsed, style: .memory)
+        var memCaption = "App \(Fmt.bytes(s.memApp)) · Wired \(Fmt.bytes(s.memWired)) · Compressed \(Fmt.bytes(s.memCompressed))"
+        if s.pressure != .normal { memCaption = "Pressure \(s.pressure.label.lowercased()) · " + memCaption }
+        rows.append(MetricLine(title: "Memory", inline: "of \(Fmt.bytes(s.memTotal))", caption: memCaption,
+                               value: used, unit: usedUnit, sub: s.swapUsed > 0 ? "swap \(Fmt.bytes(s.swapUsed))" : nil,
+                               tone: s.pressure == .critical ? .problem : s.pressure == .warning ? .needsYou : .neutral,
+                               viz: .trace(h.memory)))
+        let (down, downUnit) = split(Fmt.rate(s.netDown))
+        rows.append(MetricLine(title: "Network", caption: "Up \(Fmt.rate(s.netUp)) · Peak down \(Fmt.rate(h.down.max() ?? s.netDown))",
+                               value: down, unit: downUnit, sub: "down", viz: .trace(h.down)))
+        if let gpu = s.gpu {
+            let avg = h.gpu.isEmpty ? gpu : h.gpu.reduce(0, +) / Double(h.gpu.count)
+            rows.append(MetricLine(title: "GPU", inline: s.chip.isEmpty ? nil : s.chip,
+                                   caption: "Average \(pct(avg))% · Peak \(pct(h.gpu.max() ?? gpu))%",
+                                   value: pct(gpu), unit: "%", viz: .trace(h.gpu)))
+        } else if !s.chip.isEmpty {
+            rows.append(MetricLine(title: "Chip", caption: s.chip, value: "\(s.cores)", unit: s.cores == 1 ? "core" : "cores"))
+        }
+        if s.diskTotal > 0 {
+            let free = Double(s.diskFree) / Double(s.diskTotal)
+            let (v, u) = split(Fmt.driveBytes(s.diskFree))
+            rows.append(MetricLine(title: "Disk", inline: "of \(Fmt.driveBytes(s.diskTotal))",
+                                   caption: "\(Fmt.driveBytes(s.diskTotal - min(s.diskFree, s.diskTotal))) used",
+                                   value: v, unit: u, sub: "free", tone: free < 0.10 ? .problem : .neutral,
+                                   viz: .level(1 - free)))
+        }
+        if let b = s.battery {
+            let caption: String
+            if let m = s.batteryMinutes { caption = s.charging ? "Charging · \(Fmt.minutes(m)) to full" : "\(Fmt.minutes(m)) left at this rate" }
+            else if s.charging { caption = "Charging" }
+            else { caption = s.onAC ? "On power" : "Estimating…" }
+            rows.append(MetricLine(title: "Battery", caption: caption, value: "\(b)", unit: "%",
+                                   tone: b < 20 && !s.charging ? .problem : .neutral, viz: .level(Double(b) / 100)))
+        }
+        return rows
+    }
+
+    enum SystemWords {
+        static let busiest = "Busiest right now"
+        static let busiestColumn = "share of all CPU"
+        static let measuring = "Measuring… this fills in after a few seconds."
+        /// "9.2%".
+        static func share(_ cpu: Double) -> String { String(format: "%.1f%%", max(0, cpu) * 100) }
+    }
+
+    // MARK: Clean-up
+
+    enum CleanupWords {
+        static let note = "Moves to the Trash, never deleted for good. Reinstall packages or rebuild to get them back."
+        static let moveToTrash = "Move to Trash"
+        static let cancel = "Cancel"
+        static func selectAll(allTicked: Bool) -> String { allTicked ? "Select none" : "Select all" }
+        /// The button under the table: "Move to Trash", or "Move 3 to Trash" once some are ticked.
+        static func moveButton(ticked: Int) -> String { ticked > 0 ? "Move \(ticked) to Trash" : moveToTrash }
+        /// "Move three folders, 3.4 GB, to the Trash?", or for one row's own button "Move node_modules in billing-api,
+        /// 920 MB, to the Trash?"
+        static func confirm(count: Int, size: UInt64, single: (kind: String, project: String)? = nil) -> String {
+            if count == 1, let single { return "Move \(single.kind) in \(single.project), \(Fmt.diskBytes(size)), to the Trash?" }
+            return "Move \(Words.count(count, "folder", capitalized: false)), \(Fmt.diskBytes(size)), to the Trash?"
+        }
+        static func groupTitle(_ g: CleanupInput.Group) -> String {
+            switch g {
+            case .xcode: return "Xcode"
+            case .packages: return "Packages"
+            case .buildOutput: return "Build output"
+            }
+        }
+        static let groupOrder: [CleanupInput.Group] = [.xcode, .packages, .buildOutput]
+
+        /// What went wrong in a move, or nil when every folder went to the Trash. `refused` stopped the move: it and the
+        /// `notTried` folders after it are still where they were.
+        static func failure(failed: [(kind: String, project: String)], refused: (kind: String, project: String)?,
+                            notTried: Int, total: Int) -> String? {
+            var out: [String] = []
+            if let r = refused {
+                var s = "Stopped at \(r.kind) in \(r.project): it no longer looks like a rebuildable folder, so it was left alone."
+                if notTried > 0 { s += " \(Words.count(notTried, "folder")) after it \(notTried == 1 ? "wasn't" : "weren't") moved." }
+                out.append(s + " Rescan, then try again.")
+            }
+            if failed.count == 1, total == 1 {
+                out.append("Couldn't move \(failed[0].kind) in \(failed[0].project) to the Trash. Check you can edit that folder in Finder, then try again.")
+            } else if !failed.isEmpty {
+                let names = failed.prefix(3).map { "\($0.kind) in \($0.project)" }.joined(separator: ", ")
+                    + (failed.count > 3 ? " and \(failed.count - 3) more" : "")
+                out.append("Couldn't move \(failed.count) of \(total) folders to the Trash: \(names). Check you can edit them in Finder, then try again.")
+            }
+            return out.isEmpty ? nil : out.joined(separator: " ")
+        }
     }
 }

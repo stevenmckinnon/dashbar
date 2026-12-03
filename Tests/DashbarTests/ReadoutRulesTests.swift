@@ -352,7 +352,7 @@ import Testing
         #expect(lines(ReadoutRules.servers(.init(servers: [servers[0], servers[2]]), now: now)) == ["Two servers running.", "All of them busy."])
 
         let none = ReadoutRules.servers(.init(otherApps: 3), now: now)
-        #expect(lines(none) == ["No dev servers running.", "They show here as soon as one listens."])
+        #expect(lines(none) == ["No dev servers running.", "They show here when one starts."])
         #expect(cells(none).last == "Other apps=3")
     }
 

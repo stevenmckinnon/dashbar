@@ -289,6 +289,13 @@ enum DemoData {
             CleanupItem(path: "~/Library/Developer/Xcode/DerivedData", kind: "DerivedData", project: "Xcode", size: 2_300_000_000),
         ]
         store.cleanupScanned = true
+        store.lastCleanupScan = now.addingTimeInterval(-120)
+        // DASHBAR_DEMO_CLEANUP=empty: nothing left to rebuild; =scanning: the first scan still running.
+        switch ProcessInfo.processInfo.environment["DASHBAR_DEMO_CLEANUP"] {
+        case "empty": store.cleanup = []
+        case "scanning": store.cleanup = []; store.cleanupScanned = false; store.lastCleanupScan = nil
+        default: break
+        }
         if ProcessInfo.processInfo.environment["DASHBAR_DEMO_GOOGLE"] != nil { applyGoogle(to: store, now: now) }
         if ProcessInfo.processInfo.environment["DASHBAR_DEMO_CODEX"] != nil { applyCodex(to: store, now: now) }
         if let mode = ProcessInfo.processInfo.environment["DASHBAR_DEMO_OPENCODE"] { applyOpenCode(to: store, now: now, waiting: mode == "waiting") }

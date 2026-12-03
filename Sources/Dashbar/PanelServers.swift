@@ -1,7 +1,281 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Servers not tied to a repo
+private typealias T = UI.Instrument
+private typealias SW = ReadoutRules.ServerWords
+
+// MARK: - The Servers tab (Instrument)
+
+/// One listening process: its listeners (one per port, lowest first) and who started it.
+struct ServerEntry: Identifiable {
+    let listeners: [Listener]
+    var first: Listener { listeners[0] }
+    var id: Int32 { first.pid }
+    var ports: [Int] { listeners.map(\.port) }
+    var outsideProjects: Bool { first.root == nil || first.isDocker }
+    /// The agent whose process tree it runs in: its glyph and name. A session no longer listed reads as Claude, as the
+    /// tab has always said.
+    var starter: (tool: InstrumentTool, name: String, session: LiveSession?)?
+
+    static func entries(_ ls: [Listener], sessions: [LiveSession]) -> [ServerEntry] {
+        var order: [Int32] = []
+        var groups: [Int32: [Listener]] = [:]
+        for l in ls {
+            if groups[l.pid] == nil { order.append(l.pid) }
+            groups[l.pid, default: []].append(l)
+        }
+        return order.compactMap { pid in
+            guard let g = groups[pid]?.sorted(by: { $0.port < $1.port }), let l = g.first else { return nil }
+            let starter = l.startedBy.map { spid -> (InstrumentTool, String, LiveSession?) in
+                guard let s = sessions.first(where: { $0.pid == spid }) else { return (.claude, "Claude", nil) }
+                return (tool(s.agent), s.agent.name, s)
+            }
+            return ServerEntry(listeners: g, starter: starter)
+        }
+    }
+
+    static func tool(_ a: SessionAgent) -> InstrumentTool {
+        switch a {
+        case .claude: return .claude
+        case .codex: return .codex
+        case .geminiCLI, .antigravityCLI, .antigravity: return .google
+        case .opencode: return .opencode
+        case .copilot: return .copilot
+        }
+    }
+
+    func matches(_ query: String) -> Bool {
+        let q = query.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " :"))
+        guard !q.isEmpty else { return true }
+        return listeners.contains { String($0.port).hasPrefix(q) || $0.title.lowercased().contains(q) || $0.hint.lowercased().contains(q) }
+    }
+}
+
+/// The Servers tab's readout: how many servers, how many barely used, the memory they hold.
+struct ServersReadout: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        let dev = ServerEntry.entries(store.devListeners, sessions: store.sessions)
+        let input = ReadoutRules.ServersInput(
+            servers: dev.map { e in
+                .init(memory: e.first.memory, ports: e.ports.count, startedBy: e.starter?.name, outsideProjects: e.outsideProjects,
+                      barelyUsed: e.first.isIdle, started: e.first.started)
+            },
+            otherApps: ServerEntry.entries(store.otherListeners, sessions: []).count)
+        RulesReadout(readout: ReadoutRules.servers(input, now: Date()))
+    }
+}
+
+/// Every listening process as a table: In projects, Outside projects (each with memory on the right), then Other apps
+/// listening, folded. A row opens to its command, folder and process; its quick actions open it in the browser or stop
+/// it (after a confirmation under the row). Keys: ↑↓ select, ⏎ opens the selected row.
+struct ServersTab: View {
+    @EnvironmentObject var store: Store
+    let query: String
+    @State private var open: Int32?
+    @State private var cursor: Int32?
+    @State private var confirmStop: Int32?
+    @State private var showOthers = false
+    @FocusState private var focused: Bool
+    /// Snapshots only: `DASHBAR_DEMO_SERVER=open` opens the first row, `=stop` asks to stop it.
+    private static let demo: String? = CommandLine.arguments.contains("--demo")
+        ? ProcessInfo.processInfo.environment["DASHBAR_DEMO_SERVER"] : nil
+
+    private func isOpen(_ e: ServerEntry, number: Int) -> Bool { open == e.id || (open == nil && Self.demo == "open" && number == 1) }
+    private func asksToStop(_ e: ServerEntry, number: Int) -> Bool {
+        confirmStop == e.id || (confirmStop == nil && Self.demo == "stop" && number == 1)
+    }
+
+    var body: some View {
+        let dev = ServerEntry.entries(store.devListeners, sessions: store.sessions).filter { $0.matches(query) }
+        let inProjects = dev.filter { !$0.outsideProjects }
+        let outside = dev.filter(\.outsideProjects)
+        let others = ServerEntry.entries(store.otherListeners, sessions: []).filter { $0.matches(query) }
+        let othersOpen = showOthers || !query.isEmpty
+        let rows = inProjects + outside + (othersOpen ? others : [])
+        VStack(alignment: .leading, spacing: 0) {
+            if !query.isEmpty && dev.isEmpty && others.isEmpty {
+                Text(ReadoutRules.noMatch("servers", query: query))
+                    .font(T.Font.l2).foregroundStyle(T.text2)
+                    .frame(height: T.Row.detailLine, alignment: .leading)
+                    .padding(.top, T.Step.s8)
+            }
+            group(SW.inProjects, inProjects, start: 1, rule: false)
+            group(SW.outsideProjects, outside, start: inProjects.count + 1, rule: !inProjects.isEmpty)
+            if !others.isEmpty {
+                FoldHeading(title: SW.otherApps, count: others.count, column: SW.otherAppsColumn, open: othersOpen,
+                            rule: !dev.isEmpty) { showOthers.toggle() }
+                if othersOpen {
+                    ForEach(Array(others.enumerated()), id: \.element.id) { i, e in
+                        otherRow(e, number: dev.count + i + 1)
+                    }
+                }
+            }
+        }
+        .padding(.bottom, T.Group.bottom)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape]) { press in
+            handle(press.key, ids: rows.map(\.id)) ? .handled : .ignored
+        }
+        .onAppear { DispatchQueue.main.async { focused = true } }
+    }
+
+    @ViewBuilder private func group(_ title: String, _ entries: [ServerEntry], start: Int, rule: Bool) -> some View {
+        if !entries.isEmpty {
+            GroupHeading(title: title, count: entries.count, column: SW.memoryColumn, rule: rule)
+            ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in serverRow(e, number: start + i) }
+        }
+    }
+
+    private func serverRow(_ e: ServerEntry, number: Int) -> some View {
+        let l = e.first
+        let now = Date()
+        let caption = ReadoutRules.serverCaption(barelyUsed: l.isIdle, startedBy: e.starter?.name, started: l.started,
+                                                 command: l.hint, now: now)
+        let isOpen = isOpen(e, number: number)
+        let asks = asksToStop(e, number: number)
+        let shown = OverviewRules.shownPorts(e.ports)
+        // The project it runs in, never the session's title (that would say what the agent is doing).
+        let starterWords = e.starter.map { s in l.project.map { "\(s.name) in \($0)" } ?? s.name }
+        let detail = ReadoutRules.serverDetail(cmdline: l.cmdline, folder: Fmt.tilde(l.cwd), pid: l.pid, address: l.address,
+                                               ports: e.ports, starter: starterWords, barelyUsed: l.isIdle)
+        return InstrumentRow(
+            number: number, glyph: .tool(e.starter?.tool ?? .server), title: l.title,
+            inlineLinks: AnyView(HStack(spacing: T.Step.s2) {
+                ForEach(shown.shown, id: \.self) { p in PortLink(port: p) { Launcher.browse(port: p) } }
+                if shown.more > 0 {
+                    Text(verbatim: "+\(shown.more)").font(T.Font.l2).monospacedDigit().foregroundStyle(T.text3)
+                        .help("Ports " + e.ports.map { ":\($0)" }.joined(separator: ", "))
+                        .accessibilityLabel("and \(shown.more) more ports")
+                }
+            }),
+            caption: RowCaption(text: caption), value: l.memory > 0 ? Fmt.bytes(l.memory) : nil,
+            chevron: true, isOpen: isOpen, isSelected: cursor == e.id,
+            actions: AnyView(HStack(spacing: T.IconButton.spacing) {
+                InstrumentIconButton(symbol: "arrow.up.right.square", help: "Open localhost:\(l.port)") { Launcher.browse(port: l.port) }
+                InstrumentIconButton(symbol: "stop.circle", help: "Stop process \(l.pid) on port \(l.port)") { confirmStop = e.id }
+            }),
+            below: (isOpen || asks) ? AnyView(VStack(alignment: .leading, spacing: 0) {
+                if asks { stopLine(l) }
+                if isOpen { DetailLines(lines: detail, monoCount: (l.cmdline.isEmpty ? 0 : 1) + (l.cwd.isEmpty ? 0 : 1)) }
+            }) : nil,
+            accessibilityText: "\(l.title), " + e.ports.map { "port \($0)" }.joined(separator: ", ") + ", \(caption)"
+                + (l.memory > 0 ? ", \(Fmt.bytes(l.memory))" : ""),
+            action: { open = isOpen ? nil : e.id; cursor = e.id })
+        .contextMenu {
+            Button("Open localhost:" + String(l.port)) { Launcher.browse(port: l.port) }
+            Divider()
+            Button("Stop process…", role: .destructive) { confirmStop = e.id }
+        }
+        .accessibilityAction(named: "Open in browser") { Launcher.browse(port: l.port) }
+        .accessibilityAction(named: "Stop process") { confirmStop = e.id }
+    }
+
+    /// Another app listening: one line, its ports in grey, and Stop.
+    private func otherRow(_ e: ServerEntry, number: Int) -> some View {
+        let l = e.first
+        let shown = OverviewRules.shownPorts(e.ports)
+        let ports = shown.shown.map { ":\($0)" }.joined(separator: " ") + (shown.more > 0 ? " +\(shown.more)" : "")
+        return InstrumentRow(
+            number: number, glyph: .tool(.server), title: l.title, inline: ports, isSelected: cursor == e.id,
+            actions: AnyView(InstrumentIconButton(symbol: "stop.circle", help: "Stop process \(l.pid) on port \(l.port)") { confirmStop = e.id }),
+            below: confirmStop == e.id ? AnyView(stopLine(l)) : nil,
+            accessibilityText: "\(l.title), " + e.ports.map { "port \($0)" }.joined(separator: ", "))
+        .help("\(l.cmdline)\n\(l.cwd)\nPID \(l.pid) · \(l.address)")
+        .contextMenu { Button("Stop process…", role: .destructive) { confirmStop = e.id } }
+        .accessibilityAction(named: "Stop process") { confirmStop = e.id }
+    }
+
+    private func stopLine(_ l: Listener) -> some View {
+        let q = ReadoutRules.serverStopQuestion(command: l.hint.isEmpty ? l.title : l.hint, pid: l.pid)
+        return ConfirmLine(question: q.question, detail: q.detail, confirm: SW.stop, cancel: SW.cancel,
+                           onConfirm: { store.stop(l); confirmStop = nil }, onCancel: { confirmStop = nil })
+    }
+
+    private func handle(_ key: KeyEquivalent, ids: [Int32]) -> Bool {
+        switch key {
+        case .upArrow, .downArrow:
+            guard !ids.isEmpty else { return false }
+            let i = cursor.flatMap { ids.firstIndex(of: $0) }
+            let next = key == .downArrow ? (i.map { min($0 + 1, ids.count - 1) } ?? 0) : (i.map { max($0 - 1, 0) } ?? ids.count - 1)
+            cursor = ids[next]
+            return true
+        case .return:
+            guard let c = cursor, ids.contains(c) else { return false }
+            open = open == c ? nil : c
+            return true
+        case .escape:
+            guard confirmStop != nil || open != nil else { return false }
+            if confirmStop != nil { confirmStop = nil } else { open = nil }
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+/// A group heading that folds its rows: the title, the count and a chevron, the column note on the right.
+private struct FoldHeading: View {
+    let title: String
+    let count: Int
+    let column: String
+    let open: Bool
+    var rule = false
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: T.Group.gap) {
+                Text(title).font(T.Font.l2Bold).foregroundStyle(T.text2)
+                Text(verbatim: "\(count)").font(T.Font.l2).monospacedDigit().foregroundStyle(T.text3)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: T.Size.chevron, weight: .semibold))
+                    .foregroundStyle(T.text3)
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: open)
+                Spacer(minLength: T.Step.s8)
+                Text(column).font(T.Font.l1).foregroundStyle(T.text3)
+            }
+            .lineLimit(1)
+            .frame(height: T.Group.height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .overlay(alignment: .top) { if rule { Hairline() } }
+        .accessibilityLabel("\(title), \(count), \(column)")
+        .accessibilityValue(open ? "expanded" : "collapsed")
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// An open row's lines, 22 tall beside a tree line, indented under the title. The first `monoCount` are literal (a
+/// command, a folder), so monospace.
+struct DetailLines: View {
+    let lines: [String]
+    var monoCount = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                Text(line).font(i < monoCount ? T.Font.l2Mono : T.Font.l2).foregroundStyle(T.text2)
+                    .lineLimit(1).truncationMode(.middle)
+                    .frame(height: T.Row.detailLine)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(.leading, T.Step.s10)
+        .overlay(alignment: .leading) { Hairline(axis: .vertical) }
+        .padding(.leading, T.Row.detailIndent - T.Row.belowIndent)
+        .padding(.bottom, T.Step.s6)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Servers not tied to a repo (the old card: Overview's loose servers and the Dashbar window)
 
 struct ServersCard: View {
     @EnvironmentObject var store: Store
