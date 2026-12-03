@@ -1,6 +1,6 @@
 import { AbsoluteFill, useCurrentFrame } from "remotion";
 import { C, SYSTEM, shot } from "../constants";
-import { Crop, Glow, Ring, Words } from "../components/Kit";
+import { Crop, Ring, Words } from "../components/Kit";
 import { EASE, SPRINGS, blurCss, pop, ramp } from "../utils/animations";
 
 // The menu bar, blown up 4x: 128 px tall, on the upper third line.
@@ -18,7 +18,6 @@ export const Hook = () => {
   const hand = pop(f, FLIP, SPRINGS.gentle);
   return (
     <AbsoluteFill style={{ transform: `scale(${push})`, transformOrigin: `${ITEM_CX}px ${ITEM_CY}px`, opacity: 1 - out, filter: blurCss(out * 14) }}>
-      <Glow x={ITEM_CX} y={ITEM_CY} w={760} h={560} color={C.amber} opacity={0.55 * ramp(f, FLIP, 0.5, 0, 1)} hz={1.2} drift={8} />
       <div style={{ position: "absolute", left: 0, top: BAR_Y, width: 1920, height: BAR_H, background: C.menubar,
         opacity: strip, transform: `scale(${1.12 - 0.12 * strip})`, filter: blurCss((1 - strip) * 14),
         boxShadow: `0 1px 0 ${C.hairline}`, fontFamily: SYSTEM, color: "rgba(255,255,255,0.92)" }}>

@@ -1,6 +1,6 @@
 import { AbsoluteFill, interpolate, spring, useCurrentFrame } from "remotion";
-import { C, FPS, shot } from "../constants";
-import { Crop, Glow, Ring, Sub, Words } from "../components/Kit";
+import { FPS, shot } from "../constants";
+import { Crop, Ring, Sub, Words } from "../components/Kit";
 import { blurCss, ramp } from "../utils/animations";
 
 // island-perm.png, in 2x layout units (it is rendered at 4x): the island spans x 594–1326 and y 0–496, its content from (612, 66).
@@ -20,11 +20,9 @@ export const Notch = () => {
   const r = interpolate(p, [0, 1], [18, 44]);
   const content = Math.min(ramp(f, 0.35, 0.45, 0, 1), interpolate(p, [0.55, 0.9], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
   const pressed = f >= PRESS * FPS && f < (PRESS + 0.2) * FPS;
-  const glow = 0.35 * ramp(f, 0.3, 0.5, 0, 1) * ramp(f, PRESS, 0.4, 1, 0);
   const drift = 12 * ramp(f, 0, 4.6, 0, 1);
   return (
     <AbsoluteFill style={{ transform: `translateY(${drift}px)` }}>
-      <Glow x={960} y={FULL_H - 40} w={1100} h={320} color={C.amber} opacity={glow} hz={0.8} drift={10} />
       <div style={{ position: "absolute", left: 960 - w / 2, top: -drift, width: w, height: h + drift, background: "#000",
         borderBottomLeftRadius: r, borderBottomRightRadius: r, overflow: "hidden", boxShadow: `0 0 0 1px rgba(255,255,255,${0.06 * p})` }} />
       <div style={{ position: "absolute", left: CONTENT_X, top: CONTENT_Y, opacity: content,

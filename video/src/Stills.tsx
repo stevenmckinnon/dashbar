@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { AbsoluteFill, Img } from "remotion";
 import { C, FONT, SYSTEM, shot } from "./constants";
-import { Crop, Glow, Grain, Ground } from "./components/Kit";
+import { Crop, Grain, Ground } from "./components/Kit";
 
 // Gallery images for launch sites: 1920x1080 layouts, rendered with --scale=1.5 (2880x1620) so no picture is upscaled.
 
@@ -23,12 +23,11 @@ const Frame = ({ children }: { children: ReactNode }) => (
 // The menu bar item, working, with the panel open under it.
 const BAR_H = 64, K = BAR_H / 144; // menubar.png rows are 144 px at 6x
 const ITEM_X = 1250, ITEM_CX = ITEM_X + 65 * K;
-const PS = 940 / 2860; // overview.png at 4x, cropped above its bottom bar
+const PS = 940 / 2480; // overview.png at 4x, cut above its footer (whose gear menu the offline renderer can't draw)
 const PW = 1680 * PS;
 
 export const StillMenuBar = () => (
   <Frame>
-    <Glow x={ITEM_CX} y={560} w={1100} h={900} color={C.accent} opacity={0.16} />
     <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: BAR_H, background: C.menubar,
       boxShadow: `0 1px 0 ${C.hairline}`, fontFamily: SYSTEM, color: "rgba(255,255,255,0.92)" }}>
       <div style={{ position: "absolute", left: ITEM_X, top: 0 }}>
@@ -43,8 +42,8 @@ export const StillMenuBar = () => (
       </div>
     </div>
     <div style={{ position: "absolute", left: ITEM_CX - PW / 2, top: BAR_H + 14, borderRadius: 20, overflow: "hidden",
-      boxShadow: `0 0 0 1px ${C.hairline}, 0 40px 100px rgba(0,0,0,0.55)` }}>
-      <Crop src={shot("overview")} sw={1680} sh={3064} x={0} y={0} w={1680} h={2860} scale={PS} />
+      boxShadow: `0 0 0 1.5px ${C.hairStrong}` }}>
+      <Crop src={shot("overview")} sw={1680} sh={2640} x={0} y={0} w={1680} h={2480} scale={PS} />
     </div>
     <div style={{ position: "absolute", left: 140, top: 330 }}>
       <Head title="Your agents, in the menu bar" sub="Which Claude Code and Codex sessions are working, which one needs you, and how much of your plan is left." />
@@ -55,7 +54,6 @@ export const StillMenuBar = () => (
 // A permission prompt at the notch.
 export const StillNotch = () => (
   <Frame>
-    <Glow x={960} y={330} w={1300} h={600} color={C.amber} opacity={0.14} />
     <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 640,
       WebkitMaskImage: "linear-gradient(180deg, #000 72%, transparent)", maskImage: "linear-gradient(180deg, #000 72%, transparent)" }}>
       <Img src={shot("island-perm")} style={{ width: 1920, height: 640, display: "block" }} />
@@ -72,14 +70,13 @@ const WW = 1500, WH = (1520 / 2200) * WW; // workspace.png, an on-screen capture
 
 export const StillWindow = () => (
   <Frame>
-    <Glow x={960} y={820} w={1600} h={640} color={C.accent} opacity={0.2} />
     <div style={{ position: "absolute", left: 150, top: 70, display: "flex", alignItems: "baseline", gap: 32 }}>
       <div style={{ fontFamily: FONT, fontSize: 72, fontWeight: 600, letterSpacing: "-0.03em", color: C.primary }}>Every workspace, in one window</div>
       <div style={{ fontFamily: FONT, fontSize: 34, fontWeight: 600, color: C.primary, padding: "8px 18px", borderRadius: 12,
-        boxShadow: "inset 0 0 0 1.5px rgba(255,255,255,0.25)" }}>⌃⌥D</div>
+        boxShadow: `inset 0 0 0 1.5px ${C.hairStrong}` }}>⌃⌥D</div>
     </div>
     <div style={{ position: "absolute", left: (1920 - WW) / 2, top: 210, width: WW, height: WH, borderRadius: 26, overflow: "hidden",
-      boxShadow: `0 0 0 1px ${C.hairline}, 0 50px 120px rgba(0,0,0,0.6)` }}>
+      boxShadow: `0 0 0 1.5px ${C.hairStrong}` }}>
       <Img src={shot("workspace")} style={{ width: WW, height: WH, display: "block" }} />
     </div>
   </Frame>

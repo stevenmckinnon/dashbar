@@ -4,19 +4,23 @@ export const FPS = 30;
 export const WIDTH = 1920;
 export const HEIGHT = 1080;
 
-// "Signal": the site's dark ink, and light only in the colour of what a scene is about.
+// The app's dark Instrument tokens (UI.Instrument in Sources/Dashbar/DesignTokens.swift, --in-* in the site's
+// instrument.css): a neutral ground, and colour only where the UI means it. No glows.
 export const C = {
-  bg: "#081114",
-  surface: "#121C20",
-  primary: "#EEF3F5",
-  muted: "#93A3A9",
-  hairline: "rgba(255,255,255,0.10)",
-  accent: "#4FD1E3",  // Dashbar's arc
-  amber: "#F5B83D",   // needs you
-  green: "#3DD16B",   // working
-  claude: "#D97757",
-  codex: "#22C3D6",
-  track: "#2A3438",
+  bg: "#0f0f10",      // UI.Instrument.panel
+  surface: "#19191b", // the window's sidebar: one step off the ground, for the brew plate
+  primary: "#f2f2f0", // text
+  muted: "#b6b6b1",   // text2
+  faint: "#8d8d89",   // text3
+  hairline: "rgba(255,255,255,0.13)",
+  hairStrong: "rgba(255,255,255,0.24)",
+  amber: "#e3b341",   // needs you, running out
+  green: "#3fd06a",   // working
+  red: "#ff6b5e",     // a problem: a limit used up
+  hatchRed: "rgba(255,107,94,0.55)",
+  nowLine: "rgba(242,242,240,0.5)",
+  claude: "#d97857",
+  codex: "#40c8e0",
   // Just lighter than the menu bar in menubar.png (38 as Chrome draws it): the item crops blend with "lighten",
   // so their background drops out and only the icon and text show.
   menubar: "rgb(41,41,42)",
