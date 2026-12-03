@@ -13,7 +13,7 @@
      Pill, Hairline, Header, TabBar), then the Window section's and the Feature parts section's. They only emit the
      classes below, so plain HTML with the same classes works too. Each part is defined once: a later section reuses
      an earlier one's class or component (extending it with an optional prop or a data-attribute), never redefines it.
-   - Every class starts with `in-`, so nothing collides with the older demo CSS (dd-, fd-, wd-).
+   - Every class starts with `in-`, so nothing collides with the demos' own CSS (dp-, fd-, wd-).
    - No card, shadow, gradient or tint anywhere: hairlines and alignment group things. Colour carries meaning only:
      --in-green working, --in-amber needs you / running out, --in-red a problem, --in-claude, --in-codex, --in-google,
      --in-other (grey tools and servers), --in-link (ports and the focus ring only).
@@ -336,14 +336,17 @@
 .in-figure-caption b { font-weight: 500; color: var(--in-text2); }
 
 .in-cells { display: flex; margin-top: 10px; height: 30px; }
+/* The app (WeightedColumns) shares the cells' width 1.2 : 1 : 1 : 1 with each cell's 10 inset inside its share; a 0
+   basis would add the inset on top and push every divider right. Bases of 12 and 10 (the inset times the weight) put
+   the dividers where the app draws them. */
 .in-cell {
-  flex: 1 1 0;
+  flex: 1 1 10px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
-.in-cell:first-child { flex-grow: 1.2; }
+.in-cell:first-child { flex-grow: 1.2; flex-basis: 12px; }
 .in-cell + .in-cell { padding-left: 10px; box-shadow: inset 1px 0 0 var(--in-hair); }
 .in-cell-label { font-size: var(--in-l1); line-height: 12px; color: var(--in-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .in-cell-value {

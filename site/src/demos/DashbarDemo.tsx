@@ -3,9 +3,6 @@ import { Bar, Stage, type Act } from '../stageshow/kit'
 import { Chevron, Glyph, GroupHeading, Hairline, KeyHints, PANEL_TABS, Readout, Row, RunwayBlock, TabBar, type RunwaySpec } from './Instrument'
 import './dashbar-demo.css'
 
-// The card design's parts, still used by FeatureDemos.tsx and WindowDemo.tsx until they are rebuilt on Instrument.
-export { CardHead, CLAUDE_LIMITS, CODEX_LIMITS, FillerRow, HourBars, Mark, NowSession, NowTitle, QuickActions, Servers, SplitLine, ToolCard, UsageTop, WorkspaceRow } from './legacy-cards'
-
 // Dashbar's panel in its Instrument design, hung from the menu bar. It opens on Overview (one agent working, the
 // idle workspaces, the plan limits as runways), looks at Servers (two are barely used), then at Usage, where each
 // limit's runway draws in and its verdict arrives, and the story ends. That last frame is also the poster.

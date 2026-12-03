@@ -60,10 +60,6 @@
 
   /* The readout keeps the panel's 16 gutter; 8 more puts it on the page's 24 margin, as `windowReadout()` does */
   .wd-readout { padding: 0 8px; }
-  /* The app shares the cells' width 1.2 : 1 : 1 : 1 with each cell's 10 inset inside its share; a 0 basis would add
-     the inset on top. Bases of 12 and 10 put the dividers where the app draws them. */
-  .wd-readout .in-cell { flex-basis: 10px; }
-  .wd-readout .in-cell:first-child { flex-basis: 12px; }
   .wd-page { padding: 0 24px; }
 
   /* Figures in the tables: f1 with tabular digits, the unit l2 tertiary after a thin space */

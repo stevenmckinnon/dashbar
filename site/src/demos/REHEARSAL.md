@@ -129,6 +129,8 @@ Updated for the app as of the permission prompts, cost and History work: the age
   Merged with the window demo's layer, each part is defined once: the System tab's CPU band is the window's
   `TraceBand` (with an optional `range`), its metric drawings the window's `Trace` (with an optional `className`), the
   countdown ruler sits in the window's `.in-band` (`[data-ruler]` for its riding "now"), and the System tab's own level
-  line is `ShareLine` (the window's `LevelLine` is a different part of the app).
+  line is `ShareLine` (the window's `LevelLine` is a different part of the app). The readout cells' dividers moved to
+  the app's places for every demo (`.in-cell` bases of 12 and 10, formerly a window-only fix).
+- `legacy-cards.tsx` / `legacy-cards.css` and their re-export from `DashbarDemo.tsx` are deleted: nothing used them.
 - Checked in headless Chrome: side-by-sides with the app at the same scale, light and dark; each demo filmed from a
   fresh load; the page at 390, 905, 1000, 1180 and 1280, light and dark, no horizontal overflow. The film gate was not run.

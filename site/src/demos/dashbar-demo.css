@@ -1,6 +1,5 @@
 /* The hero: Dashbar's panel in its Instrument design, hung from a mock menu bar. The panel's parts come from
-   instrument.css (in- classes); this file only places them and stages the story (dp- classes). The older card
-   design's styles are in legacy-cards.css, loaded by legacy-cards.tsx, which DashbarDemo.tsx re-exports. */
+   instrument.css (in- classes); this file only places them and stages the story (dp- classes). */
 
 .dp {
   & .ss-stage {
