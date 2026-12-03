@@ -4,7 +4,7 @@ import AppKit
 // MARK: - Instrument: the panel's shared parts
 //
 // The panel's "Instrument" design: no cards, hairlines and alignment do the grouping. Every tab opens with a
-// `Readout`, lists are hairline tables of `InstrumentRow`s under `GroupHeading`s, and plan limits are `RunwayBlock`s.
+// `ReadoutView`, lists are hairline tables of `InstrumentRow`s under `GroupHeading`s, and plan limits are `RunwayBlock`s.
 // Each part takes plain values (strings, numbers, colours, closures) and reads no store, so tabs, the gallery
 // (`--snapshot out.png --demo --gallery`) and tests can build them from anything. Sizes and colours come from
 // `UI.Instrument` only. Nothing here animates unless it must, and nothing animates under Reduce Motion.
@@ -117,7 +117,7 @@ enum InstrumentSpeech {
     }
 }
 
-// MARK: Readout
+// MARK: ReadoutView
 
 /// The figure's state colour: amber when something needs you (or a limit is running out), green while working,
 /// primary otherwise.
@@ -166,7 +166,7 @@ struct ReadoutCell: Hashable {
 /// The top of every tab: a sentence of at most two lines (first primary, second secondary), a large figure beside it,
 /// an optional band (the countdown ruler or a trace), and up to four cells split by hairlines. 114 tall without a
 /// band, 149 with one.
-struct Readout<Band: View>: View {
+struct ReadoutView<Band: View>: View {
     var first: String
     var second: String? = nil
     /// On "needs you" the sentence breaks after the verb: line one is `first` (the workspace name, which truncates)
@@ -232,7 +232,7 @@ struct Readout<Band: View>: View {
     }
 }
 
-extension Readout where Band == EmptyView {
+extension ReadoutView where Band == EmptyView {
     init(first: String, second: String? = nil, firstKeep: String? = nil, figure: ReadoutFigure,
          tone: ReadoutTone = .plain, cells: [ReadoutCell] = []) {
         self.init(first: first, second: second, firstKeep: firstKeep, figure: figure, tone: tone, cells: cells) { EmptyView() }

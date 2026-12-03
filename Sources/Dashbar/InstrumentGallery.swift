@@ -30,8 +30,8 @@ private struct GalleryColumn: View {
                     }
                     .padding(.horizontal, T.gutter).padding(.vertical, T.Step.s8)
                 }
-                section("Readout: needs you, with the countdown ruler") {
-                    Readout(first: "billing-api", second: "to run a command.", firstKeep: " wants",
+                section("ReadoutView: needs you, with the countdown ruler") {
+                    ReadoutView(first: "billing-api", second: "to run a command.", firstKeep: " wants",
                             figure: ReadoutFigure(value: "0:24", dim: ".8", caption: "left to answer"), tone: .needsYou,
                             cells: [ReadoutCell(label: "Agent", value: "Claude · Opus", tool: .claude),
                                     ReadoutCell(label: "Waiting", value: "35", unit: "s"),
@@ -40,14 +40,14 @@ private struct GalleryColumn: View {
                         CountdownRuler(waited: 35, total: 60, endLabel: "times out at 1:00")
                     }
                     Hairline()
-                    Readout(first: "customer-onboarding-identity-checks-v2", second: "to run a command.", firstKeep: " wants",
+                    ReadoutView(first: "customer-onboarding-identity-checks-v2", second: "to run a command.", firstKeep: " wants",
                             figure: ReadoutFigure(value: "0:41", dim: ".9", caption: "left to answer"), tone: .needsYou,
                             cells: []) {
                         CountdownRuler(waited: 5, total: 60, endLabel: "times out at 1:00")
                     }
                 }
-                section("Readout: working, quiet, a unit, a trace, paused") {
-                    Readout(first: "Two agents working.", second: "Nothing needs you.",
+                section("ReadoutView: working, quiet, a unit, a trace, paused") {
+                    ReadoutView(first: "Two agents working.", second: "Nothing needs you.",
                             figure: ReadoutFigure(value: "4:09", caption: ", the longest", captionLead: "storefront-web"),
                             tone: .working,
                             cells: [ReadoutCell(label: "Subagents", value: "3", unit: "running"),
@@ -55,14 +55,14 @@ private struct GalleryColumn: View {
                                     ReadoutCell(label: "Servers", value: "4"),
                                     ReadoutCell(label: "Claude 5-hour", value: "55", unit: "%")])
                     Hairline()
-                    Readout(first: "Every limit is on course.", second: "Claude did 92% of today's work.",
+                    ReadoutView(first: "Every limit is on course.", second: "Claude did 92% of today's work.",
                             figure: ReadoutFigure(value: "167", unit: "M", caption: "tokens today"),
                             cells: [ReadoutCell(label: "Estimated cost", value: "≈ $77.09"),
                                     ReadoutCell(label: "Sessions", value: "9"),
                                     ReadoutCell(label: "Subagents", value: "25", unit: "%"),
                                     ReadoutCell(label: "Busiest hour", value: "11:00")])
                     Hairline()
-                    Readout(first: "Your Mac has headroom.", second: "Memory pressure is normal.",
+                    ReadoutView(first: "Your Mac has headroom.", second: "Memory pressure is normal.",
                             figure: ReadoutFigure(value: "34", unit: "%", caption: "CPU of 12 cores"),
                             cells: [ReadoutCell(label: "User", value: "24", unit: "%"),
                                     ReadoutCell(label: "System", value: "10", unit: "%"),
@@ -72,7 +72,7 @@ private struct GalleryColumn: View {
                                   accessibilityText: "CPU over the last two minutes, now 34%")
                     }
                     Hairline()
-                    Readout(first: "Paused.", second: "Readings are on hold.",
+                    ReadoutView(first: "Paused.", second: "Readings are on hold.",
                             figure: ReadoutFigure(value: "14:32", caption: "last reading"),
                             cells: [ReadoutCell(label: "Subagents", value: "3", unit: "running"),
                                     ReadoutCell(label: "Idle", value: "3"),
