@@ -299,7 +299,7 @@ struct OverviewWorkspaceRow: View {
     let row: OverviewRules.TableRow
     let group: OverviewRules.Group
     let now: Date
-    /// The one-line form (Idle, or every row with Settings' "Active workspaces as cards" off).
+    /// The one-line form (Idle rows).
     let compact: Bool
     let prompts: [OverviewPrompt]
     /// More than one prompt waits on Overview: each prompt names its agent and wait, and the ringed one has the ring.

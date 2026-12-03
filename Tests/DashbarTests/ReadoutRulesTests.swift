@@ -320,6 +320,37 @@ import Testing
         #expect(line2([("Claude", 920), ("Codex", 80)]) == "Claude did 92% of today's work.")
     }
 
+    /// A longer range changes the figure's caption, the work line and the cells; the limits' line stays the same.
+    @Test func usageOverLongerRange() {
+        let ok = RunwayModel.Verdict.onCourse(atReset: 60)
+        let ls = [ReadoutRules.UsageInput.Limit(tool: "Claude", window: "5-hour", verdict: ok, resetsAt: nil)]
+        func range(_ p: UsagePeriod, tokens: Int = 1_140_000_000, tools: [(tool: String, tokens: Int)]? = nil,
+                   busiest: Date? = nil) -> Readout {
+            ReadoutRules.usage(.init(limits: ls, tokensToday: tokens,
+                                     toolTokens: tools ?? [("Claude", 1_050_000_000), ("Codex", 90_000_000)],
+                                     costToday: 410.5, sessionsToday: 9, subagentShare: 0.27, busiestHour: 11,
+                                     period: p, busiestDay: busiest), now: now, format: fmt)
+        }
+        let week = range(.week, busiest: now.addingTimeInterval(-2 * 86400))
+        #expect(lines(week) == ["Every limit is on course.", "Claude did 92% of the work."])
+        #expect(week.figure.value == "1.14" && week.figure.unit == "B" && week.figure.caption == "tokens, last 7 days")
+        // Sessions and the busiest hour are only known for the last day: per day and the busiest day instead.
+        #expect(cells(week) == ["Estimated cost=≈ $411", "Per day=163 M", "Subagents=27 %", "Busiest day=Tue"])
+        let fortnight = range(.fortnight, tokens: 2_000_000_000, tools: [("Claude", 2_000_000_000)], busiest: now)
+        #expect(lines(fortnight) == ["Every limit is on course.", "Claude did all of the work."])
+        #expect(fortnight.figure.caption == "tokens, last 14 days")
+        #expect(cells(fortnight).last == "Busiest day=Today")
+        #expect(cells(fortnight)[1] == "Per day=143 M")
+        let none = range(.week, tokens: 0, tools: [])
+        #expect(lines(none) == ["Every limit is on course.", "Nothing used in 7 days."])
+        #expect(cells(none).last == "Busiest day=—")
+        // Every line still fits beside the figure.
+        #expect([week, fortnight, none].flatMap(lines).allSatisfy { $0.count <= ReadoutRules.usageLineFits })
+        // Today keeps its own words.
+        #expect(lines(range(.today)) == ["Every limit is on course.", "Claude did 92% of today's work."])
+        #expect(range(.today).figure.caption == "tokens today")
+    }
+
     /// A long tool name would wrap the first line into the second: the limit is named on the second line instead.
     @Test func usageLongNameRunsOutEarly() {
         let ok = RunwayModel.Verdict.onCourse(atReset: 60)

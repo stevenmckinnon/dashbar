@@ -13,7 +13,6 @@ final class AppSettings: ObservableObject {
         static let editorID = "editorID"
         static let terminalID = "terminalID"
         static let refreshSeconds = "refreshSeconds"
-        static let showNow = "showNow"
         static let showWidgets = "showWidgets"
         static let showServers = "showServers"
         static let menuCPU = "menuCPU"
@@ -40,7 +39,6 @@ final class AppSettings: ObservableObject {
     @Published var terminalID: String { didSet { defaults.set(terminalID, forKey: Key.terminalID) } }
     /// Base refresh cadence for live data (sessions, CPU). Servers and usage run at multiples of it.
     @Published var refreshSeconds: Double { didSet { defaults.set(refreshSeconds, forKey: Key.refreshSeconds) } }
-    @Published var showNow: Bool { didSet { defaults.set(showNow, forKey: Key.showNow) } }
     @Published var showWidgets: Bool { didSet { defaults.set(showWidgets, forKey: Key.showWidgets) } }
     @Published var showServers: Bool { didSet { defaults.set(showServers, forKey: Key.showServers) } }
     /// Live stats shown beside the menu bar icon.
@@ -246,7 +244,7 @@ final class AppSettings: ObservableObject {
 
     private init() {
         defaults.register(defaults: [
-            Key.refreshSeconds: 3.0, Key.showNow: true, Key.showWidgets: true, Key.showServers: true,
+            Key.refreshSeconds: 3.0, Key.showWidgets: true, Key.showServers: true,
             Notifier.defaultsKey: true, Key.permissionWait: PermissionBridge.defaultWait,
             Key.menuAnimate: true, Key.menuDone: true,
         ])
@@ -256,7 +254,6 @@ final class AppSettings: ObservableObject {
         editorID = defaults.string(forKey: Key.editorID) ?? ""
         terminalID = defaults.string(forKey: Key.terminalID) ?? ""
         refreshSeconds = defaults.double(forKey: Key.refreshSeconds)
-        showNow = defaults.bool(forKey: Key.showNow)
         showWidgets = defaults.bool(forKey: Key.showWidgets)
         showServers = defaults.bool(forKey: Key.showServers)
         menuCPU = defaults.bool(forKey: Key.menuCPU)
@@ -568,9 +565,8 @@ private struct GeneralSettings: View {
                     Text("30 seconds").tag(30.0)
                 }
             }
-            // Split by where each toggle applies: the first two change only the panel, the token totals only the window.
+            // Split by where each toggle applies: servers change only the panel, the token totals only the window.
             Section("Overview in the panel") {
-                Toggle("Active workspaces as cards", isOn: $settings.showNow)
                 Toggle("Servers outside projects", isOn: $settings.showServers)
             }
             Section("Overview in the window") {

@@ -86,6 +86,8 @@ struct ReadoutFormat {
     func dayAndTime(_ d: Date) -> String { d.formatted(style.weekday(.abbreviated).hour().minute()) }
     /// "28 Nov".
     func dayMonth(_ d: Date) -> String { d.formatted(style.day().month(.abbreviated)) }
+    /// "Fri".
+    func weekday(_ d: Date) -> String { d.formatted(style.weekday(.abbreviated)) }
     /// "Fri 27 Nov".
     func weekdayDayMonth(_ d: Date) -> String { d.formatted(style.weekday(.abbreviated).day().month(.abbreviated)) }
 }
@@ -461,15 +463,33 @@ enum ReadoutRules {
             var resetsAt: Date?
         }
         var limits: [Limit] = []
+        /// Tokens in the chosen range (`period`), today's by default.
         var tokensToday = 0
-        /// Today's tokens per tool ("Claude", "Codex"), for the share of today's work.
+        /// The range's tokens per tool ("Claude", "Codex"), for the share of the work.
         var toolTokens: [(tool: String, tokens: Int)] = []
+        /// The range's estimated cost.
         var costToday: Double? = nil
+        /// Sessions today. Shown for Today only: sessions are counted over the last day.
         var sessionsToday = 0
-        /// Subagents' share of today's tokens, 0...1.
+        /// Subagents' share of the range's tokens, 0...1.
         var subagentShare: Double? = nil
-        /// The hour of the day with the most tokens (0...23).
+        /// The hour of the day with the most tokens (0...23), for Today.
         var busiestHour: Int? = nil
+        /// The range the figures cover. The limits never follow it: they are always the current window.
+        var period: UsagePeriod = .today
+        /// For a longer range, its day with the most tokens.
+        var busiestDay: Date? = nil
+    }
+
+    /// The sentence's second line about who did the work: "Claude did 92% of today's work.", and for a longer range
+    /// "Claude did 92% of the work." (the caption under the figure names the range, and the line stays short).
+    static func workLine(_ u: UsageInput) -> String {
+        let top = u.toolTokens.max { $0.tokens < $1.tokens }
+        guard u.tokensToday > 0, let top, top.tokens > 0 else { return "Nothing used \(u.period.span)." }
+        let work = u.period == .today ? "today's work" : "the work"
+        // One tool alone says so ("100%" runs past the figure); with others, never rounded up to 100%.
+        if top.tokens >= u.tokensToday { return "\(top.tool) did all of \(work)." }
+        return "\(top.tool) did \(min(99, Int((Double(top.tokens) / Double(u.tokensToday) * 100).rounded())))% of \(work)."
     }
 
     /// "Claude's 5-hour".
@@ -478,16 +498,10 @@ enum ReadoutRules {
     /// The most characters a Usage sentence line holds beside a three-digit figure ("Claude did 94% of today's work.").
     static let usageLineFits = 31
 
-    static func usage(_ u: UsageInput, now: Date) -> Readout {
+    static func usage(_ u: UsageInput, now: Date, format: ReadoutFormat = .current) -> Readout {
         let usedUp = u.limits.filter { $0.verdict == .usedUp }
         let out = u.limits.filter { if case .runsOut = $0.verdict { return true }; return false }
-        let top = u.toolTokens.max { $0.tokens < $1.tokens }
-        let todayLine: String = {
-            guard u.tokensToday > 0, let top, top.tokens > 0 else { return "Nothing used today." }
-            // One tool alone says so ("100%" runs past the figure); with others, never rounded up to 100%.
-            if top.tokens >= u.tokensToday { return "\(top.tool) did all of today's work." }
-            return "\(top.tool) did \(min(99, Int((Double(top.tokens) / Double(u.tokensToday) * 100).rounded())))% of today's work."
-        }()
+        let todayLine = workLine(u)
 
         let line1: String, line2: String
         if let first = usedUp.first {
@@ -522,13 +536,24 @@ enum ReadoutRules {
         }
 
         let (v, unit) = Words.splitUnit(Fmt.tokens(u.tokensToday))
-        let cells = [Readout.Cell(label: "Estimated cost", value: u.costToday.map { "≈ " + Fmt.usd($0) } ?? "—"),
-                     Readout.Cell(label: "Sessions", value: "\(u.sessionsToday)"),
-                     u.subagentShare.map { Readout.Cell(label: "Subagents", value: "\(Int(($0 * 100).rounded()))", unit: "%") }
-                        ?? Readout.Cell(label: "Subagents", value: "—"),
+        let cost = Readout.Cell(label: "Estimated cost", value: u.costToday.map { "≈ " + Fmt.usd($0) } ?? "—")
+        let subagents = u.subagentShare.map { Readout.Cell(label: "Subagents", value: "\(Int(($0 * 100).rounded()))", unit: "%") }
+            ?? Readout.Cell(label: "Subagents", value: "—")
+        let cells: [Readout.Cell]
+        if u.period == .today {
+            cells = [cost, Readout.Cell(label: "Sessions", value: "\(u.sessionsToday)"), subagents,
                      Readout.Cell(label: "Busiest hour", value: u.busiestHour.map { String(format: "%02d:00", $0) } ?? "—")]
+        } else {
+            // Sessions and the busiest hour are counted over the last day only, so a longer range shows its daily
+            // average and its busiest day in their place.
+            let busiest = u.busiestDay.map { format.calendar.isDate($0, inSameDayAs: now) ? "Today" : format.weekday($0) } ?? "—"
+            let (perDay, perDayUnit) = Words.splitUnit(Fmt.tokens(u.tokensToday / u.period.days))
+            cells = [cost, Readout.Cell(label: "Per day", value: perDay, unit: perDayUnit), subagents,
+                     Readout.Cell(label: "Busiest day", value: busiest)]
+        }
         return Readout(sentence: .init(line1: line1, line2: line2),
-                       figure: .init(value: v, unit: unit, caption: "tokens today", tone: .neutral), cells: cells)
+                       figure: .init(value: v, unit: unit, caption: UsageRules.figureCaption(u.period), tone: .neutral),
+                       cells: cells)
     }
 
     // MARK: Servers

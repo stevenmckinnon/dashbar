@@ -237,7 +237,6 @@ private struct WarningLine: View {
 /// prompt (`PromptFocus`), ⌘O opens its session; none of them while the filter field has the keyboard.
 struct OverviewTab: View {
     @EnvironmentObject var store: Store
-    @ObservedObject private var settings = AppSettings.shared
     @ObservedObject var keys: OverviewKeys
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let query: String
@@ -291,7 +290,7 @@ struct OverviewTab: View {
             GroupHeading(title: g.group.title, count: g.count, tone: tone, column: OverviewRules.column(g.group), rule: rule)
             ForEach(g.rows.prefix(g.rows.count - g.hidden)) { row in
                 OverviewWorkspaceRow(keys: keys, row: row, group: g.group, now: now,
-                                     compact: g.group == .idle || !settings.showNow,
+                                     compact: g.group == .idle,
                                      prompts: row.prompts.compactMap { p in prompts.first { $0.id == p.id } },
                                      severalPrompts: prompts.count > 1)
                     .id(row.id)

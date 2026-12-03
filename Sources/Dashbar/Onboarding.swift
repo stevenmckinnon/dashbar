@@ -15,7 +15,8 @@ enum Onboarding {
         "panelTab", "appPage", "limitAlertsSent", "popoutFloat", "claudeCredentialService",
         Notifier.defaultsKey, Notifier.limitsKey, Notifier.waitingKey, GlobalShortcut.enabledKey,
         AppSettings.Key.scanRoots, AppSettings.Key.editorID, AppSettings.Key.terminalID, AppSettings.Key.refreshSeconds,
-        AppSettings.Key.showNow, AppSettings.Key.showWidgets, AppSettings.Key.showServers, AppSettings.Key.menuCPU,
+        // "showNow" was the "Active workspaces as cards" setting: no longer read, but a copy that saved it was used before.
+        "showNow", AppSettings.Key.showWidgets, AppSettings.Key.showServers, AppSettings.Key.menuCPU,
         AppSettings.Key.menuMemory, AppSettings.Key.menuNetwork, AppSettings.Key.menuLimit, AppSettings.Key.claudeLimits,
         IslandSettings.positionKey,
     ]

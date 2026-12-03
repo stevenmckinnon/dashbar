@@ -94,8 +94,55 @@ enum UsageRules {
         return "\(figure) premium request\(n == 1 ? "" : "s")"
     }
 
-    /// What the Today row says after "Today · 153M tokens": the estimated cost ("about $56"), or for a tool billed by
+    // MARK: The range (Today, 7d, 14d)
+    //
+    // The panel's Usage tab, like the window's, shows one range at a time (`UsagePeriod`, kept under its storage key, so
+    // both follow one choice). The range drives the readout's figure and its cells, each tool's row and its fold, and
+    // which tools fold away as idle. It never touches the plan limits: their runways are always the current window.
+
+    /// The quiet label before the range control.
+    static let rangeLabel = "Tokens and cost for"
+
+    /// A tool's row lead, and the range as VoiceOver says it: "Today", "Last 7 days", "Last 14 days".
+    static func rangeLead(_ p: UsagePeriod) -> String { p == .today ? "Today" : "Last \(p.days) days" }
+
+    /// Under the readout's figure: "tokens today", "tokens, last 7 days".
+    static func figureCaption(_ p: UsagePeriod) -> String { p == .today ? "tokens today" : "tokens, last \(p.days) days" }
+
+    /// What opening or closing a tool's row does, for VoiceOver.
+    static func rowHint(_ p: UsagePeriod, isOpen: Bool) -> String {
+        if p == .today { return isOpen ? "Hides today's details" : "Shows today's models, hours and tokens" }
+        return isOpen ? "Hides the details" : "Shows the models, days and tokens of the last \(p.days) days"
+    }
+
+    /// Above the chart in a tool's fold: "By hour, last 24 hours · 6 sessions", "By day, last 7 days".
+    static func chartTitle(_ p: UsagePeriod, sessions24: Int) -> String {
+        p == .today ? "By hour, last 24 hours · " + (sessions24 == 1 ? "1 session" : "\(sessions24) sessions")
+            : "By day, last \(p.days) days"
+    }
+
+    /// The step the ← and → keys take through the ranges, stopping at either end.
+    static func step(_ p: UsagePeriod, by: Int) -> UsagePeriod {
+        let all = UsagePeriod.allCases
+        return all[min(max(0, p.rawValue + by), all.count - 1)]
+    }
+
+    /// The day in the range with the most tokens across tools, from each tool's last 14 days. Nil before any.
+    static func busiestDay(_ days: [DayPoint], period: UsagePeriod, now: Date, calendar: Calendar = .current) -> Date? {
+        let today = calendar.startOfDay(for: now)
+        guard let first = calendar.date(byAdding: .day, value: -(period.days - 1), to: today) else { return nil }
+        var byDay: [Date: Int] = [:]
+        for d in days {
+            let day = calendar.startOfDay(for: d.date)
+            if day >= first && day <= today { byDay[day, default: 0] += d.tokens }
+        }
+        guard let top = byDay.filter({ $0.value > 0 }).max(by: { ($0.value, $1.key) < ($1.value, $0.key) }) else { return nil }
+        return top.key
+    }
+
+    /// What a tool's row says after "Today · 153M tokens": the estimated cost ("about $56"), or for a tool billed by
     /// plan its premium requests. Nil when there is nothing to add (cost hidden in Settings, nothing priced, no count).
+    /// The same for a longer range ("Last 7 days · 1.1B tokens · about $410"), with that range's figures.
     static func todayTail(cost: Double, showCost: Bool, planBilled: Bool, premium requests: Double?) -> String? {
         if planBilled { return requests.flatMap(premium) }
         return showCost && cost > 0 ? about(cost) : nil
@@ -140,7 +187,8 @@ enum UsageRules {
         return line
     }
 
-    /// One tool's day, as the readout needs it.
+    /// One tool's figures for the chosen range, as the readout needs them. `sessions` and `hours` are today's whatever
+    /// the range (sessions are only counted over the last day); `days` are the last 14.
     struct ToolToday: Equatable {
         /// "Claude", "Codex": as the sentence names it ("Claude did 92% of today's work").
         var name: String
@@ -149,11 +197,12 @@ enum UsageRules {
         var sessions = 0
         var subagentTokens = 0
         var hours: [HourPoint] = []
+        var days: [DayPoint] = []
     }
 
-    /// The Usage readout's input from each tool's day and the limits the runways show.
+    /// The Usage readout's input from each tool's figures for the range and the limits the runways show.
     static func readoutInput(tools: [ToolToday], limits: [ReadoutRules.UsageInput.Limit], showCost: Bool, now: Date,
-                             calendar: Calendar = .current) -> ReadoutRules.UsageInput {
+                             period: UsagePeriod = .today, calendar: Calendar = .current) -> ReadoutRules.UsageInput {
         let tokens = tools.reduce(0) { $0 + $1.tokens }
         let cost = tools.reduce(0) { $0 + $1.cost }
         let subagents = tools.reduce(0) { $0 + $1.subagentTokens }
@@ -163,6 +212,8 @@ enum UsageRules {
             costToday: showCost && cost > 0 ? cost : nil,
             sessionsToday: tools.reduce(0) { $0 + $1.sessions },
             subagentShare: tokens > 0 ? Double(subagents) / Double(tokens) : nil,
-            busiestHour: busiestHour(tools.flatMap(\.hours), now: now, calendar: calendar))
+            busiestHour: busiestHour(tools.flatMap(\.hours), now: now, calendar: calendar),
+            period: period,
+            busiestDay: period == .today ? nil : busiestDay(tools.flatMap(\.days), period: period, now: now, calendar: calendar))
     }
 }

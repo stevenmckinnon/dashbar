@@ -131,6 +131,48 @@ import Testing
         #expect(UsageRules.busiestHour([HourPoint(id: at(-2), tokens: 5, messages: 1, isNow: false)], now: clock, calendar: cal) == nil)
     }
 
+    @Test func rangeWords() {
+        #expect(UsageRules.rangeLabel == "Tokens and cost for")
+        #expect(UsagePeriod.allCases.map(\.short) == ["Today", "7d", "14d"])
+        #expect(UsagePeriod.allCases.map(UsageRules.rangeLead) == ["Today", "Last 7 days", "Last 14 days"])
+        #expect(UsagePeriod.allCases.map(UsageRules.figureCaption) == ["tokens today", "tokens, last 7 days", "tokens, last 14 days"])
+        #expect(UsagePeriod.allCases.map(\.noUsage) == ["No usage today", "No usage in 7 days", "No usage in 14 days"])
+        #expect(UsageRules.chartTitle(.today, sessions24: 6) == "By hour, last 24 hours · 6 sessions")
+        #expect(UsageRules.chartTitle(.today, sessions24: 1) == "By hour, last 24 hours · 1 session")
+        #expect(UsageRules.chartTitle(.week, sessions24: 6) == "By day, last 7 days")
+        #expect(UsageRules.rowHint(.today, isOpen: false) == "Shows today's models, hours and tokens")
+        #expect(UsageRules.rowHint(.fortnight, isOpen: false) == "Shows the models, days and tokens of the last 14 days")
+        // ← → stop at either end rather than wrapping round.
+        #expect(UsageRules.step(.today, by: 1) == .week)
+        #expect(UsageRules.step(.fortnight, by: 1) == .fortnight)
+        #expect(UsageRules.step(.today, by: -1) == .today)
+        #expect(UsageRules.step(.fortnight, by: -1) == .week)
+    }
+
+    @Test func busiestDayIsTheRangesAcrossTools() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let today = cal.startOfDay(for: now)
+        func day(_ back: Int, _ tokens: Int) -> DayPoint {
+            let d = today.addingTimeInterval(Double(-back) * 86400)
+            return DayPoint(id: "\(back)", date: d, tokens: tokens, isToday: back == 0)
+        }
+        // Ten days ago was the biggest, but it's outside 7 days; 3 days ago wins once both tools are added together.
+        let claude = [day(10, 900), day(3, 300), day(1, 350), day(0, 100)]
+        let codex = [day(3, 100), day(1, 20)]
+        #expect(UsageRules.busiestDay(claude + codex, period: .week, now: now, calendar: cal) == today.addingTimeInterval(-3 * 86400))
+        #expect(UsageRules.busiestDay(claude + codex, period: .fortnight, now: now, calendar: cal) == today.addingTimeInterval(-10 * 86400))
+        #expect(UsageRules.busiestDay([day(9, 5)], period: .week, now: now, calendar: cal) == nil)
+    }
+
+    @Test func readoutInputFollowsTheRange() {
+        let days = [DayPoint(id: "a", date: now, tokens: 5, isToday: true)]
+        let tools = [UsageRules.ToolToday(name: "Claude", tokens: 1_000_000_000, cost: 400, sessions: 6, subagentTokens: 250_000_000, days: days)]
+        let week = UsageRules.readoutInput(tools: tools, limits: [], showCost: true, now: now, period: .week)
+        #expect(week.period == .week && week.tokensToday == 1_000_000_000 && week.busiestDay != nil)
+        #expect(UsageRules.readoutInput(tools: tools, limits: [], showCost: true, now: now).busiestDay == nil)
+    }
+
     @Test func shareLineNamesTheLimit() {
         let share = TodayShare(startOfDay: 37, share: 18, usedToday: 1)
         #expect(UsageRules.shareLine(share, pace: .under, limit: "Weekly", now: now)

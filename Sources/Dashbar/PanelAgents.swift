@@ -117,7 +117,7 @@ struct UsageTab: View {
     var wide = false
 
     var body: some View {
-        let period = UsagePeriod(rawValue: periodRaw) ?? .today
+        let period = UsagePeriod.shown(periodRaw)
         let now = Date()
         let services = store.usageServices(settings: settings, antigravityInstalled: antigravity.status.isInstalled)
         let digests = UsageRules.order(services.map { $0.digest(period) }, now: now)
@@ -1013,10 +1013,12 @@ enum OpenCodeUsageText {
 
 // MARK: - Usage in the panel (Instrument)
 //
-// The panel's Usage tab: the readout fixed above the scroll (`UsageReadout`), then one block per tool, split by
-// hairlines, in `UsageRules.order`: a heading row, a runway per plan limit, and one "Today" row that folds everything
-// about today (`UsageTodayFold`). One tool's Today is open at a time. A tool with no limits block carries its Today row
-// in its heading row; a tool unused today folds to its heading. With more than one account, each account is a block
+// The panel's Usage tab: the readout fixed above the scroll (`UsageReadout`) with the range row under it (Today, 7d,
+// 14d: `UsageRangeControl`, the same stored choice as the window's picker), then one block per tool, split by
+// hairlines, in `UsageRules.order`: a heading row, a runway per plan limit, and one "Today" row ("Last 7 days" for a
+// longer range) that folds everything about the range (`UsageTodayFold`). The runways never follow the range. One
+// tool's row is open at a time. A tool with no limits block carries its row in its heading row; a tool unused in the
+// range folds to its heading. With more than one account, each account is a block
 // of its own, labelled. The window still shows the cards above (`UsageTab(wide: true)`) until it is redesigned.
 
 private typealias IU = UI.Instrument
@@ -1100,21 +1102,40 @@ struct UsageBlock: Identifiable {
         return false
     }
 
+    /// The range its row and fold tell (the tab's range control). Its limits never follow it.
+    var period: UsagePeriod = .today
+
     /// The Today row opens: there are figures to show.
     var opens: Bool { !idle && !service.loading && summary.found && summary.warning == nil }
 
-    var today: PeriodUsage { summary.period(.today) }
+    /// The range's figures.
+    var usage: PeriodUsage { summary.period(period) }
+}
+
+extension UsagePeriod {
+    /// `DASHBAR_USAGE_RANGE=today|7d|14d` picks the Usage range in a `--demo` render, in memory only (nothing saved).
+    static var demo: UsagePeriod? {
+        guard CommandLine.arguments.contains("--demo"),
+              let raw = ProcessInfo.processInfo.environment["DASHBAR_USAGE_RANGE"]?.lowercased() else { return nil }
+        return allCases.first { $0.short.lowercased() == raw }
+    }
+
+    /// The range the Usage tab shows: the saved choice, or the demo's.
+    static func shown(_ raw: Int) -> UsagePeriod { demo ?? UsagePeriod(rawValue: raw) ?? .today }
 }
 
 @MainActor enum UsagePanelModel {
     /// The tab's blocks, in order, with each limit's runway as of `now`.
-    static func blocks(store: Store, settings: AppSettings, antigravityInstalled: Bool, now: Date) -> [UsageBlock] {
+    /// The range orders the tools and folds the idle ones, as the cards did; the runways stay the current window.
+    static func blocks(store: Store, settings: AppSettings, antigravityInstalled: Bool, period: UsagePeriod = .today,
+                       now: Date) -> [UsageBlock] {
         let services = store.usageServices(settings: settings, antigravityInstalled: antigravityInstalled)
-        let digests = UsageRules.order(services.map { $0.digest(.today) }, now: now)
+        let digests = UsageRules.order(services.map { $0.digest(period) }, now: now)
         return digests.flatMap { d -> [UsageBlock] in
             guard let s = services.first(where: { $0.service == d.service }) else { return [] }
             return blocks(for: s, idle: UsageRules.isIdle(d), store: store, settings: settings,
                           antigravityInstalled: antigravityInstalled, now: now)
+                .map { var b = $0; b.period = period; return b }
         }
     }
 
@@ -1209,21 +1230,24 @@ struct UsageBlock: Identifiable {
     }
 
     /// The readout, from the same runways the list draws.
-    static func readout(store: Store, settings: AppSettings, antigravityInstalled: Bool, showCost: Bool, now: Date) -> Readout {
+    static func readout(store: Store, settings: AppSettings, antigravityInstalled: Bool, showCost: Bool,
+                        period: UsagePeriod = .today, now: Date) -> Readout {
         let services = store.usageServices(settings: settings, antigravityInstalled: antigravityInstalled)
-        let limits = blocks(store: store, settings: settings, antigravityInstalled: antigravityInstalled, now: now).flatMap { b in
+        let limits = blocks(store: store, settings: settings, antigravityInstalled: antigravityInstalled, period: period, now: now).flatMap { b in
             b.rows.compactMap { r in
                 // The window's own name ("Weekly", not "Gemini · Weekly"), so the sentence stays short.
                 r.model.map { ReadoutRules.UsageInput.Limit(tool: limitOwner(b.tool), window: r.limit.label, verdict: $0.verdict, resetsAt: r.limit.resetsAt) }
             }
         }
         let tools = services.map { s -> UsageRules.ToolToday in
-            let day = s.summary.period(.today)
+            let range = s.summary.period(period)
             guard s.summary.found else { return UsageRules.ToolToday(name: tool(s.service).name) }
-            return UsageRules.ToolToday(name: tool(s.service).name, tokens: day.totals.total, cost: s.planBilled ? 0 : day.cost,
-                                        sessions: s.summary.sessionsToday, subagentTokens: day.subagentTokens, hours: s.summary.last24)
+            return UsageRules.ToolToday(name: tool(s.service).name, tokens: range.totals.total, cost: s.planBilled ? 0 : range.cost,
+                                        sessions: s.summary.sessionsToday, subagentTokens: range.subagentTokens,
+                                        hours: s.summary.last24, days: s.summary.last14)
         }
-        return ReadoutRules.usage(UsageRules.readoutInput(tools: tools, limits: limits, showCost: showCost, now: now), now: now)
+        return ReadoutRules.usage(UsageRules.readoutInput(tools: tools, limits: limits, showCost: showCost, now: now, period: period),
+                                  now: now)
     }
 
     static func tool(_ s: UsageRules.Service) -> InstrumentTool {
@@ -1237,24 +1261,43 @@ struct UsageBlock: Identifiable {
     }
 }
 
-/// The Usage tab's readout, held above the scroll: the sentence, today's tokens, and cost, sessions, subagents and
-/// the busiest hour.
+/// The Usage tab's readout, held above the scroll: the sentence, the range's tokens, and cost, sessions, subagents and
+/// the busiest hour (for a longer range: per day and the busiest day); then the range control's row.
 struct UsageReadout: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var antigravity = AntigravitySettings.shared
     @AppStorage(CostLine.showKey) private var showCost = true
+    /// The range, shared with the window's Usage page (`UsageTab`) and the list below.
+    @AppStorage(UsagePeriod.storageKey) private var periodRaw = UsagePeriod.today.rawValue
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
-            let r = UsagePanelModel.readout(store: store, settings: settings, antigravityInstalled: antigravity.status.isInstalled,
-                                            showCost: showCost, now: ctx.date)
-            ReadoutView(first: r.sentence.line1, second: r.sentence.line2.isEmpty ? nil : r.sentence.line2,
-                        figure: ReadoutFigure(value: r.figure.value, dim: r.figure.tenths, unit: r.figure.unit,
-                                              caption: r.figure.caption),
-                        tone: Self.tone(r.figure.tone),
-                        cells: r.cells.map { ReadoutCell(label: $0.label, value: $0.value, unit: $0.unit,
-                                                         tool: $0.tool.flatMap(InstrumentTool.init(rawValue:))) })
+        let period = UsagePeriod.shown(periodRaw)
+        VStack(spacing: 0) {
+            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                let r = UsagePanelModel.readout(store: store, settings: settings, antigravityInstalled: antigravity.status.isInstalled,
+                                                showCost: showCost, period: period, now: ctx.date)
+                ReadoutView(first: r.sentence.line1, second: r.sentence.line2.isEmpty ? nil : r.sentence.line2,
+                            figure: ReadoutFigure(value: r.figure.value, dim: r.figure.tenths, unit: r.figure.unit,
+                                                  caption: r.figure.caption),
+                            tone: Self.tone(r.figure.tone),
+                            cells: r.cells.map { ReadoutCell(label: $0.label, value: $0.value, unit: $0.unit,
+                                                             tool: $0.tool.flatMap(InstrumentTool.init(rawValue:))) })
+            }
+            // "Tokens and cost for" with the range at the right, on a hairline row above the first tool. One l2 line and
+            // 4 of air, drawn into the readout's bottom margin by 4, so the tab grows by 15: with Claude, Codex and one
+            // grey tool it stays within 640. The chosen range's underline sits on the first tool's hairline, as the
+            // tab bar's does on its own.
+            HStack(spacing: IU.Step.s8) {
+                Text(UsageRules.rangeLabel).font(IU.Font.l2).foregroundStyle(IU.text3).lineLimit(1)
+                    .accessibilityHidden(true)
+                Spacer(minLength: IU.Step.s8)
+                UsageRangeControl(selection: Binding(get: { period }, set: { periodRaw = $0.rawValue }))
+            }
+            .frame(height: IU.Size.l2Line + IU.Step.s4)
+            .padding(.horizontal, IU.gutter)
+            .overlay(alignment: .top) { Hairline() }
+            .padding(.top, -IU.Step.s4)
         }
     }
 
@@ -1267,6 +1310,70 @@ struct UsageReadout: View {
     }
 }
 
+/// The range: "Today  7d  14d" as text, the chosen one primary with the tab bar's short underline, the others
+/// secondary. Each segment is a button (Tab reaches them with keyboard navigation on); ← and → step through them on the
+/// Usage tab (`UsagePanel`). VoiceOver reads one adjustable element, "Range", with the range as its value.
+struct UsageRangeControl: View {
+    @Binding var selection: UsagePeriod
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var underline
+
+    var body: some View {
+        HStack(spacing: IU.Step.s10) {
+            ForEach(UsagePeriod.allCases) { p in
+                Segment(period: p, selected: p == selection, underline: underline) { pick(p) }
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Range")
+        .accessibilityValue(UsageRules.rangeLead(selection))
+        .accessibilityHint("Tokens and cost on this tab cover this range. Plan limits always show the current window.")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: pick(UsageRules.step(selection, by: 1))
+            case .decrement: pick(UsageRules.step(selection, by: -1))
+            @unknown default: break
+            }
+        }
+    }
+
+    private func pick(_ p: UsagePeriod) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) { selection = p }
+    }
+
+    private struct Segment: View {
+        let period: UsagePeriod
+        let selected: Bool
+        let underline: Namespace.ID
+        let action: () -> Void
+        @State private var hover = false
+
+        var body: some View {
+            Button(action: action) {
+                Text(period.short)
+                    .font(selected ? IU.Font.l2Medium : IU.Font.l2)
+                    .foregroundStyle(selected || hover ? IU.text : IU.text2)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(maxHeight: .infinity)
+                    .overlay(alignment: .bottom) {
+                        if selected {
+                            Capsule().fill(IU.text)
+                                .frame(width: IU.underlineWidth, height: IU.underlineHeight)
+                                .matchedGeometryEffect(id: "range", in: underline)
+                                .offset(y: IU.underlineHeight / 2)
+                        }
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .onHover { hover = $0 }
+            .help("Tokens and cost for \(UsageRules.rangeLead(period).lowercased()) (← →). Plan limits always show the current window.")
+        }
+    }
+}
+
 /// The Usage tab's body in the panel: one block per tool (or account), split by hairlines.
 struct UsagePanel: View {
     @EnvironmentObject var store: Store
@@ -1274,6 +1381,8 @@ struct UsagePanel: View {
     @ObservedObject private var antigravity = AntigravitySettings.shared
     @AppStorage(CostLine.showKey) private var showCost = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The range the rows tell, chosen in the readout's range row (`UsageRangeControl`).
+    @AppStorage(UsagePeriod.storageKey) private var periodRaw = UsagePeriod.today.rawValue
     /// The block whose Today is open; all start folded. `DASHBAR_USAGE_OPEN=claude` opens one in a `--demo` render.
     @State private var open: String? = UsagePanel.demoOpen
     /// The Today row the arrow keys are on.
@@ -1284,9 +1393,10 @@ struct UsagePanel: View {
     }
 
     var body: some View {
+        let period = UsagePeriod.shown(periodRaw)
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             let blocks = UsagePanelModel.blocks(store: store, settings: settings,
-                                                antigravityInstalled: antigravity.status.isInstalled, now: ctx.date)
+                                                antigravityInstalled: antigravity.status.isInstalled, period: period, now: ctx.date)
             let stops = blocks.filter(\.opens).map(\.id)
             // The way to History sits on every heading with room for it; a heading that carries its Today row has none,
             // unless no heading on the tab has room (then the first keeps it).
@@ -1310,12 +1420,15 @@ struct UsagePanel: View {
         selected = id
     }
 
-    /// ↑↓ move between Today rows, ⏎ opens or closes the selected one. Invisible, out of the Tab order and away from
-    /// VoiceOver (each row is a button of its own).
+    /// ↑↓ move between Today rows, ⏎ opens or closes the selected one, ← → step the range (only on this tab: nothing
+    /// else in the panel uses them). Invisible, out of the Tab order and away from VoiceOver (each row is a button of
+    /// its own, and the range control is adjustable).
     private func keys(_ stops: [String]) -> some View {
         Group {
             Button("") { move(-1, stops) }.keyboardShortcut(.upArrow, modifiers: [])
             Button("") { move(1, stops) }.keyboardShortcut(.downArrow, modifiers: [])
+            Button("") { stepRange(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+            Button("") { stepRange(1) }.keyboardShortcut(.rightArrow, modifiers: [])
             Button("") {
                 if let s = selected, stops.contains(s) { toggle(s) } else { selected = stops.first }
             }
@@ -1324,6 +1437,11 @@ struct UsagePanel: View {
         .opacity(0)
         .focusable(false)
         .accessibilityHidden(true)
+    }
+
+    private func stepRange(_ by: Int) {
+        let next = UsageRules.step(UsagePeriod.shown(periodRaw), by: by)
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) { periodRaw = next.rawValue }
     }
 
     private func move(_ by: Int, _ stops: [String]) {
@@ -1381,7 +1499,7 @@ struct UsageToolBlock: View {
             .accessibilityHint(block.note ?? "")
             if block.idle {
                 Spacer(minLength: IU.Step.s8)
-                Text(UsagePeriod.today.noUsage).font(IU.Font.l2).foregroundStyle(IU.text3).lineLimit(1).fixedSize()
+                Text(block.period.noUsage).font(IU.Font.l2).foregroundStyle(IU.text3).lineLimit(1).fixedSize()
             } else if block.inline {
                 UsageTodayRow(block: block, showCost: showCost, isOpen: isOpen, isSelected: isSelected, toggle: toggle)
                     .padding(.leading, IU.Step.s8)
@@ -1682,14 +1800,15 @@ struct UsageTodayRow: View {
     }
 
     private var tail: String? {
-        let premium = block.service.premiumRequests.flatMap { $0.indices.contains(UsagePeriod.today.rawValue) ? $0[UsagePeriod.today.rawValue] : nil }
-        return UsageRules.todayTail(cost: block.today.cost, showCost: showCost, planBilled: block.service.planBilled, premium: premium)
+        let i = block.period.rawValue
+        let premium = block.service.premiumRequests.flatMap { $0.indices.contains(i) ? $0[i] : nil }
+        return UsageRules.todayTail(cost: block.usage.cost, showCost: showCost, planBilled: block.service.planBilled, premium: premium)
     }
 
     private var words: Text {
-        var t = Text("Today").fontWeight(.medium).foregroundColor(IU.text)
+        var t = Text(UsageRules.rangeLead(block.period)).fontWeight(.medium).foregroundColor(IU.text)
             + Text(" · ").foregroundColor(IU.text2)
-            + Text(Fmt.tokens(block.today.totals.total)).fontWeight(.medium).foregroundColor(IU.text)
+            + Text(Fmt.tokens(block.usage.totals.total)).fontWeight(.medium).foregroundColor(IU.text)
             + Text(" tokens").foregroundColor(IU.text2)
         if let tail, let space = tail.firstIndex(of: " ") {
             // The tail's figure in primary: "about $56", "14 premium requests".
@@ -1707,7 +1826,7 @@ struct UsageTodayRow: View {
     private var help: String {
         let s = block.service
         if s.planBilled { return s.costNote ?? "" }
-        return showCost ? CostLine.help(note: s.costNote, missing: block.today.unpriced) : ""
+        return showCost ? CostLine.help(note: s.costNote, missing: block.usage.unpriced) : ""
     }
 
     private var button: some View {
@@ -1739,15 +1858,17 @@ struct UsageTodayRow: View {
         .buttonStyle(PressStyle())
         .onHover { hover = $0 }
         .help(help)
-        .accessibilityLabel(InstrumentSpeech.expand(["Today", Fmt.tokens(block.today.totals.total) + " tokens", tail].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityLabel(InstrumentSpeech.expand([UsageRules.rangeLead(block.period), Fmt.tokens(block.usage.totals.total) + " tokens", tail]
+            .compactMap { $0 }.joined(separator: ", ")))
         .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-        .accessibilityHint(isOpen ? "Hides today's details" : "Shows today's models, hours and tokens")
+        .accessibilityHint(UsageRules.rowHint(block.period, isOpen: isOpen))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
-/// Everything the tool's card showed about today: models with their cost, tokens by hour, in and out and cache,
-/// subagents' share, today's share of each weekly limit, and the notes that go with the figures.
+/// Everything the tool's card showed about the range: models with their cost, tokens by hour (Today) or by day (7d,
+/// 14d), in and out and cache, subagents' share, today's share of each weekly limit (always today's: it belongs to the
+/// limit), and the notes that go with the figures.
 struct UsageTodayFold: View {
     let block: UsageBlock
     let now: Date
@@ -1755,7 +1876,7 @@ struct UsageTodayFold: View {
 
     var body: some View {
         let s = block.service
-        let day = block.today
+        let day = block.usage
         let costs = showCost && !s.planBilled
         let models = RankList.shortModels(day.models)
         VStack(alignment: .leading, spacing: IU.Step.s6) {
@@ -1766,11 +1887,17 @@ struct UsageTodayFold: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Models: " + models.map { "\($0.name) \(Fmt.tokens($0.value))" }.joined(separator: ", "))
             }
-            if !block.summary.last24.isEmpty {
+            if block.period == .today, !block.summary.last24.isEmpty {
                 VStack(alignment: .leading, spacing: IU.Step.s2) {
-                    Text("By hour, last 24 hours · \(ServiceUsageCard.sessions(block.summary.sessions24))")
+                    Text(UsageRules.chartTitle(.today, sessions24: block.summary.sessions24))
                         .font(IU.Font.l1).foregroundStyle(IU.text3).monospacedDigit()
                     UsageHourStrip(points: block.summary.last24, color: block.tool.color)
+                }
+            } else if block.period != .today, !block.summary.last14.isEmpty {
+                VStack(alignment: .leading, spacing: IU.Step.s2) {
+                    Text(UsageRules.chartTitle(block.period, sessions24: block.summary.sessions24))
+                        .font(IU.Font.l1).foregroundStyle(IU.text3).monospacedDigit()
+                    UsageDayStrip(points: Array(block.summary.last14.suffix(block.period.days)), color: block.tool.color)
                 }
             }
             ReadoutCells(cells: [ReadoutCell(label: "In", value: Fmt.tokens(day.totals.input)),
@@ -1840,6 +1967,39 @@ struct UsageHourStrip: View {
     let color: Color
 
     var body: some View {
+        UsageBarStrip(bars: points.map { ($0.tokens, $0.isNow) }, color: color, labelEvery: 6) { i in
+            i == points.count - 1 ? "now" : ReadoutFormat.current.time(points[i].date)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Tokens by hour, last 24 hours, \(Fmt.tokens(points.last?.tokens ?? 0)) this hour")
+    }
+}
+
+/// Tokens by day over the range (7 or 14 days), drawn as the hour strip is: today in the tool's colour, earlier days
+/// tertiary; weekday labels (every day for 7, every other for 14), the last one "today".
+struct UsageDayStrip: View {
+    let points: [DayPoint]
+    let color: Color
+
+    var body: some View {
+        UsageBarStrip(bars: points.map { ($0.tokens, $0.isToday) }, color: color, labelEvery: points.count > 7 ? 2 : 1) { i in
+            i == points.count - 1 ? "today" : ReadoutFormat.current.weekday(points[i].date)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Tokens by day, last \(points.count) days, \(Fmt.tokens(points.last?.tokens ?? 0)) today")
+    }
+}
+
+/// The bars under a fold's chart title: one per hour or day, the current one in the tool's colour, an empty one left
+/// blank over the baseline, a label every `labelEvery` bars counted back from the last.
+private struct UsageBarStrip: View {
+    let bars: [(tokens: Int, isNow: Bool)]
+    let color: Color
+    let labelEvery: Int
+    let label: (Int) -> String
+
+    var body: some View {
+        let points = bars
         let peak = Double(points.map(\.tokens).max() ?? 0)
         let n = points.count
         VStack(spacing: IU.Step.s2) {
@@ -1860,9 +2020,9 @@ struct UsageHourStrip: View {
             .frame(height: IU.Usage.hourStrip)
             GeometryReader { g in
                 let pitch = g.size.width / CGFloat(max(n, 1))
-                ForEach(Array(points.enumerated()), id: \.offset) { i, p in
-                    if (n - 1 - i) % 6 == 0 {
-                        Text(i == n - 1 ? "now" : ReadoutFormat.current.time(p.date))
+                ForEach(0..<n, id: \.self) { i in
+                    if (n - 1 - i) % labelEvery == 0 {
+                        Text(label(i))
                             .font(IU.Font.l1).foregroundStyle(IU.text3).fixedSize()
                             .position(x: min(g.size.width - IU.Step.s10, max(IU.Step.s12, (CGFloat(i) + 0.5) * pitch)),
                                       y: IU.Size.l1Line / 2)
@@ -1871,7 +2031,5 @@ struct UsageHourStrip: View {
             }
             .frame(height: IU.Size.l1Line)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Tokens by hour, last 24 hours, \(Fmt.tokens(points.last?.tokens ?? 0)) this hour")
     }
 }
