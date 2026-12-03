@@ -12,7 +12,7 @@ export function Mark({ size = 28 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
       <path d="M8 26a16 16 0 0 1 32 0" fill="none" stroke="var(--arc)" strokeWidth="6" strokeLinecap="round" />
-      <rect x="4" y="33" width="40" height="10" rx="5" fill="var(--track)" />
+      <rect x="4" y="33" width="40" height="10" rx="5" fill="var(--logo-track)" />
       <rect x="6" y="35" width="26" height="6" rx="3" fill="var(--signal)" />
     </svg>
   );
