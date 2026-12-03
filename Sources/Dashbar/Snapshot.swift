@@ -161,13 +161,12 @@ enum Snapshot {
                     .environmentObject(store).environment(\.colorScheme, dark ? .dark : .light))
                 controller.sizingOptions = []
                 let window = NSWindow(contentViewController: controller)
-                window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-                window.titlebarAppearsTransparent = true
-                window.titleVisibility = .hidden
+                AppWindow.configureChrome(window)
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                // DASHBAR_APP_HEIGHT renders a taller window, to see a long page whole.
+                // DASHBAR_APP_HEIGHT renders a taller window, to see a long page whole; DASHBAR_APP_WIDTH a narrower one.
                 let height = Double(ProcessInfo.processInfo.environment["DASHBAR_APP_HEIGHT"] ?? "") ?? 760
-                window.setContentSize(NSSize(width: 1100, height: height))
+                let width = Double(ProcessInfo.processInfo.environment["DASHBAR_APP_WIDTH"] ?? "") ?? 1100
+                window.setContentSize(NSSize(width: width, height: height))
                 let host = controller.view
                 if CommandLine.arguments.contains("--onscreen") {
                     // On screen and active for 8 seconds, for `screencapture -l` to catch what only the window server

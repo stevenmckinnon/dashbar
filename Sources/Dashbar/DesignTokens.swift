@@ -416,6 +416,75 @@ extension UI {
     }
 }
 
+extension UI.Instrument {
+    /// The Dashbar window (the mock's window Spec). It adds no type, colour, hairline or radius of the panel's beyond the
+    /// page title and the sidebar's surface: every other value is a width, a height or a placement.
+    enum Window {
+        /// 1,100 × 760 opened; never smaller than 980 × 640.
+        static let size = CGSize(width: 1100, height: 760)
+        static let minimum = CGSize(width: 980, height: 640)
+        static let sidebarWidth: CGFloat = 220
+        /// The toolbar, and the traffic lights' row above the sidebar's filter.
+        static let toolbarHeight: CGFloat = 52
+        /// The page's side margin (the panel's gutter is 16).
+        static let margin: CGFloat = 24
+        /// The page title: the macOS window-title size, the only new type size.
+        static let title: CGFloat = 15
+        static let titleFont = SwiftUI.Font.system(size: title, weight: .semibold)
+        /// Pages whose content is one list keep it to this width; the readout above runs the page's width.
+        static let column: CGFloat = 720
+        /// The widest the page's content gets on a very wide window.
+        static let pageMax: CGFloat = 1240
+
+        // The sidebar
+        /// One step off the page surface.
+        static let sidebar = Color(light: .init(hex: 0xF1F0EC), dark: .init(hex: 0x19191B))
+        static let sidebarRow: CGFloat = 28
+        static let sidebarInset: CGFloat = 10
+        static let sidebarRowPadding: CGFloat = 8
+        static let sidebarRadius: CGFloat = 6
+        static let sidebarIcon: CGFloat = 14
+        static let stateDot: CGFloat = 6
+        static let filterHeight: CGFloat = 28
+        /// Above a sidebar section's label.
+        static let sectionTop: CGFloat = 16
+        static let footerHeight: CGFloat = 44
+
+        // The Overview table
+        static let columnHeader: CGFloat = 22
+        static let columnGap: CGFloat = 8
+        static let agentColumn: CGFloat = 84
+        static let forColumn: CGFloat = 64
+        static let contextColumn: CGFloat = 64
+        static let subagentsColumn: CGFloat = 72
+        static let serverColumn: CGFloat = 64
+        static let cpuColumn: CGFloat = 52
+        static let memoryColumn: CGFloat = 72
+        static let energyColumn: CGFloat = 60
+        /// The least the Workspace column keeps before Energy, then CPU, give way.
+        static let workspaceMin: CGFloat = 180
+        /// The context column's small level line.
+        static let contextLine: CGFloat = 40
+        static let contextLineHeight: CGFloat = 2
+        /// A prompt under its row starts this far in, past the number and the glyph.
+        static let promptIndent: CGFloat = 42
+
+        // Under the table
+        /// Between the plan limits' columns, and between them and Today.
+        static let lowerGap: CGFloat = 24
+        static let todayWidth: CGFloat = 232
+        /// The narrowest a compact runway gets before Plan limits drops to one column.
+        static let runwayMin: CGFloat = 264
+        static let todayLine: CGFloat = 24
+
+        // Usage's range control
+        static let rangeHeight: CGFloat = 22
+        static let rangeSegment: CGFloat = 44
+        static let shareLine: CGFloat = 64
+        static let dayStrip: CGFloat = 40
+    }
+}
+
 extension Color {
     /// A colour that follows the appearance it is rendered in.
     init(light: NSColor, dark: NSColor) {

@@ -140,15 +140,17 @@ private struct UsageLink: View {
     }
 }
 
-/// One account's runway, or its note.
-private struct OverviewLimitView: View {
+/// One account's runway, or its note. The Dashbar window's Overview draws its runways with it too.
+struct OverviewLimitView: View {
     @EnvironmentObject var store: Store
     let row: OverviewLimitRow
     let now: Date
+    /// The window's narrower columns: the reset said shorter (`ReadoutRules.compactReset`).
+    var compact = false
 
     var body: some View {
         if let limit = row.limit {
-            if let m = row.runway(store, now: now) {
+            if let m = row.runway(store, now: now).map({ shortened($0, limit) }) {
                 RunwayBlock(title: RunwayTitle(tool: row.tool, name: row.name, window: PlanStrip.shortLabel(limit),
                                                usedPercent: Int(max(0, limit.usedPercent).rounded()), tone: tone(m)),
                             runway: Runway(points: m.points.map { RunwayPoint(elapsed: $0.x, used: $0.y) }, now: m.current.x,
@@ -165,6 +167,13 @@ private struct OverviewLimitView: View {
         } else if let note = row.note {
             noteView(note)
         }
+    }
+
+    private func shortened(_ m: RunwayModel, _ limit: RateLimit) -> RunwayModel {
+        guard compact else { return m }
+        var m = m
+        m.resetText = ReadoutRules.compactReset(m.resetText, resetsAt: limit.resetsAt, now: now)
+        return m
     }
 
     private func tone(_ m: RunwayModel) -> RunwayTone {

@@ -221,6 +221,8 @@ struct OverviewPromptBlock: View {
     @ObservedObject var keys: OverviewKeys
     let several: Bool
     let now: Date
+    /// The Dashbar window: the buttons sit beside the command instead of under it.
+    var wide = false
 
     private var ringed: Bool { keys.focus.isRinged(prompt.id) }
     private var hints: Bool { keys.focus.showsKeyHints(prompt.id) }
@@ -270,6 +272,28 @@ struct OverviewPromptBlock: View {
     // MARK: Permission
 
     @ViewBuilder private func permission(_ r: PermissionRequest) -> some View {
+        if wide {
+            HStack(alignment: .center, spacing: T.Step.s12) {
+                commandBox(r)
+                permissionButtons(r).fixedSize()
+            }
+            if let note = r.omittedNote {
+                Text(note).font(T.Font.l2Medium).foregroundStyle(T.text).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, T.Step.s4)
+            }
+        } else {
+            commandBox(r)
+            if let note = r.omittedNote {
+                Text(note).font(T.Font.l2Medium).foregroundStyle(T.text).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, T.Step.s4)
+            }
+            permissionButtons(r)
+                .padding(.top, T.Step.s6)
+        }
+    }
+
+    /// The command on the inset fill with its reason, and "Show all" while it is cut short.
+    @ViewBuilder private func commandBox(_ r: PermissionRequest) -> some View {
         let detail = r.shownDetail
         let clamped = detail.map(PromptFocus.clamps) ?? false
         let open = !clamped || keys.focus.isExpanded(r.id)
@@ -292,11 +316,13 @@ struct OverviewPromptBlock: View {
         .padding(.horizontal, T.Step.s8).padding(.vertical, T.Step.s6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: T.Radius.command, style: .continuous).fill(T.inset))
-        if let note = r.omittedNote {
-            Text(note).font(T.Font.l2Medium).foregroundStyle(T.text).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, T.Step.s4)
-        }
-        HStack(spacing: T.Step.s6) {
+    }
+
+    /// Allow once, Deny, and Open session on the right.
+    private func permissionButtons(_ r: PermissionRequest) -> some View {
+        let clamped = r.shownDetail.map(PromptFocus.clamps) ?? false
+        let open = !clamped || keys.focus.isExpanded(r.id)
+        return HStack(spacing: T.Step.s6) {
             InstrumentPill(title: "Allow once", key: hints ? "⏎" : nil, style: .filled) {
                 OverviewActions.perform(keys.focus.activateAllow(r.id, now: Date()), store: store, keys: keys, prompts: [prompt])
             }
@@ -309,7 +335,6 @@ struct OverviewPromptBlock: View {
             Spacer(minLength: T.Step.s6)
             openSession
         }
-        .padding(.top, T.Step.s6)
     }
 
     /// The command in SF Mono: two lines and an ellipsis while cut short, every character once shown; a very long one
@@ -348,6 +373,24 @@ struct OverviewPromptBlock: View {
     // MARK: Waiting in the session
 
     @ViewBuilder private func waiting(_ s: LiveSession) -> some View {
+        if wide {
+            HStack(alignment: .center, spacing: T.Step.s12) {
+                waitingBox(s)
+                InstrumentPill(title: "Open session", key: hints ? "⌘O" : nil) { OverviewActions.openSession(prompt, store: store) }
+                    .help(OpenSession.hint(s))
+            }
+        } else {
+            waitingBox(s)
+            HStack(spacing: T.Step.s6) {
+                InstrumentPill(title: "Open session", key: hints ? "⌘O" : nil) { OverviewActions.openSession(prompt, store: store) }
+                    .help(OpenSession.hint(s))
+                Spacer(minLength: 0)
+            }
+            .padding(.top, T.Step.s6)
+        }
+    }
+
+    private func waitingBox(_ s: LiveSession) -> some View {
         VStack(alignment: .leading, spacing: T.Step.s2) {
             Text(s.waitingSentence).font(T.Font.l2Medium).foregroundStyle(T.text).lineLimit(2)
             Text("Answer it in the session.").font(T.Font.l2).foregroundStyle(T.text2)
@@ -355,12 +398,6 @@ struct OverviewPromptBlock: View {
         .padding(.horizontal, T.Step.s8).padding(.vertical, T.Step.s6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: T.Radius.command, style: .continuous).fill(T.inset))
-        HStack(spacing: T.Step.s6) {
-            InstrumentPill(title: "Open session", key: hints ? "⌘O" : nil) { OverviewActions.openSession(prompt, store: store) }
-                .help(OpenSession.hint(s))
-            Spacer(minLength: 0)
-        }
-        .padding(.top, T.Step.s6)
     }
 
     private var openSession: some View {

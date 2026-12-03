@@ -48,7 +48,22 @@ final class AppWindow: NSObject, NSWindowDelegate {
     static let shared = AppWindow()
     /// "Keep on top". The key dates from when this window was the narrow popout.
     static let floatKey = "popoutFloat"
-    static let minimumSize = NSSize(width: 860, height: 540)
+    /// Where the Overview table has dropped Energy, then CPU, and every page still fits without clipping.
+    static let minimumSize = NSSize(width: UI.Instrument.Window.minimum.width, height: UI.Instrument.Window.minimum.height)
+
+    /// The window's chrome: a transparent title bar 52 tall (an empty unified toolbar), so the traffic lights sit
+    /// centred in the sidebar's top row and the page's toolbar draws itself under the title bar. Shared with the
+    /// `--app` snapshot, so renders show the same chrome.
+    static func configureChrome(_ window: NSWindow) {
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        let toolbar = NSToolbar(identifier: "DashbarWindow")
+        toolbar.displayMode = .iconOnly
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+    }
 
     let model = AppWindowModel()
     private var window: NSWindow?
@@ -103,13 +118,11 @@ final class AppWindow: NSObject, NSWindowDelegate {
         // SwiftUI resets the window's minimum to zero, so it could be dragged down to the traffic lights.
         host.sizingOptions = [.minSize]
         let window = NSWindow(contentViewController: host)
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        Self.configureChrome(window)
         window.title = BuildInfo.appName
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.setContentSize(NSSize(width: 1080, height: 720))
+        window.setContentSize(UI.Instrument.Window.size)
         if !window.setFrameAutosaveName("DashbarWindow") { window.center() }
         // A frame saved while there was no minimum can be smaller than it.
         let saved = window.contentRect(forFrameRect: window.frame).size

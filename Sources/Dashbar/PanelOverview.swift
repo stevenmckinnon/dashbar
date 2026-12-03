@@ -200,8 +200,8 @@ struct InstrumentReadout: View {
 }
 
 /// A log or session format Dashbar can no longer read: one red line under the readout (it wraps, never truncates), its
-/// first sentence, with the rest behind "Details".
-private struct WarningLine: View {
+/// first sentence, with the rest behind "Details". The Dashbar window's Overview shows it under its readout too.
+struct WarningLine: View {
     let text: String
     @State private var open = false
 

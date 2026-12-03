@@ -1036,3 +1036,138 @@ extension ReadoutRules {
         }
     }
 }
+
+// MARK: - The Dashbar window: its sidebar, table and Today column
+
+extension ReadoutRules {
+    enum WindowWords {
+        static let filter = "Filter"
+        static let workspaces = "Workspaces"
+        static let noneRunning = "None running"
+        static let noneMatch = "None match"
+        static let planLimits = "Plan limits"
+        static let today = "Today"
+        static let usageLink = "Usage ›"
+        static let historyLink = "History ›"
+        static let noAgent = "no agent"
+        /// The Overview table's column titles after "#" and the Workspace column.
+        static let agent = "Agent", forTime = "For", context = "Context", subagents = "Subagents", server = "Server"
+        static let cpu = "CPU", memory = "Memory", energy = "Energy"
+        static let byWorkspace = "Workspaces", byModel = "Models", byAccount = "Accounts"
+        static let whereItWent = "Where it went"
+    }
+
+    /// The Overview table's Workspace column title: "Workspace · 6 · 7 sessions".
+    static func windowTableHeading(workspaces: Int, sessions: Int) -> String {
+        "Workspace · \(workspaces) · \(sessions) \(sessions == 1 ? "session" : "sessions")"
+    }
+
+    /// Which of the window table's optional columns fit: Energy goes first, then CPU, so the Workspace column keeps at
+    /// least `minWorkspace` points. `fixed` is every other column's width with its gap; `cpu` and `energy` theirs.
+    static func windowColumns(content: Double, fixed: Double, cpu: Double, energy: Double,
+                              minWorkspace: Double) -> (cpu: Bool, energy: Bool) {
+        if content - fixed - cpu - energy >= minWorkspace { return (true, true) }
+        if content - fixed - cpu >= minWorkspace { return (true, false) }
+        return (false, false)
+    }
+
+    /// The Agent column's second line: the app the lead agent runs in, or the workspace's other agents ("+ Codex, idle"
+    /// for one, "+ 2 idle" when they share a state, "+ 2 more" otherwise). Each other agent is (tool name, state word).
+    static func windowAgentNote(host: String?, others: [(tool: String, state: String)]) -> String? {
+        guard let first = others.first else { return host }
+        if others.count == 1 { return "+ \(first.tool), \(first.state)" }
+        if others.allSatisfy({ $0.state == first.state }) { return "+ \(others.count) \(first.state)" }
+        return "+ \(others.count) more"
+    }
+
+    /// An agent's state in the Agent column's note: "needs you", "working", "idle" (a recent finish is idle there).
+    static func agentStateWord(_ s: OverviewInput.AgentState) -> String {
+        switch s {
+        case .needsYou: return "needs you"
+        case .working: return "working"
+        case .finished, .idle: return "idle"
+        }
+    }
+
+    /// The Subagents column: "3" with "running", and "+1 done" under it; nil when there are none either way.
+    static func windowSubagents(running: Int, done: Int) -> (value: String, unit: String, note: String?)? {
+        switch (running, done) {
+        case (0, 0): return nil
+        case (0, _): return ("\(done)", "done", nil)
+        default: return ("\(running)", "running", done > 0 ? "+\(done) done" : nil)
+        }
+    }
+
+    /// The Server column: one port to open, "12 ports" for more, or nothing.
+    static func windowServer(ports: [Int]) -> (port: Int?, text: String?) {
+        switch ports.count {
+        case 0: return (nil, nil)
+        case 1: return (ports[0], nil)
+        default: return (nil, "\(ports.count) ports")
+        }
+    }
+
+    /// A workspace's figure in the sidebar: how long it has waited ("34s", "2 · 34s" with two prompts), how long it has
+    /// run ("4:09"), or its ports when nothing runs (":5173", ":8080 +11").
+    static func sidebarValue(_ g: OverviewRules.Group, prompts: Int, since: Date?, ports: [Int], now: Date) -> String {
+        switch g {
+        case .needsYou:
+            let wait = since.map { Fmt.span(Int(now.timeIntervalSince($0))) } ?? ""
+            return prompts > 1 ? "\(prompts) · \(wait)" : wait
+        case .working:
+            return since.map { Words.clock(now.timeIntervalSince($0)) } ?? ""
+        case .justFinished, .idle:
+            guard let first = ports.first else { return "" }
+            return ":\(first)" + (ports.count > 1 ? " +\(ports.count - 1)" : "")
+        }
+    }
+
+    /// A compact runway's reset, for the window's two columns of plan limits: "resets in 2h 11m" within a day,
+    /// "resets Sun 12:31" after (the full "resets 16:43 · in 2h 11m" stays in the panel and on Usage). Empty stays empty
+    /// (the verdict already says when it resets).
+    static func compactReset(_ full: String, resetsAt: Date?, now: Date, format: ReadoutFormat = .current) -> String {
+        guard !full.isEmpty, let resetsAt else { return full }
+        let left = resetsAt.timeIntervalSince(now)
+        if left < 86400 { return "resets in \(Words.minutes(left))" }
+        return "resets \(format.dayAndTime(resetsAt))"
+    }
+
+    /// The window's Overview "Today" column.
+    struct TodayInput {
+        var tokens = 0
+        var sessions = 0
+        /// Nil leaves the line out (cost hidden in Settings).
+        var cost: Double? = nil
+        var subagentShare: Double? = nil
+        var servers = 0
+        var serverMemory: UInt64 = 0
+        /// Nil until the clean-up scan has measured.
+        var rebuildable: UInt64? = nil
+        /// The largest folder, named as the Clean-up tab names it ("Xcode") with its size.
+        var largest: (name: String, size: UInt64)? = nil
+    }
+
+    enum TodayLine: Equatable { case tokens, cost, subagents, servers, rebuildable }
+
+    /// One line each: tokens (with the sessions), the estimated cost, the subagents' share, the dev servers (with their
+    /// memory) and what can be rebuilt (with the largest). A figure not known yet is a dash, never a zero.
+    static func windowToday(_ t: TodayInput) -> [(line: TodayLine, cell: Readout.Cell)] {
+        var out: [(line: TodayLine, cell: Readout.Cell)] = []
+        let (v, u) = Words.splitUnit(Fmt.tokens(t.tokens))
+        out.append((.tokens, Readout.Cell(label: "Tokens", value: v, unit: u,
+                                         note: "\(t.sessions) \(t.sessions == 1 ? "session" : "sessions")")))
+        if let cost = t.cost { out.append((.cost, Readout.Cell(label: "Estimated cost", value: "≈ " + Fmt.usd(cost)))) }
+        out.append((.subagents, t.subagentShare.map { Readout.Cell(label: "Subagents' share", value: "\(Int(($0 * 100).rounded()))", unit: "%") }
+                    ?? Readout.Cell(label: "Subagents' share", value: "—")))
+        out.append((.servers, Readout.Cell(label: "Servers ›", value: t.servers == 0 ? "None" : "\(t.servers)",
+                                          note: t.servers > 0 && t.serverMemory > 0 ? Fmt.bytes(t.serverMemory) : nil)))
+        if let r = t.rebuildable {
+            let (rv, ru) = Fmt.bytesSplit(r)
+            out.append((.rebuildable, Readout.Cell(label: "Rebuildable ›", value: r == 0 ? "None" : rv, unit: r == 0 ? nil : ru,
+                                                   note: r == 0 ? nil : t.largest.map { "\($0.name) \(Fmt.diskBytes($0.size))" })))
+        } else {
+            out.append((.rebuildable, Readout.Cell(label: "Rebuildable ›", value: "—")))
+        }
+        return out
+    }
+}
