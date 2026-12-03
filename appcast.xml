@@ -3,6 +3,23 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.15.0</title>
+            <pubDate>Thu, 03 Dec 2026 18:09:40 +0000</pubDate>
+            <sparkle:version>336</sparkle:version>
+            <sparkle:shortVersionString>0.15.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- A new design for the panel and the window. Every tab now opens with one sentence and one large figure that say what matters ("One agent working. Nothing needs you."), and the lists under it are plain rows, with no cards.
+- Overview is ordered by what needs you: Needs you, Working, Just finished, then Idle. Each row shows the project, what the session is on, and how long.
+- Plan limits are drawn as runways: the line is what you've used across the window, the dashes are where your current rate leads, and the dotted line is 100%. Under each, a verdict in words, such as "On course · about 66% at reset" or "Runs out at 16:03 · 40m before reset".
+- Usage has a block per tool, with its limits and a Today row that opens into hours. Switch the range to 7 or 14 days to see days.
+- Clean-up: tick folders and move them to the Trash together, after one confirmation. The Move to Trash bar stays in view under the list.
+- The keyboard works throughout the panel, and the footer shows the keys: ↑ ↓ to select, Return to open, 1 to 5 for the tabs, ⌘K to filter. With a permission prompt ringed, Return allows once and Delete denies. In Clean-up, Space ticks a folder and Delete moves the ticked ones.
+- The window has the same design, on every page.
+- Clicking a session now brings forward its own tab in Terminal, iTerm2 or Ghostty, not just the app. macOS asks once per terminal whether Dashbar may control it; Dashbar only selects the tab and never reads or types anything.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.15.0/Dashbar-0.15.0.dmg" length="12763570" type="application/octet-stream" sparkle:edSignature="YIo6m/NRX+/MUfIY8AC9/CMcOAXyLKGTe5b1dBKwAuKYFC25OpX6egIeJ8KeGIHuJn2MuNlIxcBAQwD/NRIHAw=="/>
+        </item>
+        <item>
             <title>0.14.0</title>
             <pubDate>Wed, 02 Dec 2026 22:38:06 +0000</pubDate>
             <sparkle:version>287</sparkle:version>
@@ -23,19 +40,6 @@
 - Extra usage now shows what you've spent of your monthly cap, such as "£10.80 of £40.00", beside the percentage.
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.13.0/Dashbar-0.13.0.dmg" length="10966596" type="application/octet-stream" sparkle:edSignature="bKNao03kafc3hwbQHkMb02uCbuq0B+H9ul8gEJJ+27CCENYZ0n8pG1wbifNYylbTTCkJD0zfz+6Xe6mVLrZjAg=="/>
-        </item>
-        <item>
-            <title>0.12.1</title>
-            <pubDate>Sun, 22 Nov 2026 14:06:57 +0000</pubDate>
-            <sparkle:version>280</sparkle:version>
-            <sparkle:shortVersionString>0.12.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- Going back to a session now opens the session itself, not just its app: in Orca, that session's workspace; in T3 Code, its thread; in the Claude app, its Code conversation. Click a session, a notification or the island, or press the jump shortcut. If an app doesn't take the link, it still comes forward as before.
-- Workspaces get a button for the app their agent runs in, such as Orca, T3 Code or the Claude app, beside the editor and terminal ones. In the panel's Now card it shows when the card has more than one session; with one, clicking the session does the same.
-- Sessions in Orca's terminal panes are now recognised as Orca's. Before, clicking one did nothing useful.
-- Small polish on the action tiles: the icons read as one size, and a session's hover highlight has room around its text.
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.12.1/Dashbar-0.12.1.dmg" length="10860392" type="application/octet-stream" sparkle:edSignature="8DMQZzYU25Z6N79auU7Fte9YkVAGMJIQVrG6Jpfqp2/leIxT+bR3IP7XJseUe+1g90lzhWC/hangKEF5HOMBCg=="/>
         </item>
     </channel>
 </rss>
