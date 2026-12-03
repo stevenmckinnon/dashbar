@@ -140,12 +140,14 @@ struct SessionDots: View {
     static func color(_ state: State) -> Color {
         switch state {
         case .waiting: return UI.attention
-        case .working: return .green
+        case .working: return UI.working
         case .idle: return Color.secondary.opacity(0.5)   // as StatusDot draws an idle session
         }
     }
 }
 
+/// A summary figure with its label above the surface, as every section's label sits (`SectionHeader`): the label and
+/// its badge or detail in the label row, the figure and a small picture inside.
 struct Tile<Accessory: View>: View {
     let title: String
     let badge: String?
@@ -161,22 +163,13 @@ struct Tile<Accessory: View>: View {
     var detail: [String]? = nil
     @ViewBuilder var accessory: Accessory
 
+    /// The figure's line: the numeral's height, so tiles with and without a picture stay level.
+    private static var figureHeight: CGFloat { UI.Size.numeral + UI.Space.s }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title).font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(selected ? .primary : .secondary)
-                    .fixedSize()
-                Spacer(minLength: 2)
-                if let badge { Text(badge).font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(badgeTint).lineLimit(1) }
-                else if let detail, !detail.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        ForEach(detail, id: \.self) { Text($0).lineLimit(1).fixedSize() }
-                        Color.clear.frame(width: 0, height: 0)
-                    }
-                    .font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
-                }
-            }
-            HStack(alignment: .lastTextBaseline, spacing: 2) {
+        VStack(alignment: .leading, spacing: UI.labelGap) {
+            SectionHeader(title: title) { note }
+            HStack(alignment: .lastTextBaseline, spacing: UI.Space.xxs) {
                 Text(value)
                     .font(.system(size: UI.Size.numeral, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(quiet ? AnyShapeStyle(UI.textSecondary) : AnyShapeStyle(.primary))
@@ -184,13 +177,27 @@ struct Tile<Accessory: View>: View {
                 if let unit, !unit.isEmpty {
                     Text(unit).font(.system(size: UI.Size.caption, weight: .semibold)).foregroundStyle(UI.textSecondary).fixedSize()
                 }
-                Spacer(minLength: 6)
-                accessory.frame(maxWidth: accessoryWidth, maxHeight: 16, alignment: .bottomTrailing)
+                Spacer(minLength: UI.Space.xs + UI.Space.xxs)
+                accessory.frame(maxWidth: accessoryWidth, maxHeight: UI.Space.l, alignment: .bottomTrailing)
             }
+            .frame(minHeight: Self.figureHeight)
+            .padding(UI.cardPadding)
+            .frame(minWidth: UI.column, maxWidth: .infinity, alignment: .leading)
+            .surface(selected: selected)
         }
-        .padding(.horizontal, 11).padding(.vertical, 10)
-        .frame(minWidth: UI.column, maxWidth: .infinity, minHeight: 66, maxHeight: 66, alignment: .topLeading)
-        .surface(selected: selected)
         .contentShape(Rectangle())
+    }
+
+    /// The badge ("1 needs you", in its state's colour), or else the quiet detail that fits.
+    @ViewBuilder private var note: some View {
+        if let badge {
+            Text(badge).font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(badgeTint).lineLimit(1)
+        } else if let detail, !detail.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                ForEach(detail, id: \.self) { Text($0).lineLimit(1).fixedSize() }
+                Color.clear.frame(width: 0, height: 0)
+            }
+            .font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
+        }
     }
 }

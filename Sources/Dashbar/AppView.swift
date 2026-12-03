@@ -107,18 +107,18 @@ private struct AppSidebar: View {
 private struct WorkspaceSidebarRow: View {
     let workspace: Workspace
     var body: some View {
-        HStack(spacing: 8) {
-            Monogram(name: workspace.name, root: workspace.root, active: false, size: 18)
+        HStack(spacing: UI.Space.s) {
+            Monogram(name: workspace.name, root: workspace.root, active: false, size: WindowUI.sidebarIcon)
             Text(workspace.name).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 4)
+            Spacer(minLength: UI.Space.xs)
             if workspace.isWaiting {
                 // A shape, not only a colour, as on the menu bar item: the hand for "needs you", the dot for working.
-                Image(systemName: "hand.raised.fill").font(.system(size: 9, weight: .semibold)).foregroundStyle(UI.attention)
-                    .frame(width: 12, height: 12)
+                Image(systemName: "hand.raised.fill").font(.system(size: UI.Size.micro, weight: .semibold)).foregroundStyle(UI.attention)
+                    .frame(width: UI.Space.m, height: UI.Space.m)
                     .accessibilityHidden(true)
             } else if workspace.isBusy {
                 StatusDot(active: true, size: 6)
-                    .frame(width: 12, height: 12)
+                    .frame(width: UI.Space.m, height: UI.Space.m)
             } else if let port = workspace.ports.first {
                 Text(verbatim: ":" + String(port)).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
             }
@@ -135,7 +135,7 @@ private struct SidebarSearch: View {
     var focused: FocusState<Bool>.Binding
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: UI.Space.xs + UI.Space.xxs) {
             Image(systemName: "magnifyingglass").font(.system(size: UI.Size.body)).foregroundStyle(UI.textSecondary)
             TextField("Filter", text: $query)
                 .textFieldStyle(.plain)
@@ -144,8 +144,8 @@ private struct SidebarSearch: View {
                 .onExitCommand { query = "" }
             if query.isEmpty {
                 Text("⌘K").font(.system(size: UI.Size.micro, weight: .medium, design: .rounded)).foregroundStyle(UI.textSecondary)
-                    .padding(.horizontal, 5).padding(.vertical, 1.5)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.15)))
+                    .padding(.horizontal, UI.Field.keyCapHorizontal).padding(.vertical, UI.Field.keyCapVertical)
+                    .overlay(RoundedRectangle(cornerRadius: UI.keyCapRadius).strokeBorder(UI.strokeKeyCap))
             } else {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(UI.textSecondary) }
                     .buttonStyle(PressStyle())
@@ -153,10 +153,10 @@ private struct SidebarSearch: View {
                     .accessibilityLabel("Clear filter")
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.horizontal, UI.Space.m).padding(.vertical, UI.Space.s)
         .modifier(SearchFieldSurface())
-        .padding(.horizontal, 10)
-        .padding(.top, 8).padding(.bottom, 10)
+        .padding(.horizontal, UI.Field.horizontal)
+        .padding(.top, UI.Space.s).padding(.bottom, UI.Field.horizontal)
     }
 }
 
@@ -165,13 +165,13 @@ private struct SidebarFooter: View {
     @ObservedObject private var updater = Updater.shared
 
     var body: some View {
-        HStack(spacing: 7) {
-            BrandMarkView(size: 16)
+        HStack(spacing: UI.Header.spacing) {
+            BrandMarkView(size: UI.Space.l)
             Text("Dashbar").font(.system(size: UI.Size.body, weight: .semibold))
             if BuildInfo.isLocal {
                 Text("Local").font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textSecondary)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Capsule().fill(Color.primary.opacity(0.1)))
+                    .padding(.horizontal, UI.Pill.horizontal).padding(.vertical, UI.Space.xxs)
+                    .background(Capsule().fill(UI.fillSelected))
             }
             Spacer()
             Menu {
@@ -195,11 +195,37 @@ private struct SidebarFooter: View {
             .help("Settings")
             .accessibilityLabel("Settings")
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.horizontal, UI.Space.l).padding(.vertical, UI.Space.m)
     }
 }
 
 // MARK: - Detail
+
+/// The Dashbar window's own measures, built on the panel's tokens (`UI`). The window has room the panel doesn't: wider
+/// margins, a page title, and on History a heading over several labelled sections.
+enum WindowUI {
+    /// The detail pane's side and bottom margins.
+    static let margin: CGFloat = UI.Space.xl + UI.Space.xs
+    /// A page's title in the header, and a workspace's name there.
+    static let pageTitle: CGFloat = 20
+    /// A heading over several labelled sections (History's "Plan limits"): between the page title and a section label
+    /// (`UI.Size.body`), so the two levels never compete.
+    static let groupTitle: CGFloat = 16
+    /// From a group heading to its first section's label: closer than `groupGap`, so the heading reads with what follows.
+    static let headingGap: CGFloat = UI.Space.s
+    /// Between one group of sections and the next heading: wider than `UI.sectionGap`, so groups read as groups.
+    static let groupGap: CGFloat = UI.Space.xl + UI.Space.m
+    /// Between side-by-side columns inside one card (History's 5-hour and Weekly).
+    static let columnGap: CGFloat = UI.Space.xl + UI.Space.xs
+    /// The narrowest a card may get in a grid of cards before the grid drops a column.
+    static let gridMinimum: CGFloat = 290
+    /// A workspace's tile in the sidebar, and on its page's header.
+    static let sidebarIcon: CGFloat = 18
+    static let identityIcon: CGFloat = 40
+
+    /// A grid of sibling cards: `UI.gap` between them, as between any surfaces of one section.
+    static var grid: [GridItem] { [GridItem(.adaptive(minimum: gridMinimum), spacing: UI.gap, alignment: .top)] }
+}
 
 private struct AppDetail: View {
     @EnvironmentObject var store: Store
@@ -209,14 +235,14 @@ private struct AppDetail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: UI.gap) {
+            VStack(alignment: .leading, spacing: UI.sectionGap) {
                 if let notice = store.notice {
-                    NoticeBanner(text: notice) { store.notice = nil }.padding(.bottom, 4)
+                    NoticeBanner(text: notice) { store.notice = nil }
                 }
                 content
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 24)
+            .padding(.horizontal, WindowUI.margin)
+            .padding(.bottom, WindowUI.margin)
             .frame(maxWidth: maxWidth, alignment: .topLeading)
             .frame(maxWidth: .infinity)
             .id(page)   // each page opens scrolled to the top
@@ -233,24 +259,24 @@ private struct AppDetail: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: UI.Space.m) {
             switch page {
             case .tab(let t):
-                Text(t.title).font(.system(size: 20, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                PageTitle(text: t.title)
             case .history:
-                Text("History").font(.system(size: 20, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                PageTitle(text: "History")
             case .workspace(let root):
                 if let w = store.workspaces.first(where: { $0.root == root }) {
                     WorkspaceIdentity(workspace: w, usage: store.workspaceUsage[root])
                 } else {
-                    Text(URL(fileURLWithPath: root).lastPathComponent).font(.system(size: 20, weight: .semibold))
+                    PageTitle(text: URL(fileURLWithPath: root).lastPathComponent)
                 }
             }
-            Spacer(minLength: 12)
+            Spacer(minLength: UI.Space.m)
             LiveControls(buttons: false)
             HeaderButtons()
         }
-        .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 14)
+        .padding(.horizontal, WindowUI.margin).padding(.top, UI.Space.s).padding(.bottom, UI.Space.l)
         .frame(maxWidth: maxWidth)
         .frame(maxWidth: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -274,14 +300,22 @@ private struct AppDetail: View {
     }
 }
 
+private struct PageTitle: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.system(size: WindowUI.pageTitle, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// Pause, refresh and pin as one group: a glass capsule on macOS 26 and later, like a toolbar's buttons there.
 private struct HeaderButtons: View {
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: UI.Space.xs) {
             LiveButtons()
             PinButton()
         }
-        .padding(.horizontal, 5).padding(.vertical, 3)
+        .padding(.horizontal, UI.Space.xs).padding(.vertical, UI.TabTrack.inset)
         .modifier(GlassCapsule())
     }
 }
@@ -308,79 +342,118 @@ private struct PinButton: View {
 
 // MARK: - Pages
 
+/// The summary tiles, then the workspaces grouped by state as the panel groups them (Needs you, Working, Just finished,
+/// Idle: `Store.workspaceGroups`), each group a grid of cards under its label. With a filter, one flat "Workspaces" grid.
 private struct OverviewPage: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var settings = AppSettings.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let query: String
     let select: (AppPage) -> Void
 
     var body: some View {
-        let workspaces = store.workspaces.filter { $0.matches(query) }
         if let warning = store.formatWarning { NoticeBanner(text: warning, dismiss: nil) }
         TileRow { select(.tab($0)) }
-        if query.isEmpty, !store.permissionRequests.isEmpty {
-            SectionTitle(text: "Needs you", count: store.permissionRequests.count).padding(.top, 10)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 290), spacing: UI.gap, alignment: .top)], spacing: UI.gap) {
-                ForEach(store.permissionRequests) { PermissionPrompt(request: $0, showsProject: true) }
-            }
-        }
-        SectionTitle(text: "Workspaces", count: workspaces.count).padding(.top, 10)
-        if workspaces.isEmpty {
-            EmptyRow(text: store.workspaces.isEmpty
-                     ? "No agents or dev servers running. Start Claude Code or a dev server and it shows up here."
-                     : "No workspaces match “\(query)”")
-                .padding(UI.cardPadding).surface()
-        } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 290), spacing: UI.gap, alignment: .top)], spacing: UI.gap) {
-                ForEach(workspaces) { w in
-                    WorkspaceCard(workspace: w, usage: store.workspaceUsage[w.root]) { select(.workspace(w.root)) }
-                }
-            }
-        }
+        if query.isEmpty { grouped } else { filtered }
         let others = AgentChips.items(store.otherAgents, sessions: store.sessions)
         if !others.isEmpty, query.isEmpty {
-            AgentChips(items: others).padding(.horizontal, 4)
+            // Under the groups, on the labels' edge, as in the panel.
+            AgentChips(items: others).padding(.horizontal, UI.cardPadding)
         }
-        if !store.looseServers.isEmpty { ServersCard(query: query).padding(.top, 10) }
-        if settings.showWidgets, query.isEmpty, !store.claude.last24.isEmpty, store.claude.warning == nil { WidgetRow().padding(.top, 10) }
+        if !store.looseServers.isEmpty { ServersCard(query: query) }
+        if settings.showWidgets, query.isEmpty, !store.claude.last24.isEmpty, store.claude.warning == nil { WidgetRow() }
     }
-}
 
-private struct SectionTitle: View {
-    let text: String
-    var count: Int?
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(text).font(.system(size: UI.Size.emphasis, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            if let count, count > 0 {
-                Text("\(count)").font(.system(size: UI.Size.emphasis).monospacedDigit()).foregroundStyle(UI.textSecondary)
+    /// Every permission prompt sits in the Needs you group, above its workspaces' cards; one whose workspace isn't
+    /// listed still gets a Needs you section of its own, so no prompt is ever off screen.
+    @ViewBuilder private var grouped: some View {
+        let groups = store.workspaceGroups
+        let prompts = store.permissionRequests
+        let hasNeedsYou = groups.contains { $0.group == .needsYou }
+        if groups.isEmpty && prompts.isEmpty {
+            section(title: "Workspaces", count: nil) {
+                EmptyRow(text: "No agents or dev servers running. Start Claude Code or a dev server and it shows up here.")
+                    .padding(UI.cardPadding).surface()
             }
         }
-        .padding(.horizontal, 4)
+        if !prompts.isEmpty, !hasNeedsYou {
+            section(title: OverviewRules.Group.needsYou.title, count: prompts.count) { promptGrid(prompts) }
+        }
+        VStack(alignment: .leading, spacing: UI.sectionGap) {
+            ForEach(groups) { g in
+                section(title: g.group.title, count: g.workspaces.count) {
+                    if g.group == .needsYou, !prompts.isEmpty { promptGrid(prompts) }
+                    cardGrid(g.workspaces, showsState: false)
+                }
+                .transition(.opacity)
+            }
+        }
+        // A workspace moving between groups fades across, keyed on which workspace is in which group (as the panel).
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2),
+                   value: groups.flatMap { g in g.workspaces.map { "\(g.group.rawValue):\($0.root)" } })
+    }
+
+    @ViewBuilder private var filtered: some View {
+        let workspaces = store.workspaces.filter { $0.matches(query) }
+        section(title: "Workspaces", count: workspaces.count) {
+            if workspaces.isEmpty {
+                EmptyRow(text: store.workspaces.isEmpty
+                         ? "No agents or dev servers running. Start Claude Code or a dev server and it shows up here."
+                         : "No workspaces match “\(query)”")
+                    .padding(UI.cardPadding).surface()
+            } else {
+                // No group label here, so each card's tile carries its state's dot.
+                cardGrid(workspaces, showsState: true)
+            }
+        }
+    }
+
+    /// A label over its surfaces: `UI.labelGap` to the first, `UI.gap` between siblings.
+    private func section<Content: View>(title: String, count: Int?, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: UI.labelGap) {
+            SectionHeader(title: title, count: count)
+            VStack(alignment: .leading, spacing: UI.gap) { content() }
+        }
+    }
+
+    private func promptGrid(_ prompts: [PermissionRequest]) -> some View {
+        LazyVGrid(columns: WindowUI.grid, spacing: UI.gap) {
+            ForEach(prompts) { PermissionPrompt(request: $0, showsProject: true) }
+        }
+    }
+
+    private func cardGrid(_ workspaces: [Workspace], showsState: Bool) -> some View {
+        LazyVGrid(columns: WindowUI.grid, spacing: UI.gap) {
+            ForEach(workspaces) { w in
+                WorkspaceCard(workspace: w, usage: store.workspaceUsage[w.root], showsState: showsState) { select(.workspace(w.root)) }
+            }
+        }
     }
 }
 
-/// A workspace on the overview: who is working in it and what it costs. Opens its page.
+/// A workspace on the overview: who is working in it and what it costs. Opens its page. Its first line is a `ListRow`
+/// (tile, name over its agents' state, chevron); its figures sit under the name.
 private struct WorkspaceCard: View {
     let workspace: Workspace
     let usage: WorkspaceUsage?
+    /// The tile's state dot, where no group label already says the state (the filtered list).
+    var showsState = false
     let open: () -> Void
     @State private var hover = false
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    Monogram(name: workspace.name, root: workspace.root, active: workspace.isBusy, waiting: workspace.isWaiting, size: 32)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(workspace.name).font(.system(size: UI.Size.emphasis, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                        WorkspaceStatus(workspace: workspace)
-                    }
-                    Spacer(minLength: 6)
-                    Image(systemName: "chevron.right").font(.system(size: UI.Size.micro, weight: .semibold)).foregroundStyle(UI.textSecondary)
-                        .accessibilityHidden(true)
+            // The row's own `UI.Row.vertical` already sits under its caption.
+            VStack(alignment: .leading, spacing: UI.Space.xxs) {
+                ListRow(title: workspace.name, titleTruncation: .middle, chevron: .forward, hovers: false) {
+                    Monogram(name: workspace.name, root: workspace.root, active: showsState && workspace.isBusy,
+                             waiting: showsState && workspace.isWaiting, size: UI.Row.leading)
+                } caption: {
+                    WorkspaceStatus(workspace: workspace)
+                } trailing: {
+                    EmptyView()
                 }
-                HStack(spacing: 14) {
+                HStack(alignment: .bottom, spacing: UI.Space.l) {
                     figure("CPU", usage.map { UsageText.percent($0.cpu) + "%" })
                     figure("Memory", usage.map { Fmt.bytes($0.memory) })
                     figure("Energy", usage?.watts.map { UsageText.watts($0) + " W" })
@@ -388,11 +461,13 @@ private struct WorkspaceCard: View {
                     ForEach(workspace.ports.prefix(2), id: \.self) { port in
                         Text(verbatim: ":" + String(port))
                             .font(.system(size: UI.Size.caption, weight: .semibold, design: .rounded).monospacedDigit())
-                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            // Low enough not to grow the figures' line, so cards with and without a port match.
+                            .padding(.horizontal, UI.Space.xs + UI.Space.xxs).padding(.vertical, UI.Space.xxs)
                             .background(Capsule().fill(UI.textInfo.opacity(0.12)))
                             .foregroundStyle(UI.textInfo)
                     }
                 }
+                .padding(.leading, UI.Row.textInset)
             }
             .padding(UI.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -405,10 +480,11 @@ private struct WorkspaceCard: View {
     }
 
     private func figure(_ label: String, _ value: String?) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: UI.Space.xxs) {
             Text(label).font(.system(size: UI.Size.micro)).foregroundStyle(UI.textSecondary)
             Text(value ?? "–").font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit()).lineLimit(1)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -428,7 +504,7 @@ private struct GoneWorkspace: View {
     let name: String
     let back: () -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: UI.cardStack) {
             Text("\(name) isn't running now").font(.system(size: UI.Size.emphasis, weight: .semibold))
             Text("Its agents have ended and its dev servers have stopped. It comes back here when either starts again.")
                 .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
@@ -445,17 +521,18 @@ private struct GoneWorkspace: View {
 
 // MARK: - Workspace page
 
-/// The page header for a workspace: its icon, name, state and where it lives.
+/// The page header for a workspace: its icon, name, state and where it lives. The pill says the state, so the tile
+/// carries no dot.
 private struct WorkspaceIdentity: View {
     let workspace: Workspace
     let usage: WorkspaceUsage?
 
     var body: some View {
-        HStack(spacing: 12) {
-            Monogram(name: workspace.name, root: workspace.root, active: workspace.isBusy, waiting: workspace.isWaiting, size: 40)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 10) {
-                    Text(workspace.name).font(.system(size: 20, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+        HStack(spacing: UI.Space.m) {
+            Monogram(name: workspace.name, root: workspace.root, active: false, size: WindowUI.identityIcon)
+            VStack(alignment: .leading, spacing: UI.Space.xxs) {
+                HStack(spacing: UI.Space.s) {
+                    PageTitle(text: workspace.name)
                     if !workspace.sessions.isEmpty { StatusPill(workspace: workspace).fixedSize() }
                 }
                 Text(subtitle).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
@@ -479,37 +556,44 @@ private struct WorkspacePage: View {
     var body: some View {
         let usage = store.workspaceUsage[workspace.root]
         let history = store.workspaceHistory[workspace.root] ?? WorkspaceHistory()
-        WorkspaceActions(workspace: workspace).padding(.bottom, 6)
-        HStack(alignment: .top, spacing: UI.gap) { metrics(usage, history) }
-        HStack(alignment: .top, spacing: UI.gap) {
-            if !workspace.servers.isEmpty {
-                Card(title: "Dev servers", icon: "server.rack", count: Set(workspace.servers.map(\.pid)).count) {
-                    VStack(spacing: 2) {
-                        ForEach(byProcess(workspace.servers), id: \.first!.id) { group in
-                            ServerRow(listener: group[0], inWorkspace: true, extraPorts: group.dropFirst().map(\.port))
-                        }
-                    }
-                }
-                .frame(maxHeight: .infinity, alignment: .top)
-            }
-            if !workspace.sessions.isEmpty {
-                Card(title: "Agents", icon: "sparkles", count: workspace.sessions.count) {
-                    VStack(spacing: 0) {
-                        ForEach(workspace.sessions) { SessionBlock(session: $0) }
-                    }
-                }
-                .frame(maxHeight: .infinity, alignment: .top)
-            }
+        WorkspaceActions(workspace: workspace)
+        VStack(alignment: .leading, spacing: UI.labelGap) {
+            HStack(alignment: .top, spacing: UI.gap) { metrics(usage, history) }
+            // What the figures count, said once, right under them.
+            Text("Counts its agents, its dev servers, everything they started (MCP servers too) and anything else running inside this folder.")
+                .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, UI.cardPadding)
         }
-        .fixedSize(horizontal: false, vertical: true)   // both cards take the taller one's height
+        if !workspace.servers.isEmpty || !workspace.sessions.isEmpty {
+            HStack(alignment: .top, spacing: UI.gap) {
+                if !workspace.servers.isEmpty {
+                    Card(title: "Dev servers", count: Set(workspace.servers.map(\.pid)).count) {
+                        VStack(spacing: 0) {
+                            ForEach(byProcess(workspace.servers), id: \.first!.id) { group in
+                                ServerRow(listener: group[0], inWorkspace: true, extraPorts: group.dropFirst().map(\.port))
+                            }
+                        }
+                        .frame(maxHeight: .infinity, alignment: .top)   // the card takes the taller one's height
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                }
+                if !workspace.sessions.isEmpty {
+                    Card(title: "Agents", count: workspace.sessions.count) {
+                        VStack(spacing: 0) {
+                            ForEach(workspace.sessions) { SessionBlock(session: $0) }
+                        }
+                        .frame(maxHeight: .infinity, alignment: .top)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)   // both cards take the taller one's height
+        }
         if let usage, !usage.processes.isEmpty {
             ProcessList(groups: usage.processes, shown: 10)
         }
         WorkspaceCleanup(root: workspace.root, name: workspace.name)
-        Text("Counts its agents, its dev servers, everything they started (MCP servers too) and anything else running inside this folder.")
-            .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 4)
     }
 
     @ViewBuilder private func metrics(_ usage: WorkspaceUsage?, _ history: WorkspaceHistory) -> some View {
@@ -560,7 +644,7 @@ private struct WorkspacePage: View {
 }
 
 /// This workspace's rebuildable folders, from the clean-up scan: each with its own Trash button, or all at once after
-/// a confirm. Only ever moves them to the Trash. Hidden when the scan found nothing here.
+/// a confirm. Only ever moves them to the Trash. Hidden when the scan found nothing here. Laid out as the Clean-up tab.
 private struct WorkspaceCleanup: View {
     @EnvironmentObject var store: Store
     let root: String
@@ -571,12 +655,13 @@ private struct WorkspaceCleanup: View {
         let items = Cleanup.items(in: root, from: store.cleanup)
         if store.cleanupScanned, !items.isEmpty {
             let total = items.reduce(0) { $0 + $1.size }
-            Card(title: "Clean-up", icon: "shippingbox", tint: .orange, count: nil, trailing: Fmt.diskBytes(total)) {
-                VStack(spacing: 1) { ForEach(items) { CleanupRow(item: $0) } }
-                HStack(spacing: 8) {
+            Card(title: "Clean-up", count: nil, trailing: Fmt.diskBytes(total)) {
+                VStack(spacing: 0) { ForEach(items) { CleanupRow(item: $0) } }
+                HStack(alignment: .firstTextBaseline, spacing: UI.Space.s) {
                     Text(CleanupNote.text)
-                        .font(.system(size: UI.Size.micro)).foregroundStyle(UI.textSecondary)
-                    Spacer()
+                        .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                     if confirmAll {
                         ConfirmButton(title: "Move \(items.count == 1 ? "it" : "all \(items.count)") to Trash (\(Fmt.diskBytes(total)))") {
                             for item in items { store.trash(item) }
@@ -587,74 +672,47 @@ private struct WorkspaceCleanup: View {
                         Button("Clean up \(name)…") { confirmAll = true }
                             .buttonStyle(PressStyle())
                             .font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textInfo)
+                            .fixedSize()
                             .help("Move all \(items.count) folders here to the Trash, after you confirm")
                     }
                 }
-                .padding(.top, 4)
             }
         }
     }
 }
 
-/// Open the project in the editor, a terminal, Finder or the browser, with words, since the window has room for them.
+/// Open the project in the agent's app, the editor, a terminal, Finder or the browser: the panel's slim action tiles
+/// (`ActionTile`), each with its whole name, since the window has room for them.
 private struct WorkspaceActions: View {
     let workspace: Workspace
     var body: some View {
-        GlassGroup {
-        HStack(spacing: 6) {
+        HStack(spacing: UI.Space.xs + UI.Space.xxs) {
             ForEach(HostApp.shortcuts(for: workspace, limit: 2), id: \.name) { host in
-                ActionButton(symbol: "bubble.left", title: host.name) { HostApp.open(host, in: workspace) }
+                tile("bubble.left", host.name, help: "Open in \(host.name)") { HostApp.open(host, in: workspace) }
             }
             if let editor = Launcher.editor {
-                ActionButton(symbol: "curlybraces", title: "Open in \(editor.name)") {
+                tile("curlybraces", "Open in \(editor.name)", help: "Open in \(editor.name)") {
                     Launcher.open(workspace.root, in: editor)
                 }
             }
             if let term = Launcher.terminal {
-                ActionButton(symbol: "terminal", title: term.name) { Launcher.open(workspace.root, in: term) }
+                tile("terminal", term.name, help: "Open in \(term.name)") { Launcher.open(workspace.root, in: term) }
             }
-            ActionButton(symbol: "folder", title: "Finder") { Launcher.reveal(workspace.root) }
+            tile("folder", "Finder", help: "Reveal in Finder") { Launcher.reveal(workspace.root) }
             ForEach(workspace.ports.prefix(2), id: \.self) { port in
-                ActionButton(symbol: "safari", title: "localhost:" + String(port)) { Launcher.browse(port: port) }
+                tile("safari", "localhost:" + String(port), help: "Open localhost:" + String(port)) { Launcher.browse(port: port) }
             }
-            ActionButton(symbol: "doc.on.doc", title: "Copy path") {
+            tile("doc.on.doc", "Copy path", help: "Copy path") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(workspace.root, forType: .string)
             }
             Spacer(minLength: 0)
         }
-        }
     }
-}
 
-private struct ActionButton: View {
-    let symbol: String
-    let title: String
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        if #available(macOS 26.0, *) {
-            // The system's glass button: its own hover and press response, in a capsule.
-            Button(action: action) {
-                Label(title, systemImage: symbol).font(.system(size: UI.Size.body, weight: .medium)).lineLimit(1)
-            }
-            .buttonStyle(.glass)
-            .controlSize(.large)
-        } else {
-            Button(action: action) {
-                Label(title, systemImage: symbol)
-                    .font(.system(size: UI.Size.body, weight: .medium))
-                    .lineLimit(1)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous)
-                        .fill(Color.primary.opacity(hover ? UI.buttonHover : UI.rowHover)))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle())
-            .foregroundStyle(hover ? AnyShapeStyle(.primary) : AnyShapeStyle(UI.textSecondary))
-            .onHover { hover = $0 }
-        }
+    /// Its own width, not a share of the row: the window's row has room to spare.
+    private func tile(_ symbol: String, _ title: String, help: String, action: @escaping () -> Void) -> some View {
+        ActionTile(symbol: symbol, help: help, title: title, action: action).fixedSize()
     }
 }
 

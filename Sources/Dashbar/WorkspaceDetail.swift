@@ -3,7 +3,7 @@ import AppKit
 
 // MARK: - Workspace detail
 
-/// A figure with its recent history underneath.
+/// A figure with its recent history underneath, labelled above its surface as the System tab's metrics are.
 struct UsageTile: View {
     let title: String
     let value: String
@@ -14,26 +14,28 @@ struct UsageTile: View {
     let help: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(.secondary)
-            HStack(alignment: .lastTextBaseline, spacing: 2) {
-                Text(value).font(.system(size: UI.Size.numeral, weight: .semibold, design: .rounded).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                if !unit.isEmpty {
-                    Text(unit).font(.system(size: UI.Size.caption, weight: .semibold)).foregroundStyle(UI.textSecondary).fixedSize()
+        VStack(alignment: .leading, spacing: UI.labelGap) {
+            SectionHeader(title: title)
+            VStack(alignment: .leading, spacing: UI.cardStack) {
+                HStack(alignment: .lastTextBaseline, spacing: UI.Space.xs) {
+                    Text(value).font(.system(size: UI.Size.numeral, weight: .semibold, design: .rounded).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    if !unit.isEmpty {
+                        Text(unit).font(.system(size: UI.Size.caption, weight: .semibold)).foregroundStyle(UI.textSecondary).fixedSize()
+                    }
                 }
+                if style == .none {
+                    Color.clear.frame(height: Sparkbars.defaultHeight)   // keeps a row of tiles level
+                } else {
+                    Sparkbars(values: Array(values.suffix(Sparkbars.count)), style: style)
+                }
+                Text(caption).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
+                    .lineLimit(1).minimumScaleFactor(0.85)
             }
-            if style == .none {
-                Color.clear.frame(height: 18)   // keeps a row of tiles level
-            } else {
-                Sparkbars(values: Array(values.suffix(Sparkbars.count)), style: style)
-            }
-            Text(caption).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
-                .lineLimit(1).minimumScaleFactor(0.85)
+            .padding(UI.cardPadding)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .surface()
         }
-        .padding(.horizontal, 11).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .surface()
         .help(help)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title) \(value) \(unit), \(caption)")
@@ -46,9 +48,11 @@ struct UsageTile: View {
 struct Sparkbars: View {
     enum Style { case bars, line, none }
     static let count = 24
+    /// The chart's height in a tile.
+    static let defaultHeight: CGFloat = 18
     let values: [Double]
     var style: Style = .bars
-    var height: CGFloat = 18
+    var height: CGFloat = Sparkbars.defaultHeight
 
     var body: some View {
         switch style {
@@ -70,7 +74,7 @@ struct Sparkbars: View {
                 return CGPoint(x: (offset + CGFloat(i)) * step, y: 2 + (height - 4) * (1 - y))
             }
             ZStack(alignment: .topLeading) {
-                Capsule().fill(Color.primary.opacity(0.12)).frame(height: 1).offset(y: height - 1)
+                Capsule().fill(UI.track).frame(height: 1).offset(y: height - 1)
                 if values.count > 1 {
                     Path { p in
                         p.move(to: point(0))
@@ -102,7 +106,7 @@ struct Sparkbars: View {
             let spacing: CGFloat = 1.5
             let w = max(1, (g.size.width - spacing * CGFloat(Self.count - 1)) / CGFloat(Self.count))
             ZStack(alignment: .bottom) {
-                Capsule().fill(Color.primary.opacity(0.12)).frame(height: 1)
+                Capsule().fill(UI.track).frame(height: 1)
                 HStack(alignment: .bottom, spacing: spacing) {
                     ForEach(0..<Self.count, id: \.self) { i in
                         let index = i - (Self.count - values.count)
@@ -120,34 +124,46 @@ struct Sparkbars: View {
     }
 }
 
-/// What the workspace's figures are made of, busiest first.
+/// What the workspace's figures are made of, busiest first: a table, since it has CPU and Memory columns, with rows on
+/// the `ListRow` rhythm and type (title in `UI.Size.emphasis`, figures in caption digits, `UI.Row` spacing and hover).
 struct ProcessList: View {
     let groups: [WorkspaceUsage.ProcessGroup]
     var shown = 6
     @State private var showAll = false
 
+    /// The table's columns, shared by the heading and the rows.
+    enum Column {
+        static let cpu: CGFloat = 48
+        static let memory: CGFloat = 64
+        /// The quit button's room, kept on rows that can't be quit so the figures line up.
+        static let action: CGFloat = 22
+    }
+
     var body: some View {
         let list = showAll ? groups : Array(groups.prefix(shown))
-        Card(title: "Processes", icon: "square.stack", count: groups.reduce(0) { $0 + $1.count }) {
+        Card(title: "Processes", count: groups.reduce(0) { $0 + $1.count }, trailing: nil, accessory: AnyView(heading)) {
             VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-                    Text("CPU").frame(width: 48, alignment: .trailing)
-                    Text("Memory").frame(width: 64, alignment: .trailing)
-                    Color.clear.frame(width: 22, height: 1)
-                }
-                .font(.system(size: UI.Size.micro, weight: .medium)).foregroundStyle(UI.textSecondary)
-                .padding(.horizontal, 4).padding(.bottom, 4)
                 ForEach(list) { ProcessRow(group: $0) }
-                if groups.count > shown {
-                    Button(showAll ? "Show fewer" : "Show \(groups.count - shown) more") { showAll.toggle() }
-                        .buttonStyle(PressStyle())
-                        .font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textInfo)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4).padding(.top, 4)
-                }
+            }
+            if groups.count > shown {
+                Button(showAll ? "Show fewer" : "Show \(groups.count - shown) more") { showAll.toggle() }
+                    .buttonStyle(PressStyle())
+                    .font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textInfo)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    /// "CPU  Memory" over the figures, in the section's label row (whose right edge is the rows'), so the card holds
+    /// only rows.
+    private var heading: some View {
+        HStack(spacing: UI.Row.trailingGap) {
+            Text("CPU").frame(width: Column.cpu, alignment: .trailing)
+            Text("Memory").frame(width: Column.memory, alignment: .trailing)
+            Color.clear.frame(width: Column.action, height: 1)
+        }
+        .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
+        .accessibilityHidden(true)
     }
 }
 
@@ -165,29 +181,39 @@ struct ProcessRow: View {
 
     var body: some View {
         let quittable = group.pids.contains(where: QuitPolicy.allows)
-        HStack(spacing: 6) {
-            Text(group.name).font(.system(size: UI.Size.body, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-            if group.count > 1 {
-                Text("×\(group.count)").font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
+        HStack(spacing: UI.Row.trailingGap) {
+            HStack(alignment: .firstTextBaseline, spacing: UI.Space.xs + UI.Space.xxs) {
+                Text(group.name).font(.system(size: UI.Size.emphasis, weight: .semibold, design: .monospaced))
+                    .lineLimit(1).truncationMode(.middle)
+                if group.count > 1 {
+                    Text("×\(group.count)").font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
+                }
             }
-            Spacer(minLength: 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if confirm {
                 ConfirmButton(title: Self.confirmTitle(group)) { store.quit(group); confirm = false }
                 IconButton(symbol: "xmark", help: "Cancel") { confirm = false }
             } else {
-                Text(UsageText.percent(group.cpu) + "%").frame(width: 48, alignment: .trailing)
-                Text(Fmt.bytes(group.memory)).frame(width: 64, alignment: .trailing).foregroundStyle(UI.textSecondary)
+                Group {
+                    Text(UsageText.percent(group.cpu) + "%").frame(width: ProcessList.Column.cpu, alignment: .trailing)
+                    Text(Fmt.bytes(group.memory)).frame(width: ProcessList.Column.memory, alignment: .trailing)
+                        .foregroundStyle(UI.textSecondary)
+                }
+                .font(.system(size: UI.Size.caption).monospacedDigit())
                 if quittable {
                     IconButton(symbol: "xmark.circle", help: "Quit \(group.name)…") { confirm = true }
                 } else {
-                    Color.clear.frame(width: 22, height: 22).touchTarget()   // keeps the columns lined up with the buttons
+                    Color.clear.frame(width: ProcessList.Column.action, height: ProcessList.Column.action)
+                        .touchTarget()   // keeps the columns lined up with the buttons
                 }
             }
         }
-        .font(.system(size: UI.Size.caption).monospacedDigit())
-        .padding(.horizontal, 4).padding(.vertical, 2)
+        .padding(.vertical, UI.Row.vertical)
+        .padding(.horizontal, UI.Row.bleed)
         .background(RoundedRectangle(cornerRadius: UI.innerRadius, style: .continuous)
             .fill(Color.primary.opacity(hover ? UI.rowHover : 0)))
+        .contentShape(Rectangle())
+        .padding(.horizontal, -UI.Row.bleed)
         .onHover { hover = $0 }
         .contextMenu {
             if quittable { Button("Quit \(group.name)…", role: .destructive) { confirm = true } }

@@ -9,7 +9,20 @@ struct HistoryPage: View {
 
     var body: some View {
         if let warning = store.formatWarning { NoticeBanner(text: warning, dismiss: nil) }
-        HistoryHeading(text: "Plan limits")
+        // Two levels: a group heading ("Plan limits"), then each section's label ("Claude") over its card.
+        VStack(alignment: .leading, spacing: WindowUI.groupGap) {
+            HistoryGroup(title: "Plan limits", note: "Kept for 90 days") { planLimits }
+            HistoryGroup(title: "Usage, last 30 days") {
+                UsageHistorySection(claude: store.claude.history, codex: store.codex.found ? store.codex.history : nil,
+                                    google: store.google.found ? store.google.history : nil, googleName: GoogleUsage.title(store.googleSources),
+                                    opencode: store.opencode.found ? store.opencode.history : nil,
+                                    copilot: store.copilot.summary.found ? store.copilot.summary.history : nil,
+                                    loading: store.usageLoading)
+            }
+        }
+    }
+
+    @ViewBuilder private var planLimits: some View {
         if settings.showsClaudeLimits || store.planHistory.windows().contains(where: { $0.series.provider == .claude }) {
             PlanHistoryCard(provider: .claude, label: store.defaultAccountLabel(.claude),
                             current: store.claudePlan?.problem == nil ? store.claudePlan?.limits ?? [] : [])
@@ -18,7 +31,7 @@ struct HistoryPage: View {
                 Text("Claude doesn't save plan limits on your Mac. Once Dashbar reads them from Claude Code's status line, it keeps their history here.")
                     .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
+                Spacer(minLength: UI.Space.s)
                 SettingsButton(tab: .claudeLimits) { Text("Settings…") }
                     .buttonStyle(.link).font(.system(size: UI.Size.caption, weight: .medium))
             }
@@ -43,19 +56,28 @@ struct HistoryPage: View {
                 PlanHistoryCard(provider: .antigravity, account: a.key, label: a.label, current: a.limits)
             }
         }
-        HistoryHeading(text: "Usage, last 30 days").padding(.top, 10)
-        UsageHistorySection(claude: store.claude.history, codex: store.codex.found ? store.codex.history : nil,
-                            google: store.google.found ? store.google.history : nil, googleName: GoogleUsage.title(store.googleSources),
-                            opencode: store.opencode.found ? store.opencode.history : nil,
-                            copilot: store.copilot.summary.found ? store.copilot.summary.history : nil,
-                            loading: store.usageLoading)
     }
 }
 
-private struct HistoryHeading: View {
-    let text: String
+/// A heading over several labelled sections: larger and heavier than a section's label, on the same text edge (the
+/// labels' and the cards' text, `UI.cardPadding` in), with a quiet note at the right that holds for all of them.
+private struct HistoryGroup<Content: View>: View {
+    let title: String
+    var note: String? = nil
+    @ViewBuilder var content: Content
+
     var body: some View {
-        Text(text).font(.system(size: UI.Size.emphasis, weight: .semibold)).padding(.horizontal, 4)
+        VStack(alignment: .leading, spacing: WindowUI.headingGap) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.system(size: WindowUI.groupTitle, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: UI.Space.s)
+                if let note {
+                    Text(note).font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
+                }
+            }
+            .padding(.horizontal, UI.cardPadding)
+            VStack(alignment: .leading, spacing: UI.sectionGap) { content }
+        }
     }
 }
 
@@ -92,10 +114,10 @@ private struct PlanHistoryCard: View {
 
     var body: some View {
         let windows = store.planHistory.windows()
-        Card(title: provider.title + (label.map { " · " + $0 } ?? ""), icon: provider.icon, tint: provider.tint, count: nil, trailing: "Kept for 90 days") {
+        Card(title: provider.title + (label.map { " · " + $0 } ?? ""), icon: provider.icon, tint: provider.tint, count: nil) {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 24) { columns(windows) }
-                VStack(alignment: .leading, spacing: 18) { columns(windows) }
+                HStack(alignment: .top, spacing: WindowUI.columnGap) { columns(windows) }
+                VStack(alignment: .leading, spacing: UI.Space.xl) { columns(windows) }
             }
         }
     }
@@ -130,7 +152,7 @@ private struct WindowHistory: View {
     }
 
     private func content(now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: UI.cardStack) {
             HStack(alignment: .firstTextBaseline) {
                 Text(name).font(.system(size: UI.Size.body, weight: .semibold))
                 Spacer()
@@ -163,10 +185,10 @@ private struct WindowHistory: View {
             let pace = limit?.pace(now: now)
             Chart {
                 LineMark(x: .value("Time", span.start), y: .value("Used", 0), series: .value("Line", "pace"))
-                    .foregroundStyle(Color.primary.opacity(0.35))
+                    .foregroundStyle(UI.dataPast)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 LineMark(x: .value("Time", span.end), y: .value("Used", 100), series: .value("Line", "pace"))
-                    .foregroundStyle(Color.primary.opacity(0.35))
+                    .foregroundStyle(UI.dataPast)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 ForEach(points, id: \.0) { p in
                     LineMark(x: .value("Time", p.0), y: .value("Used", p.1), series: .value("Line", "used"))
@@ -193,7 +215,7 @@ private struct WindowHistory: View {
             .chartYScale(domain: 0...100)
             .chartYAxis {
                 AxisMarks(position: .trailing, values: [0, 50, 100]) { v in
-                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                    AxisGridLine().foregroundStyle(UI.track)
                     AxisValueLabel { if let n = v.as(Int.self) { Text("\(n)%").font(.system(size: UI.Size.micro)) } }
                 }
             }
@@ -213,7 +235,7 @@ private struct WindowHistory: View {
             .accessibilityValue(limit.map { "\(Int($0.usedPercent.rounded())) percent used" } ?? "")
             // A weekly window says today's share instead of the pace line, as its row on the Usage tab does.
             let share = series.kind == .weekly ? limit.flatMap { TodayShare.compute($0, samples: samples, now: now) } : nil
-            HStack(spacing: 10) {
+            HStack(spacing: UI.Space.m) {
                 if let share {
                     Text(share.caption(pace: pace, now: now)).font(.system(size: UI.Size.caption))
                         .foregroundStyle(pace.map(LimitBar.color) ?? UI.textSecondary)
@@ -226,8 +248,8 @@ private struct WindowHistory: View {
                     Text("An even pace would be at \(Int(expected.rounded()))% by now")
                         .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
                 }
-                Spacer(minLength: 4)
-                Legend(items: [("Used", tint, false), ("Even pace", Color.primary.opacity(0.45), true)])
+                Spacer(minLength: UI.Space.xs)
+                Legend(items: [("Used", tint, false), ("Even pace", UI.dataPast, true)])
             }
         } else {
             Text(series.provider.noReadingYet)
@@ -264,7 +286,7 @@ private struct WindowHistory: View {
 
     @ViewBuilder private func pastWindows(now: Date) -> some View {
         let recent = past.filter { $0.end >= now.addingTimeInterval(-30 * 86400) }
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: UI.labelGap) {
             Text("Peak of each window, last 30 days")
                 .font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textSecondary)
             if recent.isEmpty {
@@ -282,7 +304,7 @@ private struct WindowHistory: View {
                 .chartYScale(domain: 0...100)
                 .chartYAxis {
                     AxisMarks(position: .trailing, values: [0, 50, 100]) { v in
-                        AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                        AxisGridLine().foregroundStyle(UI.track)
                         AxisValueLabel { if let n = v.as(Int.self) { Text("\(n)%").font(.system(size: UI.Size.micro)) } }
                     }
                 }
@@ -297,7 +319,7 @@ private struct WindowHistory: View {
                 summaryLine
             }
         }
-        .padding(.top, 6)
+        .padding(.top, UI.Space.s)
     }
 
     /// Used up is a problem (red); close to it is worth knowing (amber); the rest is just the provider's colour.
@@ -341,9 +363,9 @@ private struct WindowHistory: View {
 private struct Legend: View {
     let items: [(String, Color, Bool)]
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: UI.Space.m) {
             ForEach(items, id: \.0) { item in
-                HStack(spacing: 4) {
+                HStack(spacing: UI.Space.xs) {
                     if item.2 {
                         Capsule().stroke(item.1, style: StrokeStyle(lineWidth: 1, dash: [2, 2])).frame(width: 12, height: 1)
                     } else {
@@ -399,44 +421,51 @@ private struct UsageHistorySection: View {
 
     var body: some View {
         if loading {
-            HStack { ProgressView().controlSize(.small); Text("Scanning transcripts…").font(.caption).foregroundStyle(UI.textSecondary) }
+            HStack { ProgressView().controlSize(.small); Text("Scanning transcripts…").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary) }
                 .padding(UI.cardPadding).frame(maxWidth: .infinity, alignment: .leading).surface()
         } else if claude.totals.total == 0 && (codex?.totals.total ?? 0) == 0 && (google?.totals.total ?? 0) == 0
                     && (opencode?.totals.total ?? 0) == 0 && (copilot?.totals.total ?? 0) == 0 {
             EmptyRow(text: "No Claude Code or Codex usage in the last 30 days.").padding(UI.cardPadding).surface()
         } else {
             let bars = bars
-            Card(title: "Per day", icon: "chart.bar.xaxis", count: nil, trailing: nil) {
-                VStack(alignment: .leading, spacing: 14) {
+            Card(title: "Per day", count: nil, trailing: nil) {
+                VStack(alignment: .leading, spacing: UI.Space.l) {
                     figures(bars)
                     chart(bars, title: "Tokens", value: { Double($0.tokens) }, label: { Fmt.tokens(Int($0)) })
                     chart(bars, title: "Estimated cost at API prices", value: \.cost, label: { Fmt.usd($0) })
-                    HStack(spacing: 10) {
+                    HStack(spacing: UI.Space.m) {
                         Legend(items: agents.map { ($0.0, $0.1, false) })
                         Spacer()
                         Text("Hover a day for its figures").font(.system(size: UI.Size.micro)).foregroundStyle(UI.textSecondary)
                     }
                 }
             }
-            HStack(alignment: .top, spacing: UI.gap) {
-                Card(title: "Projects", icon: "folder", count: nil, trailing: "tokens · est. cost") {
-                    ProjectRanks(claude: claude, codex: codex, google: google, opencode: opencode, copilot: copilot)
+            // The footnote sits a label's gap under the cards it explains, not a section's.
+            VStack(alignment: .leading, spacing: UI.labelGap) {
+                HStack(alignment: .top, spacing: UI.gap) {
+                    Card(title: "Projects", count: nil, trailing: "tokens · est. cost") {
+                        ProjectRanks(claude: claude, codex: codex, google: google, opencode: opencode, copilot: copilot)
+                            .frame(maxHeight: .infinity, alignment: .top)   // the card takes the taller one's height
+                    }
+                        .frame(maxHeight: .infinity, alignment: .top)
+                    Card(title: "Models", count: nil, trailing: "tokens · est. cost") {
+                        ModelRanks(claude: claude, codex: codex, google: google, opencode: opencode, copilot: copilot)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                    }
+                        .frame(maxHeight: .infinity, alignment: .top)
                 }
-                    .frame(maxHeight: .infinity, alignment: .top)
-                Card(title: "Models", icon: "cpu", count: nil, trailing: "tokens · est. cost") { ModelRanks(claude: claude, codex: codex, google: google, opencode: opencode, copilot: copilot) }
-                    .frame(maxHeight: .infinity, alignment: .top)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Text("Costs are estimates of what these tokens would cost on the pay-as-you-go API, at list prices from \(Pricing.asOf). "
-                 + "On a Claude, ChatGPT or Google AI plan you pay the plan's price, not this."
-                 + (google == nil ? "" : " Antigravity CLI costs are its own estimates.")
-                 + (opencode == nil ? "" : " OpenCode's own costs are used where it recorded them.")
-                 + (copilot == nil ? "" : " GitHub Copilot is billed by your plan's premium requests, not by token, so its tokens carry no cost here.")
-                 + (unpriced.isEmpty ? "" : " No price is known for \(unpriced.joined(separator: ", ")), so its tokens are left out of the cost.")
-                 + " Dashbar reads the last 30 days of logs and keeps totals by day, project and model, not by session.")
-                .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 4)
+                Text("Costs are estimates of what these tokens would cost on the pay-as-you-go API, at list prices from \(Pricing.asOf). "
+                     + "On a Claude, ChatGPT or Google AI plan you pay the plan's price, not this."
+                     + (google == nil ? "" : " Antigravity CLI costs are its own estimates.")
+                     + (opencode == nil ? "" : " OpenCode's own costs are used where it recorded them.")
+                     + (copilot == nil ? "" : " GitHub Copilot is billed by your plan's premium requests, not by token, so its tokens carry no cost here.")
+                     + (unpriced.isEmpty ? "" : " No price is known for \(unpriced.joined(separator: ", ")), so its tokens are left out of the cost.")
+                     + " Dashbar reads the last 30 days of logs and keeps totals by day, project and model, not by session.")
+                    .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, UI.cardPadding)
+            }
         }
     }
 
@@ -463,7 +492,7 @@ private struct UsageHistorySection: View {
         let claudeShare = Double(claude.totals.total)
             / Double(max(1, claude.totals.total + (codex?.totals.total ?? 0) + (google?.totals.total ?? 0) + (opencode?.totals.total ?? 0)
                          + (copilot?.totals.total ?? 0)))
-        return HStack(alignment: .top, spacing: 22) {
+        return HStack(alignment: .top, spacing: UI.Space.xl) {
             figure(day.map { $0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) } ?? "Tokens, 30 days", Fmt.tokens(tokens))
             figure("Estimated cost", "\u{2248} " + Fmt.usd(cost))
             if day == nil {
@@ -482,14 +511,14 @@ private struct UsageHistorySection: View {
     }
 
     private func figure(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: UI.Space.xxs) {
             Text(label).font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
             Text(value).font(.system(size: UI.Size.title, weight: .semibold).monospacedDigit()).lineLimit(1)
         }
     }
 
     private func chart(_ bars: [Bar], title: String, value: @escaping (Bar) -> Double, label: @escaping (Double) -> String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: UI.Space.xs) {
             Text(title).font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textSecondary)
             Chart(bars) { b in
                 BarMark(x: .value("Day", b.date, unit: .day), y: .value(title, value(b)))
@@ -502,7 +531,7 @@ private struct UsageHistorySection: View {
             .chartXSelection(value: hover)
             .chartYAxis {
                 AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
-                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
+                    AxisGridLine().foregroundStyle(UI.track)
                     AxisValueLabel { if let n = v.as(Double.self) { Text(label(n)).font(.system(size: UI.Size.micro)) } }
                 }
             }
@@ -573,7 +602,7 @@ private struct ProjectRanks: View {
     var body: some View {
         let rows = rows
         let top = Double(rows.first?.total ?? 1)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: UI.cardStack) {
             ForEach(rows) { r in
                 RankRow(name: r.name, value: Fmt.tokens(r.total) + (r.cost.map { " · " + Fmt.usd($0) } ?? "")) { width in
                     HStack(spacing: 0) {
@@ -604,7 +633,7 @@ private struct ModelRanks: View {
                     + (copilot?.models ?? []).map { ($0, UI.copilotHistory) })
             .sorted { $0.0.value > $1.0.value }.prefix(6)
         let top = Double(rows.first?.0.value ?? 1)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: UI.cardStack) {
             ForEach(Array(rows), id: \.0.id) { m, tint in
                 let unpriced = tint == UI.copilotHistory ? " · by plan" : " · no price"
                 RankRow(name: m.name, value: Fmt.tokens(m.value) + (m.cost.map { " · " + Fmt.usd($0) } ?? unpriced)) { width in
@@ -621,10 +650,10 @@ private struct RankRow<BarContent: View>: View {
     @ViewBuilder let bar: (CGFloat) -> BarContent
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: UI.Space.xs) {
             HStack {
                 Text(name).font(.system(size: UI.Size.body)).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 6)
+                Spacer(minLength: UI.Space.s)
                 Text(value).font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary).fixedSize()
             }
             GeometryReader { g in bar(g.size.width) }.frame(height: 4)
