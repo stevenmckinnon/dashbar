@@ -36,10 +36,10 @@ enum DemoData {
                 agentType: nil, created: minutes(0.4), expires: minutes(0.4).addingTimeInterval(60), pid: 9002)]
         }
         store.contexts = [
-            "s1": ContextInfo(used: 342_000, window: 1_000_000),
-            "s2": ContextInfo(used: 118_000, window: 1_000_000),
-            "s3": ContextInfo(used: 61_000, window: 1_000_000),
-            "s4": ContextInfo(used: 204_000, window: 1_000_000),
+            "s1": ContextInfo(used: 342_000, window: 1_000_000, model: "claude-sonnet-5-5"),
+            "s2": ContextInfo(used: 118_000, window: 1_000_000, model: "claude-opus-5-5"),
+            "s3": ContextInfo(used: 61_000, window: 1_000_000, model: "claude-sonnet-5-5"),
+            "s4": ContextInfo(used: 204_000, window: 1_000_000, model: "claude-opus-5-5"),
         ].reduce(into: [String: ContextInfo]()) { out, pair in
             if let s = sessions.first(where: { $0.id == pair.key }) { out[s.id] = pair.value }
         }

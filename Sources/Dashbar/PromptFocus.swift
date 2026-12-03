@@ -25,6 +25,21 @@ struct PromptFocus: Equatable {
         var clamped = false
     }
 
+    /// The most of a command shown before it is cut short: 100 characters, or two lines.
+    static let clampCharacters = 100
+    static let clampLines = 2
+
+    /// Whether a command (or path, or request) is shown cut short until expanded: over 100 characters or two lines.
+    static func clamps(_ text: String) -> Bool {
+        text.count > clampCharacters || text.components(separatedBy: "\n").count > clampLines
+    }
+
+    /// The toggle on the reason line of a cut-short command: "Show all 180" (characters), or "Show all 23 lines".
+    static func showAllTitle(_ text: String) -> String {
+        let lines = text.components(separatedBy: "\n").count
+        return lines > clampLines ? "Show all \(lines) lines" : "Show all \(text.count)"
+    }
+
     /// A keyboard stop, in page order: a workspace row (or the Idle fold row), or a prompt.
     enum Stop: Equatable {
         case row(String)
@@ -147,6 +162,14 @@ struct PromptFocus: Equatable {
             return .expand(id)
         }
         return answer(id, .allow(id), now: now)
+    }
+
+    /// "Show all" on a cut-short command: shows the whole of it (so the next Allow answers) and rings that prompt.
+    mutating func expand(_ id: String) {
+        guard prompts.contains(where: { $0.id == id }) else { return }
+        expanded.insert(id)
+        ringed = id
+        cursor = .prompt(id)
     }
 
     /// Deny, by the button.

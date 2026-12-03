@@ -159,4 +159,24 @@ import Testing
         #expect(g.activateDeny("p3", now: at(later)) == .deny("p3"))
         #expect(g.ringed == "p1")
     }
+
+    @Test func aLongCommandIsClampedAndShowsAllOnRequest() {
+        #expect(!PromptFocus.clamps("npm test"))
+        #expect(!PromptFocus.clamps(String(repeating: "a", count: 100)))
+        #expect(PromptFocus.clamps(String(repeating: "a", count: 101)))
+        #expect(PromptFocus.clamps("one\ntwo\nthree") && !PromptFocus.clamps("one\ntwo"))
+        #expect(PromptFocus.showAllTitle(String(repeating: "a", count: 180)) == "Show all 180")
+        #expect(PromptFocus.showAllTitle((1...23).map(String.init).joined(separator: "\n")) == "Show all 23 lines")
+    }
+
+    @Test func showAllExpandsAndRingsThatPrompt() {
+        var f = PromptFocus(prompts: [P(id: "a", asked: at(-60), answerable: true, clamped: true),
+                                      P(id: "b", asked: at(-30), answerable: true, clamped: true)], now: t0)
+        f.expand("b")
+        #expect(f.isExpanded("b") && !f.isExpanded("a") && f.ringed == "b" && f.cursor == .prompt("b"))
+        // Already shown whole: Allow once answers it at once.
+        #expect(f.activateAllow("b", now: at(later)) == .allow("b"))
+        f.expand("gone")
+        #expect(!f.isExpanded("gone"))
+    }
 }

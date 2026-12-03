@@ -259,6 +259,22 @@ import Testing
         #expect(cells(r) == ["Claude 5-hour=55 %", "Codex weekly=34 %", "Servers=4", "Tokens today=162 M"])
     }
 
+    /// A permission prompt Dashbar can't answer (no hook): it asks for permission, answered in the session.
+    @Test func aPermissionWithoutTheHookIsAnsweredInTheSession() {
+        let ask = Ask(id: "q:s", sessionID: "s", workspace: "billing-api", kind: .needsPermission, agent: "Claude · Opus", tool: "claude",
+                      asked: ago(40), expires: nil)
+        var i = OverviewInput(agents: [agent("s", "billing-api", .needsYou, 40)], asks: [ask], host: "Terminal")
+        var r = ReadoutRules.overview(i, now: now, format: fmt)
+        #expect(lines(r) == ["billing-api needs", "your permission."])
+        #expect(r.band == nil)   // no countdown: Dashbar doesn't hold the prompt
+        r = ReadoutRules.windowOverview(i, now: now, format: fmt)
+        #expect(lines(r) == ["billing-api needs your permission.", "Answer it in Terminal."])
+        // Only prompts Dashbar can answer count as answerable here.
+        i.asks = [ask, permission("p", session: "t", "storefront-web", waited: 20, wait: 60)]
+        r = ReadoutRules.windowOverview(i, now: now, format: fmt)
+        #expect(cells(r).contains("Answer here=1 (of 2)"))
+    }
+
     // MARK: Usage
 
     var todayTools: [(tool: String, tokens: Int)] { [("Claude", 154_000_000), ("Codex", 9_500_000), ("OpenCode", 3_500_000)] }

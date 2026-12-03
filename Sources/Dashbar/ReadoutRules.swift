@@ -177,8 +177,10 @@ struct OverviewInput {
         enum Kind: Equatable {
             /// `action` as `PermissionRequest.action` words it: "Run a command".
             case permission(action: String)
-            /// Needs input Dashbar can't give ("input needed", or a prompt without the hook).
+            /// Needs input Dashbar can't give ("input needed", or any other reason the session waits).
             case question
+            /// A permission prompt Dashbar can't answer (the permission hook isn't added): answered in the session.
+            case needsPermission
         }
         var id: String
         var sessionID: String
@@ -418,6 +420,9 @@ enum ReadoutRules {
             case .question:
                 sentence = window ? .init(line1: "\(ws) is waiting for input.", line2: "Answer it in \(host).")
                                   : .init(line1: "\(ws) asks", line2: "you a question.")
+            case .needsPermission:
+                sentence = window ? .init(line1: "\(ws) needs your permission.", line2: "Answer it in \(host).")
+                                  : .init(line1: "\(ws) needs", line2: "your permission.")
             }
         } else {
             let n = needsYouCount(i)
@@ -426,7 +431,8 @@ enum ReadoutRules {
             let questions = i.asks.filter { $0.kind == .question }.count
             let workspaces = Set(i.asks.map(\.workspace)).count
             if window {
-                let here = i.asks.count - questions
+                // Only prompts Dashbar can answer count as answerable here.
+                let here = i.asks.filter { if case .permission = $0.kind { return true }; return false }.count
                 var w = waitingCell(waited)
                 if waited >= 60 { w.value = Fmt.span(Int(waited)) }
                 cells = [Readout.Cell(label: "Oldest", value: o.agent, tool: o.tool), w,

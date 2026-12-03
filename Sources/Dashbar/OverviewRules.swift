@@ -136,6 +136,195 @@ enum OverviewRules {
     }
 }
 
+// MARK: - The Instrument table
+
+extension OverviewRules {
+    /// A waiting prompt as the table places it: a permission prompt Dashbar can answer, or a session waiting for an
+    /// answer in its own app (a question, or a permission prompt without the hook).
+    struct TablePrompt: Equatable {
+        var id: String
+        /// The workspace it belongs under (`Fmt.root(fromCwd:)` of its session).
+        var root: String
+        var asked: Date
+        var answerable: Bool
+    }
+
+    /// One workspace row: its place in the table (01, 02…) and the prompts that sit under it, oldest first.
+    struct TableRow: Identifiable {
+        var workspace: Workspace
+        var number: Int
+        var prompts: [TablePrompt]
+        var id: String { workspace.root }
+    }
+
+    /// A group under its heading. `count` is agents (sessions); a workspace with only dev servers counts once, as the
+    /// row it is. `hidden` rows sit behind the Idle fold; `foldShown` says there is a fold row at all (folded or opened).
+    struct TableGroup: Identifiable {
+        var group: Group
+        var rows: [TableRow]
+        var count: Int
+        var hidden = 0
+        var foldShown = false
+        var id: Group { group }
+    }
+
+    struct Table {
+        var groups: [TableGroup]
+        /// Keyboard stops in page order: each row, then its prompts; the Idle fold row last.
+        var stops: [PromptFocus.Stop]
+        /// Rows the filter kept, and every row there is ("2 of 10").
+        var matched: Int
+        var total: Int
+    }
+
+    /// The Idle fold row's keyboard stop.
+    static let foldStop = "fold:idle"
+
+    /// The column note on a group heading.
+    static func column(_ g: Group) -> String {
+        switch g {
+        case .needsYou: return "waiting"
+        case .working: return "running for"
+        case .justFinished: return "finished"
+        case .idle: return "idle for"
+        }
+    }
+
+    /// Lays the table out. Prompts go under their workspace's row; a prompt whose workspace has no row (its session file
+    /// isn't read) gets a row of its own under Needs you, so every prompt is on screen. While filtering, rows that don't
+    /// match leave, but a row with a prompt never does. Rows are numbered in page order; hidden Idle rows keep the
+    /// numbers they'd have.
+    static func table(_ groups: [GroupedWorkspaces], prompts: [TablePrompt], query: String = "", idleOpened: Bool = false,
+                      working: (LiveSession) -> Bool = { $0.isBusy }) -> Table {
+        let filtering = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        let byRoot = Dictionary(grouping: prompts.sorted { ($0.asked, $0.id) < ($1.asked, $1.id) }, by: \.root)
+        let known = Set(groups.flatMap { $0.workspaces.map(\.root) })
+        var groups = groups
+        // Prompts with no row: a row each, under Needs you.
+        let orphans = byRoot.keys.filter { !known.contains($0) }.sorted { (byRoot[$0]?.first?.asked ?? .distantPast) < (byRoot[$1]?.first?.asked ?? .distantPast) }
+        if !orphans.isEmpty {
+            let extra = orphans.map { Workspace(root: $0) }
+            if let i = groups.firstIndex(where: { $0.group == .needsYou }) { groups[i].workspaces += extra }
+            else { groups.insert(GroupedWorkspaces(group: .needsYou, workspaces: extra), at: 0) }
+        }
+        let total = groups.reduce(0) { $0 + $1.workspaces.count }
+        var out: [TableGroup] = []
+        var stops: [PromptFocus.Stop] = []
+        var number = 0, matched = 0
+        for g in groups {
+            let kept = g.workspaces.filter { !filtering || $0.matches(query) || byRoot[$0.root] != nil }
+            guard !kept.isEmpty else { continue }
+            matched += kept.count
+            var rows: [TableRow] = []
+            for w in kept {
+                number += 1
+                rows.append(TableRow(workspace: w, number: number, prompts: byRoot[w.root] ?? []))
+            }
+            var tg = TableGroup(group: g.group, rows: rows, count: kept.reduce(0) { $0 + groupCount($1, g.group, working: working) })
+            if g.group == .idle {
+                // Never fold away a prompt (one whose session isn't read can land under an idle workspace).
+                let prompted = rows.contains { !$0.prompts.isEmpty }
+                let fold = idleFold(count: rows.count, opened: idleOpened, filtering: filtering || prompted)
+                tg.hidden = fold.hidden
+                tg.foldShown = !filtering && !prompted && rows.count >= idleFoldAt
+            }
+            for r in tg.rows.prefix(tg.rows.count - tg.hidden) {
+                stops.append(.row(r.id))
+                stops += r.prompts.map { .prompt($0.id) }
+            }
+            if tg.foldShown { stops.append(.row(foldStop)) }
+            out.append(tg)
+        }
+        return Table(groups: out, stops: stops, matched: matched, total: total)
+    }
+
+    /// What a row adds to its group's count, so the heading agrees with the readout: under Needs you the agents
+    /// waiting, under Working those working (an idle agent beside them isn't), elsewhere every agent. A row with none
+    /// of those (only dev servers, or a prompt whose session isn't read) counts once.
+    static func groupCount(_ w: Workspace, _ g: Group, working: (LiveSession) -> Bool = { $0.isBusy }) -> Int {
+        let n: Int
+        switch g {
+        case .needsYou: n = w.sessions.filter(\.isWaiting).count
+        case .working: n = w.sessions.filter { !$0.isWaiting && working($0) }.count
+        case .justFinished, .idle: n = w.sessions.count
+        }
+        return max(1, n)
+    }
+
+    /// "2 of 10" in the footer while filtering.
+    static func filterCount(matched: Int, total: Int) -> String { "\(matched) of \(total)" }
+
+    /// A model's family as a row names it: "claude-opus-4-5" → "Opus". Nil for a model it doesn't know.
+    static func modelFamily(_ model: String?) -> String? {
+        guard let m = model?.lowercased() else { return nil }
+        for (key, name) in [("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")] where m.contains(key) { return name }
+        return nil
+    }
+
+    /// What a row says the agent is: the Claude model's family ("Opus"), or another tool's short name ("Codex").
+    static func agentModel(_ agent: SessionAgent, model: String?) -> String? {
+        switch agent {
+        case .claude: return modelFamily(model)
+        case .codex: return "Codex"
+        case .opencode: return "OpenCode"
+        case .copilot: return "Copilot"
+        case .geminiCLI: return "Gemini CLI"
+        case .antigravityCLI, .antigravity: return "Antigravity"
+        }
+    }
+
+    /// "Claude · Opus", "Codex": who asks, on a prompt's owner line and the readout's Agent cell.
+    static func agentLabel(_ agent: SessionAgent, model: String?) -> String {
+        guard agent == .claude, let family = modelFamily(model) else { return agent.name }
+        return "\(agent.name) · \(family)"
+    }
+
+    /// A two-line row's caption: the lead session's title, "+3" subagents running (green, kept whole), then the tail
+    /// (kept whole): the account, the model, the context used, how many agents when there are more than one, and the app
+    /// it runs in when there is no model or context to show.
+    static func caption(title: String, subagentsRunning: Int, account: String?, model: String?, context: Int?, agents: Int,
+                        host: String?) -> (text: String, plus: String?, tail: String?) {
+        var tail: [String] = []
+        // A session with no title of its own is named after its tool ("Copilot"): don't say it twice.
+        let model = model == title ? nil : model
+        if let account { tail.append(account) }
+        if let model { tail.append(model) }
+        if let context { tail.append("\(context)%") }
+        if agents > 1 { tail.append("\(agents) agents") }
+        if model == nil, context == nil, let host, host != title { tail.append(host) }
+        return (title, subagentsRunning > 0 ? "+\(subagentsRunning)" : nil, tail.isEmpty ? nil : "· " + tail.joined(separator: " · "))
+    }
+
+    /// The time on a row's right: how long it has waited ("35s"), run ("4:09"), been finished or idle ("1h 35m"); "—"
+    /// for a workspace with only dev servers.
+    static func rowValue(_ g: Group, since: Date?, now: Date) -> String {
+        guard let since else { return "—" }
+        let s = now.timeIntervalSince(since)
+        return g == .working ? Words.clock(s) : Fmt.span(Int(s))
+    }
+
+    /// The footer's key hints on Overview: what Return and Delete do depends on where the keyboard is.
+    static func keyHints(target: PromptFocus.Prompt?, cursorOnRow: Bool) -> [(key: String, word: String)] {
+        if let target, !cursorOnRow {
+            if target.answerable { return [("⏎", "allow once"), ("⌫", "deny"), ("↑↓", "select"), ("⌘K", "filter")] }
+            return [("⌘O", "open session"), ("↑↓", "select"), ("⌘K", "filter")]
+        }
+        return [("↑↓", "select"), ("⏎", "open"), ("1–5", "tabs"), ("⌘K", "filter")]
+    }
+
+    /// A warning split for one line under the readout: its first sentence, and the rest behind "Details".
+    static func warningParts(_ text: String) -> (lead: String, rest: String?) {
+        guard let r = text.range(of: ". ") else { return (text, nil) }
+        let rest = text[r.upperBound...].trimmingCharacters(in: .whitespaces)
+        return (String(text[..<r.lowerBound]) + ".", rest.isEmpty ? nil : rest)
+    }
+
+    /// Why Claude's limits are an earlier reading, for "As of 14:02 · Claude is rate limiting the check".
+    static func staleReason(rateLimited: Bool) -> String {
+        rateLimited ? "Claude is rate limiting the check" : "the last check didn't work"
+    }
+}
+
 /// The Overview's plan limits strip: one row per account, each with its tightest limit.
 enum PlanStrip {
     /// The limit most at risk: one on course to run out (or used up) before one that isn't, then the highest share

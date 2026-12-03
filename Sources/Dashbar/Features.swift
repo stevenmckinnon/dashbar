@@ -44,6 +44,8 @@ struct Workspace: Identifiable {
 struct ContextInfo: Equatable {
     let used: Int
     let window: Int
+    /// The model the session's last turn used ("claude-opus-4-5"), for its row's "Opus". Nil when unknown.
+    var model: String? = nil
     var fraction: Double { min(1, Double(used) / Double(max(window, 1))) }
 
     /// Context window for a model ID. Every current Claude model has 1M tokens; Haiku 4.5 and models
@@ -135,7 +137,7 @@ final class ContextReader {
             let used = (u["input_tokens"] as? Int ?? 0) + (u["cache_read_input_tokens"] as? Int ?? 0)
                 + (u["cache_creation_input_tokens"] as? Int ?? 0) + (u["output_tokens"] as? Int ?? 0)
             let model = m["model"] as? String ?? ""
-            return ContextInfo(used: used, window: ContextInfo.window(model: model, used: used))
+            return ContextInfo(used: used, window: ContextInfo.window(model: model, used: used), model: model.isEmpty ? nil : model)
         }
         return nil
     }

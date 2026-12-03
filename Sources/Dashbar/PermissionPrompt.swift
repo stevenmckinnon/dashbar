@@ -201,14 +201,173 @@ struct SessionBlock: View {
     }
 }
 
-/// Prompts listed on their own: those whose session isn't shown elsewhere on the page.
-struct PermissionPromptList: View {
-    let requests: [PermissionRequest]
+
+// MARK: - Instrument: a prompt under its workspace's row
+
+private typealias T = UI.Instrument
+
+/// A waiting prompt under its workspace's row on Overview. A permission prompt: the command in monospace on the inset
+/// with its reason, then Allow once (filled), Deny, and Open session on the right. A session waiting for an answer in its
+/// own app: what it waits for, "Answer it in the session.", and Open session. With several prompts each names its agent
+/// and wait, and the ringed one (`PromptFocus`) carries the ring and the only key hints.
+///
+/// The permission rules hold as they did: answers go through `Store.answer` (Allow is once only), nothing is answered
+/// by itself, a command shown cut short is shown whole before Allow can answer it (`PromptFocus.activateAllow`), and
+/// the request is never shortened past that: "Show all" shows every character Dashbar has.
+struct OverviewPromptBlock: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.promptFocusScope) private var focusScope
+    let prompt: OverviewPrompt
+    @ObservedObject var keys: OverviewKeys
+    let several: Bool
+    let now: Date
+
+    private var ringed: Bool { keys.focus.isRinged(prompt.id) }
+    private var hints: Bool { keys.focus.showsKeyHints(prompt.id) }
+
     var body: some View {
-        if !requests.isEmpty {
-            VStack(spacing: UI.gap) {
-                ForEach(requests) { PermissionPrompt(request: $0, showsProject: true) }
+        VStack(alignment: .leading, spacing: 0) {
+            if several { owner.padding(.bottom, T.Step.s4) }
+            switch prompt {
+            case .permission(let r, _): permission(r)
+            case .waiting(let s): waiting(s)
             }
         }
+        .padding(.top, T.Step.s8)
+        .padding(.bottom, T.Step.s10)
+        .contentShape(Rectangle())
+        // A click anywhere in it rings it (a click on a button also answers it, ringed or not).
+        .simultaneousGesture(TapGesture().onEnded { keys.focus.click(prompt: prompt.id) })
+        .promptFocusRing(several && ringed)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(spoken)
+    }
+
+    private var spoken: String {
+        let ws = URL(fileURLWithPath: prompt.root).lastPathComponent
+        switch prompt {
+        case .permission(let r, _): return "\(prompt.agent.name) needs permission in \(ws): \(r.action)"
+        case .waiting(let s): return "\(s.waitingSentence) in \(ws). Answer it in the session."
+        }
+    }
+
+    /// "✳ Claude · Opus … waiting 2m 11s".
+    private var owner: some View {
+        HStack(spacing: T.Step.s6) {
+            ToolGlyph(tool: OverviewInputs.tool(prompt.agent))
+            Text(OverviewRules.agentLabel(prompt.agent, model: prompt.session.flatMap { store.contexts[$0.id]?.model }))
+                .font(T.Font.l2).foregroundStyle(T.text2).lineLimit(1)
+            if let account = prompt.session?.account ?? prompt.request.flatMap(store.accountLabel(for:)) {
+                Text("· " + account).font(T.Font.l2).foregroundStyle(T.text3).lineLimit(1)
+            }
+            Spacer(minLength: T.Step.s8)
+            Text("waiting " + Words.waited(now.timeIntervalSince(prompt.asked)))
+                .font(T.Font.l2).monospacedDigit().foregroundStyle(T.text3).fixedSize()
+        }
+        .frame(height: T.Size.l2Line)
+    }
+
+    // MARK: Permission
+
+    @ViewBuilder private func permission(_ r: PermissionRequest) -> some View {
+        let detail = r.shownDetail
+        let clamped = detail.map(PromptFocus.clamps) ?? false
+        let open = !clamped || keys.focus.isExpanded(r.id)
+        VStack(alignment: .leading, spacing: T.Step.s2) {
+            if let detail {
+                commandText(detail, open: open)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: T.Step.s8) {
+                Text(reason(r)).font(T.Font.l2).foregroundStyle(T.text2).lineLimit(1).truncationMode(.tail)
+                    .help(reason(r))
+                Spacer(minLength: 0)
+                if let detail, clamped, !open {
+                    Button(PromptFocus.showAllTitle(detail)) { keys.focus.expand(r.id) }
+                        .buttonStyle(PressStyle())
+                        .font(T.Font.l2Medium).foregroundStyle(T.text2).fixedSize()
+                        .help("Show the whole request. Allow once shows it first, too.")
+                }
+            }
+        }
+        .padding(.horizontal, T.Step.s8).padding(.vertical, T.Step.s6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: T.Radius.command, style: .continuous).fill(T.inset))
+        if let note = r.omittedNote {
+            Text(note).font(T.Font.l2Medium).foregroundStyle(T.text).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, T.Step.s4)
+        }
+        HStack(spacing: T.Step.s6) {
+            InstrumentPill(title: "Allow once", key: hints ? "⏎" : nil, style: .filled) {
+                OverviewActions.perform(keys.focus.activateAllow(r.id, now: Date()), store: store, keys: keys, prompts: [prompt])
+            }
+            .help(open ? "Let Claude do this once. Nothing is added to your permission rules."
+                       : "Shows the whole request first; press again to let Claude do it once.")
+            InstrumentPill(title: "Deny", key: hints ? "⌫" : nil) {
+                OverviewActions.perform(keys.focus.activateDeny(r.id, now: Date()), store: store, keys: keys, prompts: [prompt])
+            }
+            .help("Tell Claude no. It carries on with your reply in mind.")
+            Spacer(minLength: T.Step.s6)
+            openSession
+        }
+        .padding(.top, T.Step.s6)
+    }
+
+    /// The command in SF Mono: two lines and an ellipsis while cut short, every character once shown; a very long one
+    /// scrolls in a box that says how long it is, so nobody answers having read only the top of it.
+    @ViewBuilder private func commandText(_ detail: String, open: Bool) -> some View {
+        let text = Text(verbatim: detail).font(T.Font.l2Mono).foregroundStyle(T.text)
+        if !open {
+            text.lineLimit(PromptFocus.clampLines).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if detail.components(separatedBy: "\n").count > Self.scrollLines || detail.count > Self.scrollCharacters {
+            ScrollView(.vertical) {
+                text.textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.visible)
+            .frame(height: Self.scrollHeight)
+            Text(PermissionRequest.longNote(detail)).font(T.Font.l2Medium).foregroundStyle(T.text)
+        } else {
+            text.textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Past these an expanded request scrolls in a box rather than push the table down.
+    static let scrollLines = 16
+    static let scrollCharacters = 1_600
+    static let scrollHeight: CGFloat = 16 * T.Size.l2Line
+
+    /// Claude's own words for it when it gave some ("Run the invoice export tests"), else what it wants to do.
+    private func reason(_ r: PermissionRequest) -> String {
+        var text = r.why ?? r.action
+        if let agent = r.agentType { text += " · from the \(agent) subagent" }
+        return text
+    }
+
+    // MARK: Waiting in the session
+
+    @ViewBuilder private func waiting(_ s: LiveSession) -> some View {
+        VStack(alignment: .leading, spacing: T.Step.s2) {
+            Text(s.waitingSentence).font(T.Font.l2Medium).foregroundStyle(T.text).lineLimit(2)
+            Text("Answer it in the session.").font(T.Font.l2).foregroundStyle(T.text2)
+        }
+        .padding(.horizontal, T.Step.s8).padding(.vertical, T.Step.s6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: T.Radius.command, style: .continuous).fill(T.inset))
+        HStack(spacing: T.Step.s6) {
+            InstrumentPill(title: "Open session", key: hints ? "⌘O" : nil) { OverviewActions.openSession(prompt, store: store) }
+                .help(OpenSession.hint(s))
+            Spacer(minLength: 0)
+        }
+        .padding(.top, T.Step.s6)
+    }
+
+    private var openSession: some View {
+        InstrumentPill(title: "Open session", key: hints ? "⌘O" : nil, style: .text) { OverviewActions.openSession(prompt, store: store) }
+            .help("Answer in the session instead, with every option Claude Code offers")
+            // Where keyboard focus starts on Overview while a prompt waits: one Shift-Tab from Deny, two from Allow
+            // once. Never on Allow itself, so no single key press approves anything.
+            .modifier(DefaultFocus(scope: store.permissionRequests.first?.id == prompt.id ? focusScope : nil))
     }
 }

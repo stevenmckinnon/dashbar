@@ -112,7 +112,6 @@ import SwiftUI
         #expect(!OverviewRules.showsCleanupLine(scanned: false, total: 7_000_000_000))
         #expect(!OverviewRules.showsCleanupLine(scanned: true, total: 999_999_999))
         #expect(OverviewRules.showsCleanupLine(scanned: true, total: 1_000_000_000))
-        #expect(CleanupLine.text(7_000_000_000) == "7 GB of rebuildable caches")
     }
 
     // MARK: Plan strip
@@ -188,48 +187,5 @@ import SwiftUI
         #expect(PlanStrip.shortLabel(noWindow) == "Daily")
         let plain = RateLimit(label: "Extra usage", usedPercent: 27, resetsAt: nil)
         #expect(PlanStrip.shortLabel(plain) == "Extra usage")
-    }
-
-    /// The owner's panel: a labelled Claude account beside Antigravity's longest limit name pushed the card (and with it
-    /// the whole Overview) wider than the panel. Every row must fit the card, however long the names.
-    @MainActor @Test(arguments: [
-        ["Claude", "Codex"],
-        ["Claude · Personal", "Antigravity"],
-        ["Claude · A very long account name indeed", "Codex · Another long account name", "Antigravity"],
-    ])
-    func stripRowsFitTheCard(names: [String]) {
-        let now = Date()
-        let limits = [
-            RateLimit(label: "5-hour", usedPercent: 11, resetsAt: now.addingTimeInterval(3.8 * 3600), window: 5 * 3600),
-            RateLimit(label: "Gemini Argon · Weekly", usedPercent: 5, resetsAt: now.addingTimeInterval(5 * 86400), window: 7 * 86400),
-        ]
-        let rows = names.enumerated().map { i, name in
-            PlanStripRow.Model(id: name, name: name, symbol: "asterisk", tint: .orange, fill: .orange,
-                               limit: limits[i % limits.count], note: nil)
-        }
-        let columns = PlanStripRow.Columns(rows, now: now)
-        #expect(columns.lineWidth <= PlanStripRow.Columns.contentWidth)
-        #expect(columns.name > 0 && columns.label > 0)
-        // A one-line row never shows a limit name cut in the middle: a long one gives way to its window's name.
-        if !columns.stacked {
-            #expect(columns.labels.values.allSatisfy { !$0.contains("Argon") })
-        }
-    }
-
-    @MainActor @Test func stripStacksForALabelledAccountAndKeepsTheFullLimitName() {
-        let now = Date()
-        let rows = [
-            PlanStripRow.Model(id: "claude", name: "Claude · Personal", symbol: "asterisk", tint: .orange, fill: .orange,
-                               limit: RateLimit(label: "5-hour", usedPercent: 11, resetsAt: now.addingTimeInterval(3.8 * 3600), window: 5 * 3600),
-                               note: nil),
-            PlanStripRow.Model(id: "antigravity", name: "Antigravity", symbol: "sparkle", tint: .indigo, fill: .indigo,
-                               limit: RateLimit(label: "Gemini Argon · Weekly", usedPercent: 5, resetsAt: now.addingTimeInterval(5 * 86400), window: 7 * 86400),
-                               note: nil),
-        ]
-        let columns = PlanStripRow.Columns(rows, now: now)
-        #expect(columns.stacked)
-        #expect(columns.labels["antigravity"] == "Gemini Argon · Weekly")
-        #expect(columns.labels["claude"] == "5-hour")
-        #expect(columns.lineWidth <= PlanStripRow.Columns.contentWidth)
     }
 }

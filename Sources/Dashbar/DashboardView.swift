@@ -55,6 +55,8 @@ struct DashboardView: View {
     /// The footer shows the filter field in place of its key hints (after ⌘K or the magnifier) until it is closed.
     @State private var filtering = false
     @Namespace private var focusScope
+    /// Overview's ring, keyboard and open rows; here so the footer's hints follow the ring.
+    @StateObject private var overviewKeys = OverviewKeys()
 
     private var current: PanelTab { forcedTab ?? tab }
 
@@ -121,16 +123,20 @@ struct DashboardView: View {
     /// A tab's fixed top, held above the scrolling body (its readout, once the tabs have one). Nothing yet: each tab's
     /// worker returns its readout here.
     @ViewBuilder private func fixedTop(for tab: PanelTab) -> some View {
-        EmptyView()
+        switch tab {
+        case .overview: OverviewReadoutArea()
+        default: EmptyView()
+        }
     }
 
     private var footer: some View {
         PanelFooter(
-            hints: KeyHint.defaults(for: current),
+            hints: current == .overview ? overviewKeys.hints : KeyHint.defaults(for: current),
             query: $query,
             filtering: $filtering,
             prompt: current.filterPrompt,
             focused: $searchFocused,
+            filterCount: current == .overview && !query.isEmpty ? OverviewTab.filterCount(store, query: query) : nil,
             cleanupTotal: OverviewRules.showsCleanupLine(scanned: store.cleanupScanned, total: store.cleanupTotal)
                 ? store.cleanupTotal : nil,
             openCleanup: { tab = .cleanup },
@@ -166,24 +172,17 @@ struct DashboardView: View {
         // Label-and-card groups: `sectionGap` between them is wider than a label's gap to its own card.
         VStack(spacing: UI.sectionGap) {
             if let notice = store.notice { NoticeBanner(text: notice) { store.notice = nil }.transition(.opacity) }
-            if let warning = store.formatWarning, tab == .overview || tab == .agents {
+            // Overview says it under its readout.
+            if let warning = store.formatWarning, current == .agents {
                 NoticeBanner(text: warning, dismiss: nil)
             }
             switch forcedTab ?? tab {
             case .overview:
-                // In order: does anything need me, what is working, will I run out. No summary tiles: the header's pills
-                // already say what is working or waiting, and the tabs above lead to the rest. Workspaces come grouped
-                // by state, each prompt with its workspace (or at the top, where no card shows it).
-                OverviewWorkspaces(query: query, clearQuery: { query = "" }, showsActive: settings.showNow)
-                if (settings.showServers && OverviewRules.showsServersCard(looseServers: store.looseServers)) || !query.isEmpty {
-                    ServersCard(query: query)
-                }
-                if query.isEmpty {
-                    PlanStripCard { tab = .agents }
-                    if OverviewRules.showsCleanupLine(scanned: store.cleanupScanned, total: store.cleanupTotal) {
-                        CleanupLine(total: store.cleanupTotal) { tab = .cleanup }
-                    }
-                }
+                // In order: does anything need me, what is working, will I run out. One table grouped by state, each
+                // prompt under its workspace, then the plan limits as runways. The footer's "7 GB rebuildable" stands in
+                // for the old clean-up line.
+                OverviewTab(keys: overviewKeys, query: query, clearQuery: { query = "" }, filterFocused: searchFocused,
+                            openUsage: { tab = .agents })
             case .agents:
                 // Usage: one card per tool, the one closest to running out first. The workspaces live on Overview,
                 // which also shows every waiting permission prompt.

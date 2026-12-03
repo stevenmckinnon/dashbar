@@ -1,123 +1,6 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Workspaces as compact rows
-
-/// A card of compact workspace rows: Overview's "Idle" group, the filtered list, and every workspace when Settings
-/// turns the active cards off. Each row opens in place into its sessions, servers and actions.
-struct WorkspaceList: View {
-    let title: String
-    let workspaces: [Workspace]
-    var query = ""
-    var clearQuery: () -> Void = {}
-    /// "Other AI tools running", at the foot of the card.
-    var chips: [String] = []
-
-    var body: some View {
-        Card(title: title, count: workspaces.count) {
-            if workspaces.isEmpty && !query.isEmpty {
-                HStack {
-                    EmptyRow(text: "No workspaces match “\(query)”")
-                    Button("Clear filter", action: clearQuery)
-                        .buttonStyle(PressStyle()).font(.system(size: UI.Size.caption, weight: .medium)).foregroundStyle(UI.textInfo)
-                        .linkPointer()
-                }
-            } else if workspaces.isEmpty {
-                EmptyRow(text: "No agents or dev servers running. Start Claude Code or a dev server and it shows up here.")
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(workspaces.enumerated()), id: \.element.id) { i, w in
-                        if i > 0 { RowDivider() }
-                        WorkspaceRow(workspace: w, autoExpand: !query.isEmpty)
-                    }
-                }
-            }
-            if !chips.isEmpty { AgentChips(items: chips) }
-        }
-    }
-}
-
-/// One workspace as a compact row: its tile, name and state, its ports (or how many agents), and a disclosure chevron.
-/// Opened, its sessions, dev servers and actions show under it. Its permission prompts are listed at the top of the
-/// page instead, so each prompt is on screen once whether the row is open or not.
-struct WorkspaceRow: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let workspace: Workspace
-    var autoExpand = false
-    @State private var expanded: Bool?
-
-    private var isExpanded: Bool { expanded ?? autoExpand }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: toggle) {
-                ListRow(title: workspace.name, titleTruncation: .middle, chevron: .disclosure(expanded: isExpanded)) {
-                    Monogram(name: workspace.name, root: workspace.root, active: workspace.isBusy, waiting: workspace.isWaiting,
-                             size: UI.Row.leading)
-                } caption: {
-                    WorkspaceStatus(workspace: workspace)
-                } trailing: {
-                    trailing
-                }
-            }
-            .buttonStyle(PressStyle())
-            .help("\(workspace.name) — \(Fmt.tilde(workspace.root))")
-            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-            .accessibilityHint(isExpanded ? "Hides its sessions and actions" : "Shows its sessions and actions")
-            if isExpanded {
-                detail.transition(reduceMotion
-                    ? .opacity
-                    : .asymmetric(insertion: .opacity.combined(with: .offset(y: -UI.Space.xs)), removal: .opacity))
-            }
-        }
-    }
-
-    private func toggle() {
-        let opening = !isExpanded
-        // Collapsing gets out of the way faster than expanding.
-        let anim: Animation? = reduceMotion ? .easeOut(duration: 0.15) : (opening ? .snappy(duration: 0.25) : .easeOut(duration: 0.15))
-        withAnimation(anim) { expanded = opening }
-    }
-
-    @ViewBuilder private var trailing: some View {
-        if !workspace.servers.isEmpty {
-            VStack(alignment: .trailing, spacing: UI.Row.lineSpacing) {
-                Text(verbatim: portsLabel).fontWeight(.medium).foregroundStyle(.primary)
-                if workspace.memory > 0 {
-                    // Only its dev servers' memory: the window's workspace figures add up everything else too.
-                    Text(Self.serverMemory(workspace))
-                        .help("Memory its dev servers are using. The Dashbar window shows the whole workspace's.")
-                }
-            }
-        } else if !workspace.sessions.isEmpty {
-            // No server to show: say what it has, so the row doesn't end in a gap.
-            Text(workspace.sessions.count == 1 ? "1 agent" : "\(workspace.sessions.count) agents")
-        }
-    }
-
-    /// "server 412 MB", "servers 1.2 GB".
-    static func serverMemory(_ w: Workspace) -> String {
-        (Set(w.servers.map(\.pid)).count > 1 ? "servers " : "server ") + Fmt.bytes(w.memory)
-    }
-
-    private var portsLabel: String {
-        let p = workspace.ports
-        let shown = p.prefix(2).map { ":" + String($0) }.joined(separator: " ")
-        return p.count > 2 ? shown + " +\(p.count - 2)" : shown
-    }
-
-    /// Its sessions on the same lines as an active workspace's card, its servers, then the actions as icons.
-    private var detail: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(workspace.sessions) { SessionBlock(session: $0, showsPrompt: false) }
-            ForEach(workspace.servers) { ServerRow(listener: $0, inWorkspace: true) }
-            QuickActions(workspace: workspace).padding(.top, UI.Space.xs)
-        }
-        .padding(.leading, UI.Row.textInset)
-        .padding(.bottom, UI.Space.s)
-    }
-}
-
 struct WorkspaceStatus: View {
     @EnvironmentObject var store: Store
     let workspace: Workspace
@@ -351,94 +234,6 @@ struct ContextRing: View {
     }
 }
 
-/// A workspace's actions, in one order everywhere: the window (where it isn't already open), the app its agent runs in,
-/// the editor, the terminal, Finder, then its dev server in the browser or, with none, Copy path.
-struct QuickActions: View {
-    let workspace: Workspace
-    /// The detail page itself leaves out the button that opens it.
-    var showDetails = true
-    /// An active workspace's card: one slim row, each action's icon with a short name beside it. Where the names don't
-    /// all fit, the lowest in priority (Finder, then the server or Copy path) fall back to their icon, named by tooltip.
-    var labelled = false
-    /// The card leaves the host button out when its one session line already names that app and opens it on a click.
-    var hostTile = true
-    @Environment(\.openWorkspace) private var openWorkspace
-
-    private struct Action: Identifiable {
-        enum Kind { case window, host, editor, terminal, finder, browser, copy }
-        let id: String
-        let kind: Kind
-        let symbol: String
-        /// The tooltip and VoiceOver's name: "Open in VS Code".
-        let help: String
-        /// The name beside the icon in the slim row; `short` where room is tight (":3000" for "localhost:3000").
-        var title: String
-        var short: String? = nil
-        let run: () -> Void
-    }
-
-    private var actions: [Action] {
-        var out: [Action] = []
-        if showDetails, let openWorkspace {
-            out.append(Action(id: "window", kind: .window, symbol: "chart.bar.xaxis", help: "Show in the Dashbar window",
-                              title: "Dashbar") { openWorkspace(workspace.root) })
-        }
-        // The app the agent runs in first (Orca, T3 Code, the Claude app…): that's where its conversation is.
-        for host in hostTile ? HostApp.shortcuts(for: workspace, limit: 1) : [] {
-            out.append(Action(id: "host:" + host.name, kind: .host, symbol: "bubble.left", help: "Open in \(host.name)",
-                              title: host.name) { HostApp.open(host, in: workspace) })
-        }
-        if let editor = Launcher.editor {
-            // The editor's name alone ("VS Code"); the tooltip and VoiceOver still say "Open in VS Code".
-            out.append(Action(id: "editor", kind: .editor, symbol: "curlybraces", help: "Open in \(editor.name)",
-                              title: editor.name) { Launcher.open(workspace.root, in: editor) })
-        }
-        if let term = Launcher.terminal {
-            out.append(Action(id: "terminal", kind: .terminal, symbol: "terminal", help: "Open in \(term.name)",
-                              title: term.name) { Launcher.open(workspace.root, in: term) })
-        }
-        out.append(Action(id: "finder", kind: .finder, symbol: "folder", help: "Reveal in Finder", title: "Finder") {
-            Launcher.reveal(workspace.root)
-        })
-        if let port = workspace.ports.first {
-            out.append(Action(id: "browser", kind: .browser, symbol: "safari", help: "Open localhost:" + String(port),
-                              title: "localhost:" + String(port), short: ":" + String(port)) { Launcher.browse(port: port) })
-        } else {
-            out.append(Action(id: "copy", kind: .copy, symbol: "doc.on.doc", help: "Copy path", title: "Copy path") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(workspace.root, forType: .string)
-            })
-        }
-        return out
-    }
-
-    var body: some View {
-        let actions = self.actions
-        if labelled {
-            // The first that fits the card: every name in full, then the server's port alone, then Finder as its icon,
-            // then the server or Copy path too, then icons only.
-            ViewThatFits(in: .horizontal) {
-                row(actions, short: false, iconOnly: [])
-                row(actions, short: true, iconOnly: [])
-                row(actions, short: true, iconOnly: [.finder])
-                row(actions, short: true, iconOnly: [.finder, .browser, .copy])
-                row(actions, short: true, iconOnly: [.window, .host, .editor, .terminal, .finder, .browser, .copy])
-            }
-        } else {
-            row(actions, short: true, iconOnly: [.window, .host, .editor, .terminal, .finder, .browser, .copy])
-        }
-    }
-
-    private func row(_ actions: [Action], short: Bool, iconOnly: Set<Action.Kind>) -> some View {
-        HStack(spacing: UI.Space.xs + UI.Space.xxs) {
-            ForEach(actions) { a in
-                ActionTile(symbol: a.symbol, help: a.help,
-                           title: iconOnly.contains(a.kind) ? nil : (short ? a.short ?? a.title : a.title), action: a.run)
-            }
-        }
-    }
-}
-
 /// One workspace action: an icon, with its short name on the same line in an active workspace's card. A quiet fill that
 /// darkens on hover; the tooltip and VoiceOver say the whole action ("Open in VS Code").
 struct ActionTile: View {
@@ -485,5 +280,376 @@ struct ActionTile: View {
         .onHover { hover = $0 }
         .help(help)
         .accessibilityLabel(help)
+    }
+}
+
+// MARK: - Instrument: a workspace as a table row
+
+private typealias T = UI.Instrument
+
+/// One workspace as Overview's table row: its number, the lead agent's glyph, the name, and (two-line form) a caption
+/// with the lead session's title, its subagents, model and context; the time on the right. Idle rows are the one-line
+/// form: the model and ports beside the name. Every workspace in a group is drawn the same way. A click (or Return when
+/// the keyboard is on it) opens it in place into its sessions, subagents and servers; its quick actions show on hover,
+/// selection or while open (always on a touch Mac). Its waiting prompts sit under it.
+struct OverviewWorkspaceRow: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject var keys: OverviewKeys
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let row: OverviewRules.TableRow
+    let group: OverviewRules.Group
+    let now: Date
+    /// The one-line form (Idle, or every row with Settings' "Active workspaces as cards" off).
+    let compact: Bool
+    let prompts: [OverviewPrompt]
+    /// More than one prompt waits on Overview: each prompt names its agent and wait, and the ringed one has the ring.
+    let severalPrompts: Bool
+
+    private var w: Workspace { row.workspace }
+    private var isOpen: Bool { keys.opened.contains(w.root) }
+    private var lead: LiveSession? {
+        OverviewRules.shownSessions(w, prompted: Set(prompts.compactMap { $0.session?.id }), limit: 1).first
+    }
+
+    var body: some View {
+        let lead = lead
+        InstrumentRow(number: row.number, glyph: glyph(lead), title: w.name, inline: compact ? inline(lead) : nil,
+                      inlineLinks: compact ? portLinks : nil, caption: compact ? nil : caption(lead),
+                      value: OverviewRules.rowValue(group, since: since, now: now), chevron: true, isOpen: isOpen,
+                      isSelected: keys.focus.cursor == .row(w.root), compact: compact,
+                      actions: AnyView(OverviewQuickActions(workspace: w)), below: below,
+                      accessibilityText: spoken(lead)) {
+            keys.focus.focus(row: w.root)
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { keys.toggle(w.root) }
+        }
+        .help("\(w.name) — \(Fmt.tilde(w.root))")
+    }
+
+    private var below: AnyView? {
+        guard isOpen || !prompts.isEmpty else { return nil }
+        return AnyView(VStack(alignment: .leading, spacing: 0) {
+            if isOpen { WorkspaceOpenDetail(workspace: w, now: now) }
+            ForEach(prompts) { p in
+                OverviewPromptBlock(prompt: p, keys: keys, several: severalPrompts, now: now)
+                    .id(p.id)
+            }
+        })
+    }
+
+    private func glyph(_ s: LiveSession?) -> RowGlyph {
+        if let s { return .tool(OverviewInputs.tool(s.agent)) }
+        if let p = prompts.first { return .tool(OverviewInputs.tool(p.agent)) }
+        return .tool(.server)
+    }
+
+    /// When its state began: the oldest prompt's ask, the longest-running agent's start, the latest finish.
+    private var since: Date? {
+        switch group {
+        case .needsYou:
+            return prompts.map(\.asked).min() ?? w.sessions.filter(\.isWaiting).map(\.since).min()
+        case .working:
+            let working = OverviewInputs.working(store)
+            return w.sessions.filter(working).map(\.since).min()
+        case .justFinished, .idle:
+            return w.sessions.isEmpty ? nil : OverviewRules.latest(w)
+        }
+    }
+
+    private func model(_ s: LiveSession) -> String? {
+        OverviewRules.agentModel(s.agent, model: store.contexts[s.id]?.model)
+    }
+
+    private func caption(_ s: LiveSession?) -> RowCaption {
+        guard let s else {
+            // A prompt whose session Dashbar doesn't read, or a workspace with only dev servers.
+            if let p = prompts.first { return RowCaption(text: "\(p.agent.name) session") }
+            return RowCaption(text: w.servers.first?.hint ?? Fmt.tilde(w.root), mono: !w.servers.isEmpty)
+        }
+        let c = OverviewRules.caption(title: s.title,
+                                      subagentsRunning: w.sessions.reduce(0) { $0 + store.subagents(for: $1).running.count },
+                                      account: s.account, model: model(s),
+                                      context: OverviewInputs.contextPercent(store.contexts[s.id]), agents: w.sessions.count,
+                                      host: HostApp.info(for: s)?.name ?? s.surface)
+        return RowCaption(text: c.text, plus: c.plus, tail: c.tail)
+    }
+
+    /// The one-line form's words after the name: the model ("Opus"), or a server's command; the account first.
+    private func inline(_ s: LiveSession?) -> String? {
+        guard let s else {
+            guard let server = w.servers.first else { return nil }
+            return server.hint + " ·"
+        }
+        return [s.account, model(s)].compactMap { $0 }.joined(separator: " · ").nilIfEmpty
+    }
+
+    /// Up to three ports as links, then "+9".
+    private var portLinks: AnyView? {
+        let ports = OverviewRules.shownPorts(w.ports)
+        guard !ports.shown.isEmpty else { return nil }
+        return AnyView(HStack(spacing: 0) {
+            ForEach(ports.shown, id: \.self) { port in PortLink(port: port) { Launcher.browse(port: port) } }
+            if ports.more > 0 {
+                Text(verbatim: "+\(ports.more)").font(T.Font.l2).foregroundStyle(T.text3).padding(.leading, T.Step.s2)
+                    .help("Ports " + w.ports.map { ":" + String($0) }.joined(separator: ", "))
+                    .accessibilityLabel("and \(ports.more) more ports")
+            }
+        })
+    }
+
+    private func spoken(_ s: LiveSession?) -> String {
+        var parts = [w.name, group.title]
+        if let s { parts.append(s.spokenTitle) }
+        if compact, let m = s.flatMap(model) { parts.append(m) }
+        if !w.ports.isEmpty { parts.append("ports " + w.ports.prefix(3).map(String.init).joined(separator: ", ")) }
+        parts.append(OverviewRules.rowValue(group, since: since, now: now))
+        parts.append(isOpen ? "open" : "closed")
+        return parts.joined(separator: ", ")
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+/// A workspace's quick actions, in one order: the app its agent runs in, the editor, the terminal, Finder, its dev
+/// server in the browser (or, with none, Copy path), then the Dashbar window.
+struct OverviewQuickActions: View {
+    let workspace: Workspace
+    @Environment(\.openWorkspace) private var openWorkspace
+
+    var body: some View {
+        HStack(spacing: T.IconButton.spacing) {
+            ForEach(HostApp.shortcuts(for: workspace, limit: 1), id: \.name) { host in
+                InstrumentIconButton(symbol: "bubble.left", help: "Open in \(host.name)") { HostApp.open(host, in: workspace) }
+            }
+            if let editor = Launcher.editor {
+                InstrumentIconButton(symbol: "chevron.left.forwardslash.chevron.right", help: "Open in \(editor.name)") {
+                    Launcher.open(workspace.root, in: editor)
+                }
+            }
+            if let term = Launcher.terminal {
+                InstrumentIconButton(symbol: "terminal", help: "Open in \(term.name)") { Launcher.open(workspace.root, in: term) }
+            }
+            InstrumentIconButton(symbol: "folder", help: "Reveal in Finder") { Launcher.reveal(workspace.root) }
+            if let port = workspace.ports.first {
+                PortLink(port: port) { Launcher.browse(port: port) }
+            } else {
+                InstrumentIconButton(symbol: "doc.on.doc", help: "Copy path") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(workspace.root, forType: .string)
+                }
+            }
+            if let openWorkspace {
+                InstrumentIconButton(symbol: "arrow.up.forward.app", help: "Show in the Dashbar window") { openWorkspace(workspace.root) }
+            }
+        }
+    }
+}
+
+/// An open row's detail lines (22 tall, on a tree line): each session (a click goes back to it), its subagents, and
+/// each dev server with its ports, memory and Stop.
+struct WorkspaceOpenDetail: View {
+    @EnvironmentObject var store: Store
+    let workspace: Workspace
+    let now: Date
+
+    var body: some View {
+        let sessions = workspace.sessions.enumerated().sorted { ($0.element.urgency, $0.offset) < ($1.element.urgency, $1.offset) }.map(\.element)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(sessions) { s in
+                SessionDetailLine(session: s, now: now)
+                let agents = store.subagents(for: s)
+                if !agents.isEmpty { SubagentSummary(agents: agents, startsExpanded: DemoData.subagentsOpen) }
+            }
+            ForEach(serverGroups, id: \.first!.id) { ServerDetailLine(listeners: $0) }
+        }
+        .padding(.leading, T.Step.s10)
+        .overlay(alignment: .leading) { Hairline(axis: .vertical) }
+        .padding(.leading, T.Row.detailIndent - T.Row.belowIndent)
+        .padding(.bottom, T.Step.s6)
+    }
+
+    /// One entry per server process, its ports together.
+    private var serverGroups: [[Listener]] {
+        var order: [Int32] = []
+        var groups: [Int32: [Listener]] = [:]
+        for l in workspace.servers {
+            if groups[l.pid] == nil { order.append(l.pid) }
+            groups[l.pid, default: []].append(l)
+        }
+        return order.compactMap { groups[$0]?.sorted { $0.port < $1.port } }
+    }
+}
+
+/// A session in an open row: its title, then its state and how long, the account, the app it runs in and the ports it
+/// opened; its context on the right. A click goes back to it; the context menu also opens its folder.
+struct SessionDetailLine: View {
+    @EnvironmentObject var store: Store
+    let session: LiveSession
+    let now: Date
+    @State private var hover = false
+
+    var body: some View {
+        let host = HostApp.info(for: session)
+        let editor = Launcher.editor
+        Button { HostApp.open(session) } label: {
+            HStack(spacing: T.Step.s6) {
+                ToolGlyph(tool: OverviewInputs.tool(session.agent), size: T.Size.cellGlyph)
+                (Text(session.title).foregroundStyle(T.text) + Text(verbatim: "  " + rest(host: host?.name)).foregroundStyle(state.color))
+                    .font(T.Font.l2).monospacedDigit()
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: T.Step.s4)
+                if let c = OverviewInputs.contextPercent(store.contexts[session.id]) {
+                    Text("\(c)%").font(T.Font.l2).monospacedDigit().foregroundStyle(T.text3)
+                        .help(store.contexts[session.id]?.explanation ?? "")
+                }
+            }
+            .frame(height: T.Row.detailLine)
+            .background(RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
+                .fill(hover ? T.fillHover : Color.clear).padding(.horizontal, -T.Step.s4))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+        .help("\(session.name)\n\(Fmt.tilde(session.cwd))\n\(OpenSession.hint(session))")
+        .contextMenu {
+            if let host { Button("Open in \(host.name)") { HostApp.open(session) } }
+            if let editor { Button("Open folder in \(editor.name)") { Launcher.open(session.root, in: editor) } }
+            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.root)]) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(session.spokenTitle + ", " + rest(host: host?.name)
+                            + (store.contexts[session.id].map { ", " + $0.accessibilityText } ?? ""))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(OpenSession.hint(session))
+        .accessibilityAction(named: "Reveal in Finder") {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.root)])
+        }
+    }
+
+    private var state: (words: String, color: Color) {
+        if session.isWaiting { return (session.waitingLabel, T.amber) }
+        if session.isBusy { return ("Working", T.green) }
+        if !store.subagents(for: session).running.isEmpty { return ("Subagents working", T.green) }
+        return (session.status.capitalized, T.text3)
+    }
+
+    /// "Working 4m · Work · Terminal · runs :3000".
+    private func rest(host: String?) -> String {
+        let h = host ?? session.surface
+        let parts = ["\(state.words) \(Fmt.ago(session.since, now: now))", session.account, session.agentNote,
+                     h == session.agent.name || h == session.agentNote ? nil : h, store.spawned[session.pid]?.portsText]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// A dev server in an open row: its command, its ports as links, its memory, and Stop (asks first).
+struct ServerDetailLine: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.touchFriendly) private var touch
+    let listeners: [Listener]
+    @State private var confirm = false
+    @State private var hover = false
+
+    var body: some View {
+        let l = listeners[0]
+        let ports = OverviewRules.shownPorts(listeners.map(\.port))
+        HStack(spacing: T.Step.s6) {
+            ToolGlyph(tool: .server, size: T.Size.cellGlyph)
+            Text(l.hint).font(T.Font.l2Mono).foregroundStyle(T.text2).lineLimit(1).truncationMode(.middle)
+            HStack(spacing: 0) {
+                ForEach(ports.shown, id: \.self) { p in PortLink(port: p) { Launcher.browse(port: p) } }
+                if ports.more > 0 { Text(verbatim: "+\(ports.more)").font(T.Font.l2).foregroundStyle(T.text3) }
+            }
+            .fixedSize()
+            Spacer(minLength: T.Step.s4)
+            if l.memory > 0 && !confirm {
+                Text(Fmt.bytes(l.memory)).font(T.Font.l2).monospacedDigit().foregroundStyle(T.text3).fixedSize()
+                    .help("Memory this server is using")
+            }
+            if confirm {
+                InstrumentPill(title: "Stop process", style: .danger) { store.stop(l); confirm = false }
+                InstrumentIconButton(symbol: "xmark", help: "Cancel") { confirm = false }
+            } else if hover || touch {
+                InstrumentIconButton(symbol: "stop.circle", help: "Stop process \(l.pid) on port \(l.port)") { confirm = true }
+            }
+        }
+        .frame(minHeight: T.Row.detailLine)
+        .contentShape(Rectangle())
+        .onHover { hover = $0; if !$0 { confirm = false } }
+        .help("\(l.cmdline)\n\(l.cwd)\nPID \(l.pid) · \(l.address)")
+        .contextMenu {
+            Button("Open localhost:" + String(l.port)) { Launcher.browse(port: l.port) }
+            Divider()
+            Button("Stop process…", role: .destructive) { confirm = true }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(l.hint), ports \(listeners.map { String($0.port) }.joined(separator: ", "))")
+        .accessibilityAction(named: "Stop process") { confirm = true }
+    }
+}
+
+/// Dev servers outside every workspace (Docker, servers started from / or ~): one quiet line each at the table's end,
+/// with the browser and Stop as quick actions. Settings → "Servers outside projects" turns them off.
+struct LooseServers: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var settings = AppSettings.shared
+    let query: String
+    var rule = true
+
+    var body: some View {
+        let groups = self.groups
+        if settings.showServers || !query.isEmpty, !groups.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                GroupHeading(title: "Outside projects", count: groups.count, column: "memory", rule: rule)
+                ForEach(groups, id: \.first!.id) { LooseServerRow(listeners: $0) }
+            }
+            .padding(.bottom, T.Group.bottom)
+        }
+    }
+
+    private var groups: [[Listener]] {
+        let q = query.lowercased().trimmingCharacters(in: .whitespaces)
+        let port = q.hasPrefix(":") ? String(q.dropFirst()) : q
+        let ls = store.looseServers.filter { l in
+            q.isEmpty || l.title.lowercased().contains(q) || l.hint.lowercased().contains(q) || String(l.port).hasPrefix(port)
+        }
+        var order: [Int32] = []
+        var groups: [Int32: [Listener]] = [:]
+        for l in ls {
+            if groups[l.pid] == nil { order.append(l.pid) }
+            groups[l.pid, default: []].append(l)
+        }
+        return order.compactMap { groups[$0]?.sorted { $0.port < $1.port } }
+    }
+}
+
+private struct LooseServerRow: View {
+    @EnvironmentObject var store: Store
+    let listeners: [Listener]
+    @State private var confirm = false
+
+    var body: some View {
+        let l = listeners[0]
+        let ports = OverviewRules.shownPorts(listeners.map(\.port))
+        InstrumentRow(glyph: .tool(.server), title: l.title, inline: l.isDocker ? nil : l.hint,
+                      inlineLinks: AnyView(HStack(spacing: 0) {
+                          ForEach(ports.shown, id: \.self) { p in PortLink(port: p) { Launcher.browse(port: p) } }
+                          if ports.more > 0 { Text(verbatim: "+\(ports.more)").font(T.Font.l2).foregroundStyle(T.text3) }
+                      }),
+                      value: l.memory > 0 ? Fmt.bytes(l.memory) : "—", isSelected: confirm, compact: true,
+                      actions: AnyView(actions(l)),
+                      accessibilityText: "\(l.title), \(l.hint), ports \(listeners.map { String($0.port) }.joined(separator: ", "))")
+            .help("\(l.cmdline)\n\(l.cwd)\nPID \(l.pid) · \(l.address)")
+    }
+
+    @ViewBuilder private func actions(_ l: Listener) -> some View {
+        if confirm {
+            InstrumentPill(title: "Stop process", style: .danger) { store.stop(l); confirm = false }
+            InstrumentIconButton(symbol: "xmark", help: "Cancel") { confirm = false }
+        } else {
+            InstrumentIconButton(symbol: "safari", help: "Open localhost:" + String(l.port)) { Launcher.browse(port: l.port) }
+            InstrumentIconButton(symbol: "stop.circle", help: "Stop process \(l.pid) on port \(l.port)") { confirm = true }
+        }
     }
 }
