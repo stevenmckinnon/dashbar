@@ -28,7 +28,7 @@ export const worksWithText = () => `${HERO.worksWith.lead} ${listOf(HERO.worksWi
 // The launch film: video/ builds it, docs/images/launch.mp4 is the web encode.
 export const TOUR = {
   heading: "See it in 30 seconds",
-  lede: "A permission prompt answered from the notch, your plan limits with pace, idle dev servers, caches you can rebuild and the Dashbar window.",
+  lede: "A permission prompt answered from the notch, whether your plan limits last to their reset, idle dev servers, caches you can rebuild and the Dashbar window.",
   caption: "No sound. Every screen is the real app, showing made-up projects.",
 };
 

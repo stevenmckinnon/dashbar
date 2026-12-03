@@ -207,7 +207,7 @@ function Tour() {
         <div className="film">
           <video ref={video} src="/launch.mp4" poster="/launch-poster.jpg" preload="none" playsInline muted
             controls={started} width="1920" height="1080"
-            aria-label="Dashbar's 30-second launch film. The menu bar icon turns to a raised hand; the notch opens on a permission prompt and Allow once is pressed. Then the Overview panel with every session by project, the Claude and Codex plan limits filling with their pace marks, idle dev servers, 7 GB of caches you can rebuild, and the Dashbar window's History page." />
+            aria-label="Dashbar's 30-second launch film. The menu bar icon turns to a raised hand; the notch opens on a permission prompt and Allow once is pressed. Then the Overview panel with every session by project, the Claude and Codex plan limits drawn as runways to their reset, Claude’s running out early and Codex’s on course, idle dev servers, 7 GB of caches you can rebuild, and the Dashbar window's History page." />
           {!started && (
             <button className="film-play" type="button" onClick={play}>
               <Play size={18} strokeWidth={2.25} aria-hidden="true" />Play<span className="sr-only"> the 30-second film</span>

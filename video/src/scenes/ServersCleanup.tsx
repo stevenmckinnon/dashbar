@@ -1,42 +1,50 @@
+import type { CSSProperties } from "react";
 import { AbsoluteFill, Sequence, useCurrentFrame } from "remotion";
-import { FPS } from "../constants";
-import { C, FONT, shot } from "../constants";
-import { Crop, Glow, Ground, Patch, Sub, Words } from "../components/Kit";
+import { C, FONT, FPS, shot } from "../constants";
+import { Crop, Ground, Sub, Words } from "../components/Kit";
 import { EASE, blurCss, enter, ramp } from "../utils/animations";
 
-// In 2x layout units (the shots are 4x). The cards are x 24–816 with a 40-unit corner radius, as the app draws them.
-const CARD = { x: 24, w: 792, radius: 40 };
-// Rows are cut from one image and overlap the next by 2 units, so a fractional scale never opens a seam.
-// A plain stretch of card colour (right of the "Dev servers" title), laid over rows to dim them.
-const PLAIN = { x: 420, y: 185, w: 360, h: 50 };
-// servers.png 840 × 740: the card is y 172–595; header, then four rows (2 and 4 are "Barely used").
-const SERVER_CUTS = [172, 252, 335, 416, 497, 595];
-const IDLE = [2, 4];
-// cleanup.png 840 × 888: six rows.
-const CLEAN_CUTS = [252, 323, 393, 463, 533, 603, 676];
+// Crops are in 2x layout units (the shots are 4x). The panel's ground is the film's, so strips cut from it sit on the
+// ground with no edge, as the panel's own parts do: no cards, hairlines and alignment group them.
+const SIDE = { x: 16, w: 808 }; // the panel's width less half its 16-point gutter
+// servers.png 840 × 894: the readout (sentence, figure, cells and the hairline under them), the "In projects" heading,
+// then four rows; 2 and 4 are "Barely used".
+const SERVER_CUTS = [150, 384, 440, 522, 604, 686, 768];
+const BUSY = [2, 4]; // strip indexes of the rows started by Claude, dimmed so the barely used ones stand out
+// cleanup.png 840 × 1376 (two folders ticked): Xcode's heading and row, then Packages' heading and three rows.
+const CLEAN_CUTS = [392, 440, 522, 600, 682, 764, 848];
+// The pinned bar under the list: "Select all · 2 ticked · 3.78 GB" and "Move 2 to Trash", with its hairline.
+const BAR = { y: 1212, h: 88 };
 const WIPE = 2.6;
+
+const Strips = ({ src, sw, sh, cuts, scale, at }: {
+  src: string; sw: number; sh: number; cuts: number[]; scale: number; at: (i: number) => CSSProperties;
+}) => (
+  <>
+    {cuts.slice(0, -1).map((y, i) => (
+      <div key={i} style={{ position: "relative", ...at(i) }}>
+        <Crop src={src} sw={sw} sh={sh} x={SIDE.x} y={y} w={SIDE.w} h={cuts[i + 1] - y} scale={scale} />
+      </div>
+    ))}
+  </>
+);
 
 const ServersBeat = () => {
   const f = useCurrentFrame();
-  const S = 1.25;
+  const S = 1.05;
   const dim = ramp(f, 1.2, 0.4, 0, 1);
   const push = 1 + 0.03 * ramp(f, 0, 2.9, 0, 1, EASE.drift);
   const leave = ramp(f, WIPE, 0.4, 0, 1, EASE.exit);
   return (
     <AbsoluteFill style={{ transform: `translateY(${-40 * leave}px)`, filter: blurCss(leave * 8) }}>
-      <Glow x={640} y={640} w={900} h={500} color="#9FC3CF" opacity={0.16 * dim} />
-      <div style={{ position: "absolute", left: 140, top: 290, transform: `scale(${push})`, transformOrigin: "0 50%",
-        borderRadius: CARD.radius * S, overflow: "hidden" }}>
-        {SERVER_CUTS.slice(0, -1).map((y, i) => {
-          const busy = i > 0 && !IDLE.includes(i);
-          return (
-            <div key={i} style={{ position: "relative", ...enter(f, 0.05 + i * 0.09, { y: 28, blur: 8, scale: 1, dur: 0.5 }) }}>
-              <Crop src={shot("servers")} sw={840} sh={740} x={CARD.x} y={y} w={CARD.w} h={SERVER_CUTS[i + 1] - y + (i < SERVER_CUTS.length - 2 ? 2 : 0)} scale={S}
-                style={{ marginBottom: i < SERVER_CUTS.length - 2 ? -Math.round(2 * S) : 0 }} />
-              {busy && <Patch src={shot("servers")} sw={840} sh={740} {...PLAIN} style={{ opacity: 0.72 * dim }} />}
-            </div>
-          );
-        })}
+      <div style={{ position: "absolute", left: 130, top: 230, transform: `scale(${push})`, transformOrigin: "0 50%" }}>
+        <Strips src={shot("servers")} sw={840} sh={894} cuts={SERVER_CUTS} scale={S}
+          at={(i) => enter(f, 0.05 + i * 0.09, { y: 28, blur: 8, scale: 1, dur: 0.5 })} />
+        {/* The busy rows sink into the ground. */}
+        {BUSY.map((i) => (
+          <div key={i} style={{ position: "absolute", left: 0, right: 0, top: Math.round((SERVER_CUTS[i] - SERVER_CUTS[0]) * S),
+            height: Math.round((SERVER_CUTS[i + 1] - SERVER_CUTS[i]) * S), background: C.bg, opacity: 0.7 * dim }} />
+        ))}
       </div>
       <div style={{ position: "absolute", left: 1200, top: 400, width: 620 }}>
         <Words text="Idle servers, spotted." delay={0.2} size={76} stagger={0.06} />
@@ -51,9 +59,9 @@ const CleanupBeat = () => {
   const S = 1.05;
   const n = ramp(f, 0.1, 0.9, 0, 7);
   const num = ramp(f, 0.1, 0.7, 0, 1);
+  const listH = Math.round((CLEAN_CUTS[CLEAN_CUTS.length - 1] - CLEAN_CUTS[0]) * S);
   return (
     <AbsoluteFill>
-      <Glow x={430} y={540} w={800} h={560} color="#9FC3CF" opacity={0.18} seed={1.3} />
       <div style={{ position: "absolute", left: 150, top: 300, fontFamily: FONT }}>
         <div style={{ fontSize: 240, fontWeight: 600, letterSpacing: "-0.05em", lineHeight: 0.9, color: C.primary, fontVariantNumeric: "tabular-nums",
           opacity: num, transform: `scale(${0.9 + 0.1 * num})`, filter: blurCss((1 - num) * 12), transformOrigin: "0 80%" }}>
@@ -61,15 +69,17 @@ const CleanupBeat = () => {
         </div>
         <Sub delay={0.4} size={40} style={{ marginTop: 18 }}>of caches you can rebuild</Sub>
       </div>
-      <div style={{ position: "absolute", left: 960, top: 270, borderRadius: CARD.radius * S, overflow: "hidden" }}>
-        {CLEAN_CUTS.slice(0, -1).map((y, i) => (
-          <div key={i} style={{ ...enter(f, 0.15 + i * 0.08, { x: 60, y: 0, blur: 8, scale: 1, dur: 0.5 }) }}>
-            <Crop src={shot("cleanup")} sw={840} sh={888} x={CARD.x} y={y} w={CARD.w} h={CLEAN_CUTS[i + 1] - y + (i < CLEAN_CUTS.length - 2 ? 2 : 0)} scale={S}
-              style={{ marginBottom: i < CLEAN_CUTS.length - 2 ? -Math.round(2 * S) : 0 }} />
-          </div>
-        ))}
+      <div style={{ position: "absolute", left: 990, top: 200 }}>
+        <Strips src={shot("cleanup")} sw={840} sh={1376} cuts={CLEAN_CUTS} scale={S}
+          at={(i) => enter(f, 0.15 + i * 0.08, { x: 60, y: 0, blur: 8, scale: 1, dur: 0.5 })} />
+        {/* The move bar, pinned under the list as the panel pins it. */}
+        <div style={{ position: "absolute", top: listH + 24, ...enter(f, 0.75, { y: 24, blur: 8, scale: 1, dur: 0.5 }) }}>
+          <Crop src={shot("cleanup")} sw={840} sh={1376} x={SIDE.x} y={BAR.y} w={SIDE.w} h={BAR.h} scale={S} />
+        </div>
       </div>
-      <Sub delay={1.3} size={30} style={{ position: "absolute", left: 960, top: 790 }}>Moved to the Trash, only after you confirm.</Sub>
+      <Sub delay={1.3} size={30} style={{ position: "absolute", left: 1008, top: 200 + listH + 24 + Math.round(BAR.h * S) + 28 }}>
+        Moved to the Trash, only after you confirm.
+      </Sub>
     </AbsoluteFill>
   );
 };
@@ -90,4 +100,3 @@ export const ServersCleanup = () => {
     </AbsoluteFill>
   );
 };
-
