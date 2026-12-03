@@ -149,7 +149,8 @@ struct DashboardView: View {
             prompt: current.filterPrompt,
             focused: $searchFocused,
             filterCount: current == .overview && !query.isEmpty ? OverviewTab.filterCount(store, query: query) : nil,
-            cleanupTotal: OverviewRules.showsCleanupLine(scanned: store.cleanupScanned, total: store.cleanupTotal)
+            // Not on Clean-up itself: the link would lead nowhere, and it crowds the key hints out.
+            cleanupTotal: current != .cleanup && OverviewRules.showsCleanupLine(scanned: store.cleanupScanned, total: store.cleanupTotal)
                 ? store.cleanupTotal : nil,
             openCleanup: { tab = .cleanup },
             openFilter: openFilter
