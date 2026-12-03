@@ -46,6 +46,7 @@ DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --dark   # render a tab wit
 DASHBAR_DEMO_WAITING=1 Dashbar --snapshot out.png --demo     # the same, with one agent waiting for permission
 DASHBAR_DEMO_PERMISSION=1 Dashbar --snapshot out.png --demo  # the same, with the prompt answerable in Dashbar
 DASHBAR_DEMO_RATE_LIMITED=1 Dashbar --snapshot out.png --demo  # the Claude plan limits rate-limited wait (=stale: kept limits)
+DASHBAR_DEMO_RUNS_OUT=early Dashbar --snapshot out.png --demo  # Claude's 5-hour at 83%, running out 1h 22m before its reset (=reset: within a minute of it)
 DASHBAR_DEMO_QUIET=1 Dashbar --snapshot out.png --demo     # a quiet moment: all agents idle, no servers, limits at 0%
 DASHBAR_DEMO_QUIET=long Dashbar --snapshot out.png --demo  # the same, with every agent idle 30m or more (nothing under Just finished)
 DASHBAR_DEMO_IDLE=1 DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Codex unused today: its Usage block folds to its heading

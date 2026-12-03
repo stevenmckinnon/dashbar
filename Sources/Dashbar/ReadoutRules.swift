@@ -341,7 +341,9 @@ enum ReadoutRules {
                          Readout.Cell(label: "Working", value: "\(working.count)")]
             cells.append(other.map { Readout.Cell(label: $0.label, value: shortVerdict($0.verdict)) } ?? tokensCell(i.tokensToday))
             let mins = Int((left / 60).rounded())
-            return Readout(sentence: .init(line1: "\(l.tool) runs out \(Words.minutes(before)) before its reset.", line2: ""),
+            let line1 = l.resetsAt.map { RunwayModel.runsOutAtReset(at, resetsAt: $0) } == true
+                ? "\(l.tool) runs out about when it resets." : "\(l.tool) runs out \(Words.minutes(before)) before its reset."
+            return Readout(sentence: .init(line1: line1, line2: ""),
                            figure: .init(value: String(format: "%d:%02d", mins / 60, mins % 60),
                                          caption: "until the \(l.window == "5-hour" ? l.window : l.window.lowercased()) limit is used up",
                                          tone: .needsYou),

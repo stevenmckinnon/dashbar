@@ -183,7 +183,7 @@ extension UI {
             static let f2Tracking: CGFloat = -0.02 * f2
             /// The figure's unit (GB, %, M).
             static let unit: CGFloat = 22
-            /// Labels inside a drawing (a runway's "100% at 16:03").
+            /// Labels beside a drawing (History's runway scale, "100%" and "50%").
             static let axis: CGFloat = 9.5
             /// A tool glyph in a row or a runway title.
             static let glyph: CGFloat = 12
@@ -326,8 +326,9 @@ extension UI {
             static let dayTick: CGFloat = 5
             /// From the 100% line to the top of the drawing, and the baseline's room at the bottom.
             static let topRoom: CGFloat = 3
-            /// From the red mark to its label.
-            static let labelGap: CGFloat = 5
+            /// History's scale gutter left of the plot ("100%", "50%"), and from those words to the plot.
+            static let scaleGutter: CGFloat = 28
+            static let scaleGap: CGFloat = 4
         }
 
         /// Icon buttons (header, footer, row quick actions).

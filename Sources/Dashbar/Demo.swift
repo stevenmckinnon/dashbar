@@ -210,6 +210,16 @@ enum DemoData {
         }
         // DASHBAR_DEMO_STATUSLINE=1 shows limits read from Claude Code's status line (no plan name: only the endpoint
         // knows it); =old makes that reading 25 minutes old, to see the age line.
+        // DASHBAR_DEMO_RUNS_OUT=early puts Claude's 5-hour limit at 83% three hours in, running out 1h 22m before its
+        // reset; =reset at 83% with 51 minutes left, running out within a minute of its reset.
+        switch ProcessInfo.processInfo.environment["DASHBAR_DEMO_RUNS_OUT"] {
+        case "early"?:
+            store.claudePlan?.limits[0] = RateLimit(label: "5-hour", usedPercent: 83, resetsAt: now.addingTimeInterval(2 * 3600), window: 5 * 3600)
+        case "reset"?:
+            // Elapsed e with 83 * (5h - e) = 17 * e + 83 * 30 s: 100% lands 30 seconds before the reset.
+            store.claudePlan?.limits[0] = RateLimit(label: "5-hour", usedPercent: 83, resetsAt: now.addingTimeInterval(5 * 3600 - 14_915), window: 5 * 3600)
+        default: break
+        }
         if let mode = ProcessInfo.processInfo.environment["DASHBAR_DEMO_STATUSLINE"] {
             store.claudePlan = ClaudePlanLimits.Result(limits: store.claudePlan?.limits ?? [],
                                                        fetchedAt: now.addingTimeInterval(mode == "old" ? -25 * 60 : -40),

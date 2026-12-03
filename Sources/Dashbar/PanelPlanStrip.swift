@@ -190,8 +190,8 @@ struct OverviewLimitView: View {
         case .onCourse: return .onCourse
         case .tooEarly: return .tooEarly
         case .usedUp: return .usedUp(since: m.usedUpAt ?? m.current.x)
-        case .runsOut(let at, _):
-            return .runsOutEarly(at: m.forecastEnd?.x ?? 1, label: "100% at \(ReadoutFormat.current.time(at))")
+        case .runsOut:
+            return .runsOutEarly(at: m.forecastEnd?.x ?? 1)
         }
     }
 

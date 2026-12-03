@@ -703,7 +703,7 @@ private struct HistoryWindowView: View {
         var forecast: Double?
         switch m.verdict {
         case .onCourse: state = .onCourse; forecast = m.forecastEnd?.y
-        case .runsOut: state = .runsOutEarly(at: m.forecastEnd?.x ?? 1, label: m.markText ?? "")
+        case .runsOut: state = .runsOutEarly(at: m.forecastEnd?.x ?? 1)
         case .tooEarly: state = .tooEarly
         case .usedUp: state = .usedUp(since: m.usedUpAt ?? m.current.x)
         }
@@ -800,8 +800,10 @@ private struct HistoryWindowAxis: View {
             ZStack(alignment: .topLeading) {
                 ForEach(ticks, id: \.0) { f, text in
                     if f > 0.05 && f < 0.95 {
+                        // Under the runway's plot, which starts after its scale gutter.
                         Text(text).font(T.Font.l1).foregroundStyle(T.text3).fixedSize()
-                            .position(x: g.size.width * f, y: UI.Instrument.Page.axis / 2)
+                            .position(x: T.Runway.scaleGutter + (g.size.width - T.Runway.scaleGutter) * f,
+                                      y: UI.Instrument.Page.axis / 2)
                     }
                 }
             }

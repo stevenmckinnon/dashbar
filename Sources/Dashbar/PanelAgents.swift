@@ -1700,7 +1700,7 @@ struct UsageRunwayView: View {
         var forecast: Double?
         switch m.verdict {
         case .onCourse: state = .onCourse; forecast = m.forecastEnd?.y
-        case .runsOut: state = .runsOutEarly(at: m.forecastEnd?.x ?? 1, label: m.markText ?? "")
+        case .runsOut: state = .runsOutEarly(at: m.forecastEnd?.x ?? 1)
         case .tooEarly: state = .tooEarly
         case .usedUp: state = .usedUp(since: m.usedUpAt ?? m.current.x)
         }

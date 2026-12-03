@@ -1050,8 +1050,9 @@ struct RunwayPoint: Hashable {
 enum RunwayState: Hashable {
     /// The forecast stays under 100% to the reset.
     case onCourse
-    /// The forecast reaches 100% at `at` (a fraction of the window), labelled "100% at 16:03".
-    case runsOutEarly(at: Double, label: String)
+    /// The forecast reaches 100% at `at` (a fraction of the window; 1 when it is about the reset). The time is said in
+    /// the words under the drawing, never inside it.
+    case runsOutEarly(at: Double)
     /// Under a quarter of the window gone: the used line only, no forecast.
     case tooEarly
     /// The limit reached 100% at `since` (a fraction of the window) and holds until the reset.
@@ -1060,8 +1061,10 @@ enum RunwayState: Hashable {
 
 /// A limit drawn to its reset (the drawing alone, 20 tall): a dotted 100% line, the used-so-far line in the tool's
 /// colour, a now line with a dot, and the forecast at the current pace as a dashed line to the reset with an end
-/// tick. Running out early: the dash stops at 100%, a red mark stands there with its label and the rest is hatched
-/// red. Used up: a red line along 100% from when it was hit and red hatch to the reset. Stale: 45% opacity.
+/// tick. Running out early: the dash stops at 100%, a red mark stands there and the rest is hatched red. Used up: a
+/// red line along 100% from when it was hit and red hatch to the reset. Stale: 45% opacity. No words are drawn inside
+/// the plot, where they would cover the line, the now marker or the forecast: History's "100%" and "50%" sit in a
+/// gutter left of it.
 struct Runway: View {
     /// The used line, oldest first.
     let points: [RunwayPoint]
@@ -1081,7 +1084,7 @@ struct Runway: View {
     /// The drawing's height: 20 in the panel; the window's History draws 32.
     var height: CGFloat = T.Runway.height
     /// History only: the even pace (a dotted diagonal from 0 at the start to 100% at the reset), a 50% hairline, and
-    /// "100%" / "50%" inside the left edge.
+    /// "100%" / "50%" in a gutter left of the plot (`T.Runway.scaleGutter` wide; the axis under it starts there too).
     var evenPace = false
 
     private var used: Double { points.last?.used ?? 0 }
@@ -1097,7 +1100,9 @@ struct Runway: View {
 
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize) {
         let w = size.width, h = size.height
-        func x(_ f: Double) -> CGFloat { CGFloat(min(max(f, 0), 1)) * w }
+        // The plot: right of History's scale gutter, else the whole width.
+        let x0: CGFloat = evenPace ? T.Runway.scaleGutter : 0
+        func x(_ f: Double) -> CGFloat { x0 + CGFloat(min(max(f, 0), 1)) * (w - x0) }
         func y(_ p: Double) -> CGFloat { h - 1 - CGFloat(min(max(p, 0), 1)) * (h - T.Runway.topRoom - 1) }
         let top = y(1)
         func line(_ a: CGPoint, _ b: CGPoint, _ c: Color, _ width: CGFloat, dash: [CGFloat] = []) {
@@ -1108,15 +1113,17 @@ struct Runway: View {
             ctx.fill(Path(CGRect(x: x(today.lowerBound), y: 0, width: x(today.upperBound) - x(today.lowerBound), height: h - 1)),
                      with: .color(T.inset))
         }
-        line(CGPoint(x: 0, y: top + 0.5), CGPoint(x: w, y: top + 0.5), T.text3, T.hairline, dash: T.Runway.capDash)
-        line(CGPoint(x: 0, y: h - 0.5), CGPoint(x: w, y: h - 0.5), T.hairStrong, T.hairline)
+        line(CGPoint(x: x0, y: top + 0.5), CGPoint(x: w, y: top + 0.5), T.text3, T.hairline, dash: T.Runway.capDash)
+        line(CGPoint(x: x0, y: h - 0.5), CGPoint(x: w, y: h - 0.5), T.hairStrong, T.hairline)
         if evenPace {
-            line(CGPoint(x: 0, y: y(0.5) + 0.5), CGPoint(x: w, y: y(0.5) + 0.5), T.hair, T.hairline)
-            line(CGPoint(x: 0, y: y(0)), CGPoint(x: w, y: top), T.text3, T.hairline, dash: T.Runway.capDash)
+            line(CGPoint(x: x0, y: y(0.5) + 0.5), CGPoint(x: w, y: y(0.5) + 0.5), T.hair, T.hairline)
+            line(CGPoint(x: x0, y: y(0)), CGPoint(x: w, y: top), T.text3, T.hairline, dash: T.Runway.capDash)
+            // In the gutter, right-aligned, each centred on its line (100% kept inside the top).
             for (p, label) in [(1.0, "100%"), (0.5, "50%")] {
                 let text = ctx.resolve(Text(label).font(T.Font.axis).foregroundColor(T.text3))
                 let s = text.measure(in: size)
-                ctx.draw(text, in: CGRect(x: T.Step.s2, y: y(p) + T.hairline, width: s.width, height: s.height))
+                let mid = min(max(y(p) + 0.5, s.height / 2), h - s.height / 2)
+                ctx.draw(text, in: CGRect(x: x0 - T.Runway.scaleGap - s.width, y: mid - s.height / 2, width: s.width, height: s.height))
             }
         }
         for d in dayTicks where d > 0 && d < 1 {
@@ -1136,18 +1143,14 @@ struct Runway: View {
             line(CGPoint(x: xh, y: top), CGPoint(x: xn, y: top), T.red, T.Runway.line)
         case .tooEarly:
             break
-        case .runsOutEarly(let at, let label):
-            let xo = x(at)
-            Hatch.fill(CGRect(x: xo, y: top, width: w - xo, height: h - 1 - top), in: &ctx, color: T.hatchRed)
+        case .runsOutEarly(let at):
+            // The mark stands whole inside the drawing, even at the reset, where there is nothing left to hatch.
+            let xo = min(x(at), w - T.Runway.line / 2)
+            if xo < w - T.Runway.line {
+                Hatch.fill(CGRect(x: xo, y: top, width: w - xo, height: h - 1 - top), in: &ctx, color: T.hatchRed)
+            }
             line(CGPoint(x: xn, y: y(used)), CGPoint(x: xo, y: top), color, T.Runway.line, dash: T.Runway.dash)
-            line(CGPoint(x: xo, y: -2), CGPoint(x: xo, y: h), T.red, T.Runway.line)
-            let text = ctx.resolve(Text(label).font(T.Font.axis).foregroundColor(T.red))
-            let s = text.measure(in: size)
-            // Right of the label at the mark, its baseline 6 above the bottom, on a patch of the panel so lines behind it
-            // don't cross the words.
-            let rect = CGRect(x: xo - T.Runway.labelGap - s.width, y: (h - s.height) / 2, width: s.width, height: s.height)
-            ctx.fill(Path(rect.insetBy(dx: -T.Step.s2, dy: 0)), with: .color(T.panel))
-            ctx.draw(text, in: rect)
+            line(CGPoint(x: xo, y: 0), CGPoint(x: xo, y: h), T.red, T.Runway.line)
         case .onCourse:
             if let forecast {
                 line(CGPoint(x: xn, y: y(used)), CGPoint(x: w - 1, y: y(forecast)), color, T.Runway.line, dash: T.Runway.dash)
@@ -1210,26 +1213,36 @@ struct RunwayTitle: View {
 }
 
 /// The words under a runway (15 tall): the verdict on the left ("On course" · "about 88% at reset"), the reset on the
-/// right in tertiary.
+/// right in tertiary. Where the whole verdict and the reset don't fit on one line the verdict's rest is left out and
+/// the lead stands alone; the reset is never cut.
 struct RunwayVerdict: View {
-    /// "On course", "Runs out in 1h 31m", "Too early to forecast", "Used up".
+    /// "On course", "Runs out at 16:03", "Runs out about when it resets", "Too early to forecast", "Used up".
     let lead: String
-    /// " · about 88% at reset", ", 40m before reset", " · resets in 4h 12m".
+    /// " · about 88% at reset", " · 40m before reset", " · resets in 4h 12m".
     var rest: String = ""
     /// "resets 16:43 · in 2h 11m"; empty when the verdict already says it.
     var reset: String = ""
     var tone: RunwayTone = .normal
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(rest: rest, whole: true)
+            row(rest: "", whole: false)
+        }
+        .font(T.Font.l2)
+        .frame(height: T.Runway.verdictHeight)
+    }
+
+    /// `whole`: the verdict at its full width, so `ViewThatFits` passes over this row when it would be cut.
+    private func row(rest: String, whole: Bool) -> some View {
         HStack(spacing: T.Step.s8) {
             (Text(lead).fontWeight(tone == .normal ? .medium : tone == .stale ? .regular : .semibold).foregroundStyle(leadColor)
              + Text(rest).foregroundStyle(restColor))
                 .lineLimit(1)
+                .fixedSize(horizontal: whole, vertical: false)
             Spacer(minLength: 0)
             Text(reset).foregroundStyle(T.text3).lineLimit(1).fixedSize()
         }
-        .font(T.Font.l2)
-        .frame(height: T.Runway.verdictHeight)
     }
 
     private var leadColor: Color {

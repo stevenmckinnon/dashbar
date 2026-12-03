@@ -43,14 +43,14 @@ struct RunwayModel: Equatable {
 
     /// "55% used".
     var usedText: String
-    /// The verdict's first words, drawn primary: "On course", "Runs out in 1h 31m", "Too early to forecast", "Used up".
+    /// The verdict's first words, drawn primary: "On course", "Runs out at 16:03", "Runs out Sat 14:32",
+    /// "Runs out about when it resets", "Too early to forecast", "Used up".
     var verdictLead: String
-    /// The rest: " · about 88% at reset", ", 40m before reset", " · resets in 4h 12m".
+    /// The rest: " · about 88% at reset", " · 40m before reset", " · resets in 4h 12m". A narrow row may leave it out
+    /// (`RunwayVerdict`), so the lead must stand alone.
     var verdictRest: String
     /// "resets 16:43 · in 2h 11m", "resets Sun 12:31"; empty when the verdict already says when it resets.
     var resetText: String
-    /// The label at the red mark where the forecast reaches 100% before the reset: "100% at 16:03". Nil otherwise.
-    var markText: String? = nil
 
     var verdictText: String { verdictLead + verdictRest }
     var isRunningOut: Bool { if case .runsOut = verdict { return true }; return false }
@@ -62,6 +62,14 @@ struct RunwayModel: Equatable {
     static let holdMargin = 3.0
     /// A quarter of the window must have passed before any forecast (`RateLimit.minimumElapsedForRunsOut`).
     static let forecastFrom = RateLimit.minimumElapsedForRunsOut
+    /// Reaching 100% this close to the reset (seconds) is "about when it resets": no separate time to state, and the
+    /// red mark stands at the reset with no hatch.
+    static let atResetWithin: TimeInterval = 60
+
+    /// Whether running out at `at` is, for the words and the drawing, the same as at the reset.
+    static func runsOutAtReset(_ at: Date, resetsAt: Date) -> Bool {
+        resetsAt.timeIntervalSince(at) < atResetWithin
+    }
 
     /// The runway for `limit` from its readings in the current window (`PlanHistory.current(series, now:)`).
     /// `previous` is the verdict shown last time, for the margin. Nil when the limit has no window or reset time to
@@ -107,7 +115,7 @@ struct RunwayModel: Equatable {
         var usedUpAt: Double?
         switch verdict {
         case .onCourse(let p): forecastEnd = Point(x: 1, y: p / 100)
-        case .runsOut(let at, _): forecastEnd = Point(x: x(at), y: 1)
+        case .runsOut(let at, _): forecastEnd = Point(x: runsOutAtReset(at, resetsAt: resetsAt) ? 1 : x(at), y: 1)
         case .usedUp: usedUpAt = pts.first { $0.y >= PlanHistory.limitHit / 100 }?.x ?? current.x
         case .tooEarly: break
         }
@@ -120,8 +128,13 @@ struct RunwayModel: Equatable {
         case .onCourse(let p):
             lead = "On course"; rest = " · about \(Int(p.rounded()))% at reset"
         case .runsOut(let at, let held):
-            if held { lead = "Runs out about when it resets"; rest = "" }
-            else { lead = "Runs out in \(Words.minutes(at.timeIntervalSince(now)))"; rest = ", \(Words.minutes(resetsAt.timeIntervalSince(at))) before reset" }
+            if held || runsOutAtReset(at, resetsAt: resetsAt) {
+                lead = "Runs out about when it resets"; rest = ""
+            } else {
+                // A weekly limit can run out days away: then the day says which ("Runs out Sat 23:32").
+                lead = format.calendar.isDate(at, inSameDayAs: now) ? "Runs out at \(format.time(at))" : "Runs out \(format.dayAndTime(at))"
+                rest = " · \(Words.minutes(resetsAt.timeIntervalSince(at))) before reset"
+            }
         case .tooEarly:
             lead = "Too early to forecast"; rest = " · resets in \(Words.minutes(left))"; reset = ""
         case .usedUp:
@@ -143,15 +156,9 @@ struct RunwayModel: Equatable {
             today = x(midnight)...x(tomorrow)
         }
 
-        var mark: String?
-        if case .runsOut(let at, _) = verdict {
-            // A weekly limit can run out days away: then the day says which ("100% at Sat 23:32").
-            mark = "100% at " + (format.calendar.isDate(at, inSameDayAs: now) ? format.time(at) : format.dayAndTime(at))
-        }
         return RunwayModel(points: pts, current: current, forecastEnd: forecastEnd, verdict: verdict,
                            staleSince: staleSince, usedUpAt: usedUpAt, dayTicks: ticks, today: today,
-                           usedText: Fmt.usedPercent(used), verdictLead: lead, verdictRest: rest, resetText: reset,
-                           markText: mark)
+                           usedText: Fmt.usedPercent(used), verdictLead: lead, verdictRest: rest, resetText: reset)
     }
 
     /// "resets 16:43 · in 2h 11m" within a day, "resets Sun 12:31" within six days, "resets Thu 11:44 next week" after.

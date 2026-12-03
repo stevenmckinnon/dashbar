@@ -289,8 +289,21 @@ private enum GalleryData {
                     verdict: RunwayVerdict(lead: "On course", rest: " · about 88% at reset", reset: "resets 16:43 · in 2h 11m")),
         RunwayBlock(title: RunwayTitle(tool: .claude, name: "Claude", window: "5-hour", usedPercent: 71, tone: .warn),
                     runway: Runway(points: path(now: 0.5, used: 0.71), now: 0.5, forecast: 1.4, color: T.claude,
-                                   state: .runsOutEarly(at: 0.81, label: "100% at 16:03")),
-                    verdict: RunwayVerdict(lead: "Runs out in 1h 31m", rest: ", 40m before reset", reset: "resets 16:43", tone: .warn)),
+                                   state: .runsOutEarly(at: 0.81)),
+                    verdict: RunwayVerdict(lead: "Runs out at 16:03", rest: " · 40m before reset", reset: "resets 16:43 · in 2h 11m", tone: .warn)),
+        // The mark close to the reset: nothing drawn over the line, the now marker or the dash.
+        RunwayBlock(title: RunwayTitle(tool: .claude, name: "Claude", window: "5-hour", usedPercent: 83, tone: .warn),
+                    runway: Runway(points: path(now: 0.83, used: 0.83), now: 0.83, color: T.claude, state: .runsOutEarly(at: 0.96)),
+                    verdict: RunwayVerdict(lead: "Runs out at 16:31", rest: " · 12m before reset", reset: "resets 16:43 · in 51m", tone: .warn)),
+        // About when it resets: the mark at the right edge, no hatch, no separate time.
+        RunwayBlock(title: RunwayTitle(tool: .claude, name: "Claude", window: "5-hour", usedPercent: 83, tone: .warn),
+                    runway: Runway(points: path(now: 0.83, used: 0.83), now: 0.83, color: T.claude, state: .runsOutEarly(at: 1)),
+                    verdict: RunwayVerdict(lead: "Runs out about when it resets", reset: "resets 13:59 · in 49m", tone: .warn)),
+        // Too long beside the reset (12-hour clock, a long lead): the rest gives way, the reset stays whole.
+        RunwayBlock(title: RunwayTitle(tool: .codex, name: "Codex", window: "5-hour", usedPercent: 33, tone: .warn),
+                    runway: Runway(points: path(now: 0.26, used: 0.33), now: 0.26, color: T.codex, state: .runsOutEarly(at: 0.78)),
+                    verdict: RunwayVerdict(lead: "Runs out at 11:54 AM", rest: " · 2h 10m before reset", reset: "resets 2:04 PM · in 3h 45m",
+                                           tone: .warn)),
         RunwayBlock(title: RunwayTitle(tool: .claude, name: "Claude", window: "5-hour", usedPercent: 4),
                     runway: Runway(points: path(now: 0.16, used: 0.04), now: 0.16, color: T.claude, state: .tooEarly),
                     verdict: RunwayVerdict(lead: "Too early to forecast", rest: " · resets in 4h 12m")),

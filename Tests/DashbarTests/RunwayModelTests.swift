@@ -47,18 +47,50 @@ import Testing
         // 169 minutes in, 131 left, 65% used: 100% in 91 minutes, 40 before the reset.
         let l = limit(used: 65, elapsedMinutes: 169)
         let m = make(l)
-        #expect(m.verdictText == "Runs out in 1h 31m, 40m before reset")
-        #expect(m.verdictLead == "Runs out in 1h 31m")
+        // The clock time of 100% is in the words (the drawing carries none).
+        #expect(m.verdictText == "Runs out at 16:03 · 40m before reset")
+        #expect(m.verdictLead == "Runs out at 16:03")
         #expect(m.resetText == "resets 16:43 · in 2h 11m")
         guard case let .runsOut(at, held)? = Optional(m.verdict) else { Issue.record("expected runsOut"); return }
         #expect(!held && abs(at.timeIntervalSince(now) - 91 * 60) < 1)
         #expect(m.forecastEnd!.y == 1 && abs(m.forecastEnd!.x - 260.0 / 300) < 0.001)
         #expect(m.isRunningOut)
-        #expect(m.markText == "100% at 16:03")
-        #expect(make(limit(used: 55, elapsedMinutes: 187.5)).markText == nil)
         // A weekly limit running out on another day names the day: 3 of 7 days gone at 60% runs out 2 days on, Sat 14:32.
-        let weekly = limit(used: 60, elapsedMinutes: 3 * 1440, window: 7 * 86400)
-        #expect(make(weekly).markText == "100% at Sat 14:32")
+        let weekly = make(limit(used: 60, elapsedMinutes: 3 * 1440, window: 7 * 86400))
+        #expect(weekly.verdictText == "Runs out Sat 14:32 · 2d before reset")
+        #expect(weekly.resetText == "resets Mon 14:32")
+    }
+
+    /// Reaching 100% within a minute of the reset has no separate time to state: the words say "about when it resets"
+    /// and the mark stands at the reset (x 1), with nothing to hatch.
+    @Test func runsOutAtTheResetSaysSo() {
+        // 83% used, 100% lands 30 seconds before the reset (Demo's DASHBAR_DEMO_RUNS_OUT=reset).
+        let l = RateLimit(label: "5-hour", usedPercent: 83, resetsAt: now.addingTimeInterval(fiveHours - 14_915), window: fiveHours)
+        let m = make(l)
+        guard case let .runsOut(at, held)? = Optional(m.verdict) else { Issue.record("expected runsOut"); return }
+        #expect(!held && l.resetsAt!.timeIntervalSince(at) < 60)
+        #expect(m.verdictText == "Runs out about when it resets" && m.verdictRest == "")
+        #expect(m.resetText == "resets 15:23 · in 51m")
+        #expect(m.forecastEnd == .init(x: 1, y: 1))
+        // Two minutes before the reset is a time of its own.
+        let earlier = make(RateLimit(label: "5-hour", usedPercent: 83, resetsAt: now.addingTimeInterval(fiveHours - 14_800), window: fiveHours))
+        #expect(earlier.verdictRest.hasSuffix("m before reset") && earlier.forecastEnd!.x < 1)
+    }
+
+    /// The longest runs-out words still leave the lead short enough to stand alone beside the reset.
+    @Test func runsOutLeadIsShort() {
+        let twelveHour = ReadoutFormat(locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
+        let week: TimeInterval = 7 * 86400
+        let cases: [(used: Double, elapsed: Double, window: TimeInterval)] = [(40, 78, fiveHours), (60, 4320, week), (30, 2592, week)]
+        let longest = "Runs out Wed 12:20 PM".count
+        for c in cases {
+            let m = RunwayModel.make(limit: limit(used: c.used, elapsedMinutes: c.elapsed, window: c.window), readings: [], now: now,
+                                     format: twelveHour)!
+            #expect(m.isRunningOut)
+            let lead: String = m.verdictLead
+            #expect(lead.count <= longest, "\(lead)")
+            #expect(m.verdictRest.hasPrefix(" · ") && m.verdictRest.hasSuffix(" before reset"))
+        }
     }
 
     /// The runway's forecast is pace's: wherever pace says runs out or used up, so does the runway, and the other way.

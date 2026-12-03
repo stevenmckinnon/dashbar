@@ -119,6 +119,13 @@ import Testing
         #expect(lines(r) == ["Claude runs out 40m before its reset.", ""])
         #expect(r.figure.value == "1:31" && r.figure.caption == "until the 5-hour limit is used up" && r.figure.tone == .needsYou)
         #expect(cells(r) == ["Used=55 %", "Resets=16:43", "Working=2", "Codex weekly=On course"])
+        // Within a minute of the reset, or held there, there is no "0s before" to say.
+        for at in [ls[0].resetsAt!.addingTimeInterval(-30), ls[0].resetsAt!] {
+            var near = ls
+            near[0].verdict = .runsOut(at: at, held: at == ls[0].resetsAt!)
+            let n = ReadoutRules.overview(OverviewInput(agents: workingAgents, servers: 4, limits: near), now: now, format: fmt)
+            #expect(lines(n) == ["Claude runs out about when it resets.", ""])
+        }
         // A prompt still comes first.
         let asked = OverviewInput(agents: workingAgents, asks: [permission("p", session: "s-bill", "billing-api", waited: 5, wait: 60)], limits: ls)
         #expect(ReadoutRules.overview(asked, now: now, format: fmt).sentence.line1 == "billing-api wants")
