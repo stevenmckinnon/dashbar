@@ -432,6 +432,66 @@ struct UsageHistory: Equatable {
     var models: [Ranked] = []
     /// Models whose tokens have no price, so the cost leaves them out.
     var unpriced: [String] = []
+
+    /// The top projects and models over a shorter range than `days` (the History page's 7 days), ranked as above.
+    struct Ranks: Equatable {
+        var projects: [Ranked] = []
+        var models: [Ranked] = []
+        var unpriced: [String] = []
+    }
+    /// Keyed by the range's length in days, for each range the History page offers (`HistoryRange.offered`).
+    var byRange: [Int: Ranks] = [:]
+
+    /// The top projects and models over the last `days`: the range's own ranking where one was kept, else the whole
+    /// period's (never a shorter range's figures passed off as a longer one's).
+    func ranks(days: Int) -> Ranks {
+        byRange[days] ?? Ranks(projects: projects, models: models, unpriced: unpriced)
+    }
+
+    /// The last `n` days, newest first (index 0 is today).
+    func newestFirst(_ n: Int) -> [Day] { Array(days.suffix(n).reversed()) }
+}
+
+/// The ranges the History page offers: only those every figure it draws really covers. Usage is kept for
+/// `UsageHistory.days` and plan windows for `PlanHistory.windowDays`, so a range longer than either is never offered
+/// (it would draw days with no data as if they were quiet ones).
+enum HistoryRange {
+    static let candidates = [7, 30, 90]
+
+    static func offered(usageDays: Int = UsageHistory.days, planDays: Double = PlanHistory.windowDays) -> [Int] {
+        candidates.filter { $0 <= usageDays && Double($0) <= planDays }
+    }
+
+    /// A saved or asked-for range, kept to one that is offered (the longest offered otherwise).
+    static func clamp(_ days: Int, offered: [Int] = offered()) -> Int {
+        offered.contains(days) ? days : (offered.last ?? days)
+    }
+
+    /// The per-day chart's top: the busiest day rounded up to 1, 2 or 5 of its power of ten ("200M a day").
+    static func niceScale(_ value: Int) -> Int {
+        guard value > 0 else { return 1 }
+        var power = 1
+        while power * 10 <= value { power *= 10 }
+        for m in [1, 2, 5, 10] where m * power >= value { return m * power }
+        return 10 * power
+    }
+}
+
+extension PlanHistory.Summary {
+    enum Tone { case plain, problem, attention }
+
+    /// "58 windows · hit the limit in 2 · typical peak 48%", in parts: a limit hit is a problem (red), coming within
+    /// 10% of it is worth knowing (amber).
+    var words: [(text: String, tone: Tone)] {
+        var out: [(String, Tone)] = [(count == 1 ? "1 window · " : "\(count) windows · ", .plain)]
+        out.append(hits == 0 ? ("never hit the limit", .plain) : ("hit the limit in \(hits)", .problem))
+        if near > 0 {
+            out.append((" · ", .plain))
+            out.append(("came within 10% in \(near)", .attention))
+        }
+        out.append((" · typical peak \(Int(medianPeak.rounded()))%", .plain))
+        return out.map { (text: $0.0, tone: $0.1) }
+    }
 }
 
 extension UsageBook {
@@ -442,6 +502,10 @@ extension UsageBook {
         var h = UsageHistory()
         var models: [String: Int] = [:], projects: [String: Int] = [:]
         var modelCost: [String: Double] = [:], projectCost: [String: Double] = [:], unpriced: Set<String> = []
+        // The shorter ranges the page offers, each ranked on its own days.
+        struct Acc { var m: [String: Int] = [:], p: [String: Int] = [:], mc: [String: Double] = [:], pc: [String: Double] = [:], u = Set<String>() }
+        let shorter = HistoryRange.offered().filter { $0 < UsageHistory.days }
+        var acc = Dictionary(uniqueKeysWithValues: shorter.map { ($0, Acc()) })
         for offset in (0..<UsageHistory.days).reversed() {
             guard let date = cal.date(byAdding: .day, value: -offset, to: today) else { continue }
             let key = Self.dayKey.string(from: date)
@@ -456,6 +520,13 @@ extension UsageBook {
             for (k, v) in d.costByModel { modelCost[k, default: 0] += v }
             for (k, v) in d.costByProject { projectCost[k, default: 0] += v }
             unpriced.formUnion(d.unpricedByModel.keys)
+            for r in shorter where offset < r {
+                for (k, v) in d.byModel { acc[r]!.m[k, default: 0] += v }
+                for (k, v) in d.byProject { acc[r]!.p[k, default: 0] += v }
+                for (k, v) in d.costByModel { acc[r]!.mc[k, default: 0] += v }
+                for (k, v) in d.costByProject { acc[r]!.pc[k, default: 0] += v }
+                acc[r]!.u.formUnion(d.unpricedByModel.keys)
+            }
         }
         func rank(_ m: [String: Int], _ c: [String: Double]) -> [Ranked] {
             m.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(top).map { Ranked(name: $0.key, value: $0.value, cost: c[$0.key]) }
@@ -463,6 +534,9 @@ extension UsageBook {
         h.models = rank(models, modelCost)
         h.projects = rank(projects, projectCost)
         h.unpriced = unpriced.sorted()
+        for (r, a) in acc {
+            h.byRange[r] = UsageHistory.Ranks(projects: rank(a.p, a.pc), models: rank(a.m, a.mc), unpriced: a.u.sorted())
+        }
         return h
     }
 }

@@ -941,12 +941,17 @@ struct Runway: View {
     var today: ClosedRange<Double>? = nil
     /// What VoiceOver hears when the drawing is used on its own (a `RunwayBlock` says it for the whole block).
     var accessibilityText: String? = nil
+    /// The drawing's height: 20 in the panel; the window's History draws 32.
+    var height: CGFloat = T.Runway.height
+    /// History only: the even pace (a dotted diagonal from 0 at the start to 100% at the reset), a 50% hairline, and
+    /// "100%" / "50%" inside the left edge.
+    var evenPace = false
 
     private var used: Double { points.last?.used ?? 0 }
 
     var body: some View {
         Canvas { ctx, size in draw(&ctx, size) }
-            .frame(height: T.Runway.height)
+            .frame(height: height)
             .opacity(stale ? T.Opacity.stale : 1)
             .accessibilityElement()
             .accessibilityLabel(accessibilityText ?? "")
@@ -968,6 +973,15 @@ struct Runway: View {
         }
         line(CGPoint(x: 0, y: top + 0.5), CGPoint(x: w, y: top + 0.5), T.text3, T.hairline, dash: T.Runway.capDash)
         line(CGPoint(x: 0, y: h - 0.5), CGPoint(x: w, y: h - 0.5), T.hairStrong, T.hairline)
+        if evenPace {
+            line(CGPoint(x: 0, y: y(0.5) + 0.5), CGPoint(x: w, y: y(0.5) + 0.5), T.hair, T.hairline)
+            line(CGPoint(x: 0, y: y(0)), CGPoint(x: w, y: top), T.text3, T.hairline, dash: T.Runway.capDash)
+            for (p, label) in [(1.0, "100%"), (0.5, "50%")] {
+                let text = ctx.resolve(Text(label).font(T.Font.axis).foregroundColor(T.text3))
+                let s = text.measure(in: size)
+                ctx.draw(text, in: CGRect(x: T.Step.s2, y: y(p) + T.hairline, width: s.width, height: s.height))
+            }
+        }
         for d in dayTicks where d > 0 && d < 1 {
             line(CGPoint(x: x(d), y: h - T.Runway.dayTick), CGPoint(x: x(d), y: h), T.hairStrong, T.hairline)
         }

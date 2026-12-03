@@ -456,6 +456,26 @@ import Testing
         #expect(ReadoutRules.subagentLine(running: 1, done: 0) == "One subagent running.")
         #expect(ReadoutRules.subagentLine(running: 0, done: 2) == "Two subagents done.")
         #expect(ReadoutRules.subagentLine(running: 0, done: 0) == "")
+
+        // Before two CPU samples exist, the cell says it is measuring, never "0 %".
+        let fresh = ReadoutRules.workspace(.init(agents: [.init(tool: "Claude", state: .working, since: ago(5))], measuring: true), now: now, format: fmt)
+        #expect(cells(fresh)[1] == "CPU=— (measuring)")
+    }
+
+    @Test func historyDaysFromEachToolsLedger() {
+        func ledger(_ tokens: [Int], cost: Double) -> UsageHistory {
+            var h = UsageHistory()
+            h.days = tokens.enumerated().map { i, t in
+                .init(key: "\(i)", date: now.addingTimeInterval(Double(i - tokens.count + 1) * 86400), tokens: t, cost: cost)
+            }
+            return h
+        }
+        let days = ReadoutRules.HistoryInput.days([("Claude Code", ledger([1, 2, 3], cost: 1), true),
+                                                   ("GitHub Copilot", ledger([0, 5, 7], cost: 9), false)])
+        #expect(days.map(\.total) == [10, 7, 1])   // newest first
+        #expect(days[0].tools.map(\.name) == ["Claude Code", "GitHub Copilot"])
+        #expect(days[0].cost == 1 && days[0].tools[1].cost == 0)   // plan-billed: no cost
+        #expect(days[0].date == now)
     }
 
     // MARK: Window: History
