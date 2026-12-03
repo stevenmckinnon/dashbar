@@ -1138,7 +1138,17 @@ struct Runway: View {
             ctx.fill(Path(CGRect(x: x(today.lowerBound), y: 0, width: x(today.upperBound) - x(today.lowerBound), height: h - 1)),
                      with: .color(T.inset))
         }
-        line(CGPoint(x: x0, y: top + 0.5), CGPoint(x: w, y: top + 0.5), T.text3, T.hairline, dash: T.Runway.capDash)
+        // The panel names the dotted line where it starts, so the height reads as the share used. The line there is
+        // always low (a window starts near 0), so the word has the corner to itself. History has its gutter instead.
+        var capStart = x0
+        if !evenPace {
+            let text = ctx.resolve(Text("100%").font(T.Font.axis).foregroundColor(T.text3))
+            let s = text.measure(in: size)
+            let mid = max(top + 0.5, s.height / 2)
+            ctx.draw(text, in: CGRect(x: 0, y: mid - s.height / 2, width: s.width, height: s.height))
+            capStart = s.width + T.Runway.scaleGap
+        }
+        line(CGPoint(x: capStart, y: top + 0.5), CGPoint(x: w, y: top + 0.5), T.text3, T.hairline, dash: T.Runway.capDash)
         line(CGPoint(x: x0, y: h - 0.5), CGPoint(x: w, y: h - 0.5), T.hairStrong, T.hairline)
         if evenPace {
             line(CGPoint(x: x0, y: y(0.5) + 0.5), CGPoint(x: w, y: y(0.5) + 0.5), T.hair, T.hairline)
