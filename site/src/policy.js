@@ -67,6 +67,7 @@ export const POLICY = {
           "**Claude plan limits, the experimental way.** This is off by default. If you turn it on, Dashbar asks Anthropic’s usage endpoint (`api.anthropic.com`) for your plan limits at most every 5 minutes, with Claude Code’s own sign-in, which it reads from your Keychain. It keeps the sign-in in memory only, and never refreshes, stores or logs it. Anthropic’s [privacy policy](https://www.anthropic.com/legal/privacy) covers that request. The recommended way, through Claude Code’s status line, sends nothing.",
         ] },
         { text: "Links you click in the app, such as a dev server’s address, open in your browser." },
+        { text: "The `dashbar` command, and `dashbar mcp`, its server for agents, print the status the app saves to whatever runs them on your Mac. Neither sends anything over a network or listens for connections. An agent you give them to passes what it reads to its own AI provider, as it does with anything else it reads." },
       ],
     },
     {

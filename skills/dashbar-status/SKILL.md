@@ -24,6 +24,8 @@ dashbar status --json
 
 For plan limits alone, `dashbar check` (below) gives the answer as an exit code.
 
+If you have Dashbar's MCP tools (`status`, `check` and `wait`, from `dashbar mcp`), they're the same thing as the command: the same JSON, the same answers (`room`, `not-enough`, `cant-tell`; `done`, `timed-out`, `cant-tell`) and the same words, so use either and treat their answers as below. The `wait` tool gives up after 50 seconds unless you pass `timeout_seconds` (at most 600); call it again to keep waiting.
+
 If `dashbar` isn't found, Dashbar or its command isn't installed: carry on without it, and don't install it unasked. Other exit codes: `2` Dashbar hasn't saved a status yet, `3` Dashbar isn't running, `4` the status file can't be read. In each case nothing on standard output is current, so say you couldn't check and carry on. Never treat a missing status as "no limits" or "nothing running".
 
 ## Before heavy or parallel work: `dashbar check`

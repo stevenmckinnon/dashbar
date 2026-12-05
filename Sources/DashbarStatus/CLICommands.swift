@@ -252,14 +252,21 @@ extension DashbarCLI {
         public var sleep: (TimeInterval) -> Void
         /// The app rewrites the status at most every 3 seconds.
         public var interval: TimeInterval = 3
+        /// Whether to stop waiting (`dashbar mcp`, when the client cancels the call). Asked after every sleep.
+        public var isCancelled: () -> Bool
 
         public init(read: @escaping () -> Result<StatusSnapshot, StatusReader.Failure>, now: @escaping () -> Date,
-                    sleep: @escaping (TimeInterval) -> Void, interval: TimeInterval = 3) {
+                    sleep: @escaping (TimeInterval) -> Void, interval: TimeInterval = 3,
+                    isCancelled: @escaping () -> Bool = { false }) {
             self.read = read
             self.now = now
             self.sleep = sleep
             self.interval = interval
+            self.isCancelled = isCancelled
         }
+
+        /// What a cancelled wait returns; nobody reads it.
+        static let cancelled = Output(code: Exit.notYet.rawValue, stdout: "", stderr: "dashbar: The wait was cancelled.\n")
 
         /// A reading, tried once more after a second if the file couldn't be read (it may have been mid-write).
         func readOnce() -> Result<StatusSnapshot, StatusReader.Failure> {
@@ -292,6 +299,7 @@ extension DashbarCLI {
                                       stderr: "dashbar: Gave up after \(StatusFormat.duration(timeout)): \(still)\n")
                     }
                     sleep(timeout.map { min(interval, max(0, $0 - waited)) } ?? interval)
+                    if isCancelled() { return Self.cancelled }
                 }
             }
         }

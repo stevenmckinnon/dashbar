@@ -35,6 +35,7 @@ export const DOCS = {
           ["`dashbar wait reset <limit>`", "Waits, printing nothing, until that limit’s window has reset, then prints one line."],
           ["`dashbar wait limit <limit> --below <percent>`", "Waits until every chosen limit is below that percentage. A reading that’s old or failed, or updates paused, keeps it waiting."],
           ["`dashbar wait idle [--folder <path>]`", "Waits until no agent is working, or none in that folder. Every agent counts, including one that runs it."],
+          ["`dashbar mcp`", "Runs an MCP server for your agents, with the same status, check and wait as tools. See MCP server, below."],
           ["`--timeout <time>`", "With `wait`: gives up after `90` seconds, `30m`, `2h` and so on, with exit status `1`. A wait reads the status every 3 seconds and stops at once if Dashbar quits."],
           ["`--local`", "Reads a local build (Dashbar Local) instead of the release. Without it, the release is read if it’s running, otherwise the local build."],
           ["`--help`, `--version`", "How to use it, and its version."],
@@ -69,6 +70,12 @@ export const DOCS = {
         { text: "Agents that can run commands can check `dashbar status --json` themselves: your plan limits before heavy or parallel work, dev servers already running before starting another, and other agents working in the same folder. The [dashbar-status skill](https://github.com/stevenmckinnon/dashbar/blob/main/skills/dashbar-status/SKILL.md) tells them when to check and what to do with what they find. It only reads. Add it with the [skills](https://skills.sh) command, which asks which of your agents to add it to:" },
         { code: "npx skills add stevenmckinnon/dashbar --skill dashbar-status", lang: "sh" },
         { text: "Or put the [file](https://usedashbar.com/.well-known/agent-skills/dashbar-status/SKILL.md) in your agent’s skills folder yourself, such as `~/.claude/skills/dashbar-status/` for Claude Code." },
+        { h3: "MCP server" },
+        { text: "`dashbar mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server, for agents that find tools more readily than commands. Its three tools only read, and give the same answers as the commands: `status` (the same JSON as `dashbar status --json`), `check` (`room`, `not-enough` or `cant-tell`, with the same words) and `wait` (for a reset, a limit or idle agents; it gives up after 50 seconds by default, at most 600, and the agent calls it again to keep waiting)." },
+        { text: "It runs only while the agent that started it is talking to it, over standard input and output: no network and no listening port. Like the command, it reads only the status file. Add it to your agent’s MCP servers with the command `dashbar` and the argument `mcp`, or the full path to the command inside `Dashbar.app` if `dashbar` isn’t on the agent’s `PATH`. The key that holds the servers differs between clients:" },
+        { code: "{\n  \"mcpServers\": {\n    \"dashbar\": { \"command\": \"dashbar\", \"args\": [\"mcp\"] }\n  }\n}", lang: "json" },
+        { text: "In Claude Code:" },
+        { code: "claude mcp add --transport stdio dashbar -- dashbar mcp", lang: "sh" },
         { h3: "The status file" },
         { facts: [
           ["File", "`~/Library/Caches/Dashbar/CLI/status.json`, readable only by you."],
@@ -252,7 +259,7 @@ export const DOCS = {
 /** The docs' pages: /docs is the overview, and each of these is /docs/<slug>, made of the sections it names. Every
  * section is on exactly one page (checked below), so the Markdown copy, which has them all, stays complete. */
 export const DOCS_PAGES = [
-  { slug: "cli", title: "The dashbar command", summary: "Plan limits and agents in tmux, your shell prompt, Starship or Claude Code’s status line, for scripts and for your agents.",
+  { slug: "cli", title: "The dashbar command", summary: "Plan limits and agents in tmux, your shell prompt, Starship or Claude Code’s status line, for scripts, and for your agents as a command or an MCP server.",
     sections: ["cli"] },
   { slug: "integrations", title: "Integrations", summary: "What each Add button in Settings changes, what it saves and how Remove puts it back: Claude plan limits, permission prompts, Antigravity CLI, OpenCode and GitHub Copilot.",
     sections: ["integrations", "claude-limits", "permissions", "codex", "antigravity", "opencode", "copilot"] },

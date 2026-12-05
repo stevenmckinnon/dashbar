@@ -55,6 +55,7 @@ public enum DashbarCLI {
            dashbar wait reset <limit> [--timeout <time>] [--account <name>] [--local]
            dashbar wait limit <limit> --below <percent> [--timeout <time>] [--account <name>] [--local]
            dashbar wait idle [--folder <path>] [--timeout <time>] [--local]
+           dashbar mcp [--local]
 
     Shows what Dashbar knows about your agents, plan limits and dev servers. Dashbar has to be running; this
     command reads the status it saves and never reads agent logs itself.
@@ -72,6 +73,8 @@ public enum DashbarCLI {
       wait idle       Waits until no agent is working, or none in --folder. Every agent counts, including
                       the one that runs this, so an agent shouldn't wait for its own folder.
       A wait prints nothing until it's done, then one line. It reads the status every 3 seconds.
+      mcp             Runs an MCP server on standard input and output, for an agent to start. Its tools are
+                      status, check and wait, the same as the commands. It sends nothing over a network.
 
     Limits:
       A limit is a provider (claude, codex or antigravity), or a provider and a window, like claude/5h,
@@ -192,13 +195,7 @@ public enum DashbarCLI {
         }
         if waitKind == "limit" && below == nil { return usage("wait limit needs --below, like --below 50.") }
 
-        var reader = context.reader
-        var order: [StatusSnapshot.Copy] = local ? [.local] : [.release, .local]
-        if let file = context.environment["DASHBAR_STATUS_FILE"], !file.isEmpty {
-            reader.overrideFile = file
-            order = []
-        }
-        let read = { [reader, order] in reader.read(order: order) }
+        let read = statusRead(context: context, local: local)
 
         switch mode {
         case "check":
@@ -222,13 +219,30 @@ public enum DashbarCLI {
         }
     }
 
+    /// Reads the status of the copy `local` and the environment choose: `DASHBAR_STATUS_FILE` as is, else the local
+    /// build alone, else the release if it's running and otherwise the local build.
+    static func statusRead(context: Context, local: Bool) -> () -> Result<StatusSnapshot, StatusReader.Failure> {
+        var reader = context.reader
+        var order: [StatusSnapshot.Copy] = local ? [.local] : [.release, .local]
+        if let file = context.environment["DASHBAR_STATUS_FILE"], !file.isEmpty {
+            reader.overrideFile = file
+            order = []
+        }
+        return { [reader, order] in reader.read(order: order) }
+    }
+
+    /// `dashbar status --json`: the snapshot with each limit's pace worked out at `now`, without the final newline.
+    static func statusJSON(_ snapshot: StatusSnapshot, now: Date) -> String {
+        let data = (try? StatusSnapshot.encoder().encode(snapshot.withPaces(now: now))) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
     private static func print(_ result: Result<StatusSnapshot, StatusReader.Failure>, mode: String, json: Bool, ascii: Bool,
                               format: StatusFormat) -> Output {
         switch result {
         case .success(let snapshot):
             if json {
-                let data = (try? StatusSnapshot.encoder().encode(snapshot.withPaces(now: format.now))) ?? Data()
-                return Output(code: Exit.ok.rawValue, stdout: String(decoding: data, as: UTF8.self) + "\n", stderr: "")
+                return Output(code: Exit.ok.rawValue, stdout: statusJSON(snapshot, now: format.now) + "\n", stderr: "")
             }
             let text = mode == "line" ? format.line(snapshot, ascii: ascii) : format.status(snapshot)
             return Output(code: Exit.ok.rawValue, stdout: text + "\n", stderr: "")

@@ -253,6 +253,26 @@ in your status line, press Remove in Settings → Integrations, set the status l
 Status Line again: the bridge runs your status line after saving the limits, so both work. An agent can also run
 `dashbar status --json` to see which dev servers and agents are already running.
 
+**MCP server:** `dashbar mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server for agents that
+find tools more readily than commands. Its three read-only tools are the commands above: `status` (the same JSON as
+`dashbar status --json`), `check` (answers `room`, `not-enough` or `cant-tell`, with the same words) and `wait` (for a
+reset, a limit or idle agents; it gives up after 50 seconds by default, at most 600, so the agent calls it again to keep
+waiting). It runs only while the agent that started it is talking to it, over standard input and output: no network and
+no listening port, and like the command it reads only the status file. Add it to your agent's MCP servers with the
+command `dashbar` and the argument `mcp` (or the full path to the command inside `Dashbar.app` if `dashbar` isn't on
+the agent's `PATH`):
+
+```json
+{
+  "mcpServers": {
+    "dashbar": { "command": "dashbar", "args": ["mcp"] }
+  }
+}
+```
+
+The key that holds the servers differs between clients (`mcpServers` above). In Claude Code:
+`claude mcp add --transport stdio dashbar -- dashbar mcp`.
+
 The status file is `~/Library/Caches/Dashbar/CLI/status.json` (a local build's is under `Dashbar Local`), readable only
 by you. It holds each session's tool, state, workspace folder and how long it's been in that state, plan percentages
 and reset times, today's token counts and dev server ports: never prompts, session titles, session ids, permission
@@ -297,7 +317,9 @@ paths in that status line's input are never saved. The Antigravity app's databas
 OpenCode's; its optional plugin saves only each session's state and folder. Copilot's session logs are read, never written,
 and its optional hook saves only each session's state and folder. The only network
 requests are update checks and the optional experimental plan-limits setting, which sends Claude Code's own
-sign-in to Anthropic's usage endpoint, the same call Claude Code makes.
+sign-in to Anthropic's usage endpoint, the same call Claude Code makes. The `dashbar` command and its MCP server
+only print the status on your Mac, to whatever runs them; an agent you give them to passes what it reads to its own AI
+provider, as it does with anything else it reads.
 
 Answering permission prompts is the one feature that acts on an agent, and only when you click Allow or Deny.
 Requests and answers pass through files only your user can read, named with 128 random bits. Another program
