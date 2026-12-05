@@ -189,13 +189,33 @@ $ dashbar line
   `! 1 needs you | 1 working | Claude 5h 55%`). An arrow (`↑`, or `(!)`) after a limit means it's on course to run out.
 - `dashbar status --json`: the same status as JSON, with each limit's pace worked out when you ask, and for weekly
   limits today's share (`todayShare`) and what today has used (`usedToday`).
+- `dashbar check [<limit>]`: whether there's room for heavy work, as an exit code. `0` if no chosen limit is on course
+  to run out, used up or within `--needs` points of full (10 by default, so 90% used is too much), `1` if one is, with a
+  line for each saying why and when it resets, `5` if Dashbar can't tell (a reading that's old or failed, updates
+  paused, or no such limit). A limit is a provider (`claude`, `codex`, `antigravity`) or a provider and window
+  (`claude/5h`, `claude/weekly`); with none, every limit counts. Only the main account is read unless `--account`
+  names another.
+- `dashbar wait reset <limit>`, `dashbar wait limit <limit> --below <percent>` and `dashbar wait idle [--folder <path>]`:
+  wait, printing nothing, until that limit's window has reset, every chosen limit is below the percentage, or no agent
+  is working (in that folder). Then it prints one line and exits `0`. `--timeout` (`90`, `30m`, `2h`) gives up with
+  exit `1`. A wait reads the same status file every 3 seconds, and stops at once if Dashbar quits. `wait idle` counts
+  every agent, including one that runs it.
 - `--local` reads a local build (Dashbar Local) instead of the release; without it, the release is read if it's
   running, otherwise the local build.
 
+```console
+$ dashbar check claude
+Claude 5-hour at 92%: 8% left, on course to run out about 19:13, resets in 1h 5m.
+$ dashbar wait reset claude/5h --timeout 3h && echo "limit reset"
+Claude 5-hour reset at 19:58.
+limit reset
+```
+
 If Dashbar isn't running, `dashbar` prints nothing on standard output, says why on standard error and exits non-zero,
-so a status bar shows nothing rather than old figures. Exit status: `0` printed the current status, `2` Dashbar hasn't
-saved a status yet (open Dashbar 0.7.1 or later), `3` Dashbar isn't running, `4` the status file can't be read, `64`
-an unknown command or option.
+so a status bar shows nothing rather than old figures. Exit status: `0` printed the current status (or there's room, or
+the wait is over), `1` not enough room (`check`) or gave up at `--timeout` (`wait`), `2` Dashbar hasn't saved a status
+yet (open Dashbar 0.7.1 or later), `3` Dashbar isn't running, `4` the status file can't be read, `5` `check` or `wait`
+can't tell, `64` an unknown command or option.
 
 **Install:** Homebrew links it for you. With the DMG, link it yourself (or copy the same command from Settings →
 Integrations → Command-line tool):

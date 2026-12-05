@@ -22,7 +22,38 @@ Check at those moments, not in a loop. The app rewrites the status at most every
 dashbar status --json
 ```
 
+For plan limits alone, `dashbar check` (below) gives the answer as an exit code.
+
 If `dashbar` isn't found, Dashbar or its command isn't installed: carry on without it, and don't install it unasked. Other exit codes: `2` Dashbar hasn't saved a status yet, `3` Dashbar isn't running, `4` the status file can't be read. In each case nothing on standard output is current, so say you couldn't check and carry on. Never treat a missing status as "no limits" or "nothing running".
+
+## Before heavy or parallel work: `dashbar check`
+
+```sh
+dashbar check            # every plan limit
+dashbar check claude     # only Claude's (codex, antigravity; or one window: claude/5h, claude/weekly)
+```
+
+It answers with its exit code:
+
+- `0`: there's room. Go ahead.
+- `1`: not enough room. It prints a line for each limit that's on course to run out, used up or 90% used, with when it resets. Tell the person, and offer a lighter plan (fewer parallel workers, a smaller first step) or waiting for the reset. Don't refuse the work; it's their call.
+- `5`: Dashbar can't tell (the reading is old or failed, updates are paused, or there's no such limit). Say you couldn't check, and don't treat it as room.
+- `2`, `3`, `4`: as below, Dashbar isn't there to ask.
+
+`--needs 20` asks for more room than the default 10 points left. Only the main account is checked unless `--account <name>` names another.
+
+## Waiting out a limit: `dashbar wait`
+
+If the person would rather wait than cut the work down:
+
+```sh
+dashbar wait reset claude/5h --timeout 50m          # until that window has reset
+dashbar wait limit claude --below 50 --timeout 50m  # until every Claude limit is under 50%
+```
+
+It prints nothing while it waits, then one line, and exits `0`. Always give `--timeout` (seconds, or like `30m`, `2h`), shorter than your own command timeout; when it passes it exits `1`, and you can run it again. It exits at once with `2` or `3` if Dashbar isn't there.
+
+`dashbar wait idle [--folder <path>]` waits until no agent is working (in that folder). It counts every session, your own included, so never wait for idle on your own folder: it would wait for you.
 
 ## What it holds
 
@@ -38,7 +69,7 @@ It never holds prompts, session titles, session ids or sign-ins.
 
 ## What to do with it
 
-- **Your limits.** Find the group for the tool you are (`claude` for Claude Code, `codex` for Codex). If a limit's `pace` is `runs-out` or `used-up`, or it is at 90% or more, tell the person before starting heavy work, with when it resets, and offer a lighter plan: fewer parallel workers, a smaller first step, or waiting for the reset. Don't refuse the work; it's their call. If a weekly limit's `usedToday` is at or over its `todayShare`, mention that before heavy work too: going on is fine, it only leaves later days a smaller share.
+- **Your limits.** `dashbar check <your tool>` (above) is the quickest test. In the JSON, find the group for the tool you are (`claude` for Claude Code, `codex` for Codex). If a limit's `pace` is `runs-out` or `used-up`, or it is at 90% or more, tell the person before starting heavy work, with when it resets, and offer a lighter plan: fewer parallel workers, a smaller first step, or waiting for the reset. Don't refuse the work; it's their call. If a weekly limit's `usedToday` is at or over its `todayShare`, mention that before heavy work too: going on is fine, it only leaves later days a smaller share.
 - **Stale or failed readings.** If `stale` is true or `problem` is set, say the figures may be out of date rather than relying on them.
 - **Dev servers.** If a server is already listening for this folder, use its port instead of starting another one. Ask before stopping a server you didn't start.
 - **Other agents.** If more than one session is `working` in your `folder`, one of them is probably you and the others are other agents: mention it before editing files there, since you may both change the same files. If one is `needs-you` or `permission`, you can tell the person another agent is waiting for them.
