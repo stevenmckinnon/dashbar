@@ -3,6 +3,20 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.16.0</title>
+            <pubDate>Sat, 05 Dec 2026 21:55:00 +0000</pubDate>
+            <sparkle:version>343</sparkle:version>
+            <sparkle:shortVersionString>0.16.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- `dashbar check` tells an agent, or a script, whether there's room for heavy work. It exits 0 if there is, 1 if a plan limit is on course to run out or is nearly full (with a line saying which, and when it resets), and 5 if Dashbar can't tell. `dashbar check claude/5h --needs 20` asks about one limit and for more room.
+- `dashbar wait` waits for something and then exits: `dashbar wait reset claude/5h` until that limit resets, `dashbar wait limit claude --below 50` until it's under a percentage, `dashbar wait idle` until no agent is working. Add `--timeout 30m` to give up after a while.
+- `dashbar mcp` is a local MCP server for agents that find tools more readily than commands. It offers the same three things, `status`, `check` and `wait`, all read-only. It runs only while your agent is talking to it, with no network and no listening port. In Claude Code: `claude mcp add --transport stdio dashbar -- dashbar mcp`.
+- The dashbar-status skill now tells agents to run `dashbar check` before starting heavy or parallel work.
+- These only read the status Dashbar already saves on your Mac. Dashbar still never approves, types or starts anything for an agent.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.16.0/Dashbar-0.16.0.dmg" length="13321464" type="application/octet-stream" sparkle:edSignature="p11rv8KSEj/9KHmMJjB0WjQp7KgEJyukBcf+rJk6Z/ya61YZDlqONkvRYlzhvi5/Sd2DrlUMpq/rQfIN7DvBCQ=="/>
+        </item>
+        <item>
             <title>0.15.1</title>
             <pubDate>Thu, 03 Dec 2026 22:48:30 +0000</pubDate>
             <sparkle:version>339</sparkle:version>
@@ -29,16 +43,6 @@
 - Clicking a session now brings forward its own tab in Terminal, iTerm2 or Ghostty, not just the app. macOS asks once per terminal whether Dashbar may control it; Dashbar only selects the tab and never reads or types anything.
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.15.0/Dashbar-0.15.0.dmg" length="12763570" type="application/octet-stream" sparkle:edSignature="YIo6m/NRX+/MUfIY8AC9/CMcOAXyLKGTe5b1dBKwAuKYFC25OpX6egIeJ8KeGIHuJn2MuNlIxcBAQwD/NRIHAw=="/>
-        </item>
-        <item>
-            <title>0.14.0</title>
-            <pubDate>Wed, 02 Dec 2026 22:38:06 +0000</pubDate>
-            <sparkle:version>287</sparkle:version>
-            <sparkle:shortVersionString>0.14.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- Dashbar can now show when a Codex session is waiting for your approval, as it does for Claude Code: the session turns amber, counts in the menu bar and the island, and you get a notification. It's opt-in: press Add to Codex in Settings, under Integrations, and Codex asks you to trust the hook the next time it starts. The hook saves only each session's folder and state, never your messages, and Codex doesn't wait for it. It works with Codex in the terminal; the ChatGPT app's Codex doesn't load hooks yet.
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.14.0/Dashbar-0.14.0.dmg" length="11026567" type="application/octet-stream" sparkle:edSignature="bApOVLMS3xUQPQ1KUmulWKimYgT2UIji4wkDDHo9kuERLBa/exBKIsHb5yss4P6GbX/7yWbg5Xtu4DX9XlFiCQ=="/>
         </item>
     </channel>
 </rss>
