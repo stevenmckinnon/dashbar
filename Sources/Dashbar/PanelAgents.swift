@@ -8,11 +8,11 @@ import AppKit
 struct ServiceUsage: Identifiable {
     let service: UsageRules.Service
     var id: UsageRules.Service { service }
-    /// "Claude Code", "Codex", "Gemini CLI · Antigravity".
+    /// "Claude Code", "Codex", "Antigravity · Gemini CLI".
     let name: String
     /// The plan, when the tool's title names it: "Max 5x", Antigravity's tier.
     var plan: String? = nil
-    /// "Claude Code · Max 5x", "Codex", "Gemini CLI · Antigravity".
+    /// "Claude Code · Max 5x", "Codex", "Antigravity · Gemini CLI".
     var title: String { ([name, plan] as [String?]).compactMap { $0 }.joined(separator: " · ") }
     let icon: String
     /// The glyph's colour, and the fill for the card's meters and bars.
@@ -75,9 +75,9 @@ extension Store {
         }
         // Only for someone with Google's tools: their transcripts, or the Antigravity CLI's bridge or a reading it left.
         if shows.shows(.google), google.found || antigravityLimits != nil || antigravityInstalled {
-            let name = google.found ? GoogleUsage.title(googleSources) : "Antigravity CLI"
+            let name = google.found ? GoogleUsage.title(googleSources) : GoogleUsage.antigravityTitle
             // The plan tier names Antigravity's plan, so it joins the title only when the card is Antigravity's alone.
-            let tier = name.hasPrefix("Antigravity") ? antigravityLimits?.planTier : nil
+            let tier = GoogleUsage.isAntigravityAlone(name) ? antigravityLimits?.planTier : nil
             out.append(ServiceUsage(
                 service: .google, name: name, plan: tier,
                 icon: UI.googleSymbol, tint: UI.google, fill: UI.google, summary: google,
@@ -781,9 +781,9 @@ struct ServiceLimits: View {
         case .google:
             // Only for someone with the Antigravity CLI's bridge added, or a reading it left.
             if store.antigravityLimits != nil || antigravity.status.isInstalled {
-                // Under "Gemini CLI · Antigravity" the rows say whose limits they are; an Antigravity card already does.
+                // Under "Antigravity · Gemini CLI" the rows say whose limits they are; an Antigravity card already does.
                 AntigravityLimitsBlock(limits: store.antigravityLimits, connected: antigravity.status.isInstalled,
-                                       showsHeader: !service.title.hasPrefix("Antigravity"))
+                                       showsHeader: !GoogleUsage.isAntigravityAlone(service.name))
             }
         case .opencode:
             EmptyView()   // no plan limits: opencode runs on the user's own providers
