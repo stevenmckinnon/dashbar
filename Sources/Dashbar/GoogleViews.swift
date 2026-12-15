@@ -4,14 +4,21 @@ import AppKit
 // MARK: - Usage
 
 enum GoogleUsage {
-    /// The usage card's title: whichever of Google's tools the usage came from.
+    static let antigravityTitle = "Antigravity CLI"
+
+    /// The usage card's title: whichever of Google's tools the usage came from, Antigravity first (the Gemini CLI
+    /// moved to Antigravity CLI in June 2026).
     static func title(_ sources: [SessionAgent]) -> String {
         switch (sources.contains(.geminiCLI), sources.contains(.antigravityCLI)) {
-        case (true, true): return "Gemini CLI · Antigravity"
-        case (false, true): return "Antigravity CLI"
+        case (true, true): return "Antigravity · Gemini CLI"
+        case (false, true): return antigravityTitle
         default: return "Gemini CLI"
         }
     }
+
+    /// Whether a card named `name` is the Antigravity CLI's alone, so its title already says whose plan and limits
+    /// they are. A card shared with the Gemini CLI names Antigravity under it instead.
+    static func isAntigravityAlone(_ name: String) -> Bool { name == antigravityTitle }
 
     static func costNote(_ sources: [SessionAgent]) -> String? {
         sources.contains(.antigravityCLI) ? "The Antigravity CLI's sessions use its own cost estimate." : nil

@@ -24,11 +24,11 @@ enum SessionAgent: String, Equatable, CaseIterable {
 
     var isGoogle: Bool { [.geminiCLI, .antigravityCLI, .antigravity].contains(self) }
 
-    /// The symbol that names the agent: Claude's asterisk, the one sparkle every Google agent shares, or opencode's.
+    /// The mark that names the agent (`ToolMark`); every Google agent shares Gemini's.
     var symbol: String {
         switch self {
-        case .claude: return "asterisk"
-        case .codex: return "chevron.left.forwardslash.chevron.right"
+        case .claude: return UI.claudeSymbol
+        case .codex: return UI.codexSymbol
         case .opencode: return UI.openCodeSymbol
         case .copilot: return UI.copilotSymbol
         default: return UI.googleSymbol
@@ -51,7 +51,9 @@ extension UI {
     /// (`textInfo`), so indigo keeps "this is Google's" apart from "this is clickable". One colour per tool everywhere:
     /// the Instrument value (5.4:1 on the light panel, 5.6:1 on the dark one as text).
     static let google = UI.Instrument.google
-    static let googleSymbol = "sparkle"
+    static let googleSymbol = ToolMark.google.symbolName
+    static let claudeSymbol = ToolMark.claude.symbolName
+    static let codexSymbol = ToolMark.codex.symbolName
 }
 
 /// What the Google collectors found, for the store. Everything is empty for someone who uses none of these tools, so

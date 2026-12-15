@@ -871,7 +871,7 @@ extension PlanHistory.Provider {
         switch self { case .claude: return "Claude"; case .codex: return "Codex"; case .antigravity: return "Antigravity" }
     }
     var icon: String {
-        switch self { case .claude: return "asterisk"; case .codex: return "chevron.left.forwardslash.chevron.right"; case .antigravity: return UI.googleSymbol }
+        switch self { case .claude: return UI.claudeSymbol; case .codex: return UI.codexSymbol; case .antigravity: return UI.googleSymbol }
     }
     var tint: Color {
         switch self { case .claude: return UI.claude; case .codex: return UI.codex; case .antigravity: return UI.google }

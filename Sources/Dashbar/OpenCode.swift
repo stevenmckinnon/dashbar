@@ -583,5 +583,5 @@ extension UI {
     /// Opaque, so it reads the same on every surface. One colour per tool everywhere: the Instrument value (4.9:1 on the
     /// light panel, 6.7:1 on the dark one as text).
     static let neutralTool = UI.Instrument.other
-    static let openCodeSymbol = "square.dashed.inset.filled"
+    static let openCodeSymbol = ToolMark.opencode.symbolName
 }

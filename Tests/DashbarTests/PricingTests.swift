@@ -122,3 +122,15 @@ import Testing
         #expect(today.unpriced == ["codex"])
     }
 }
+
+@Suite struct OpenAITierPricingTests {
+    @Test func fastAndUltrafastFollowThePricingPage() {
+        let t = TokenTotals(input: 1_000_000, output: 1_000_000)
+        #expect(Pricing.cost(t, model: "gpt-5.6-sol") == 35)                  // $5 + $30 after the promotion
+        #expect(Pricing.cost(t, model: "gpt-5.6-sol", fast: true) == 70)
+        #expect(Pricing.cost(t, model: "gpt-5.5", fast: true) == 87.5)        // 2.5x
+        #expect(Pricing.cost(t, model: "gpt-5.4-nano", fast: true) == Pricing.cost(t, model: "gpt-5.4-nano")) // no Fast price
+        #expect(Pricing.cost(t, model: "gpt-6-astra", ultrafast: true) == 360)
+        #expect(Pricing.cost(t, model: "gpt-5.4", ultrafast: true) == nil)
+    }
+}
