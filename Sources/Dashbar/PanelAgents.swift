@@ -58,7 +58,7 @@ extension Store {
         var out = [ServiceUsage(
             service: .claude,
             name: "Claude Code", plan: oneAccount ? claudePlan?.plan : nil,
-            icon: "asterisk", tint: UI.claude, fill: UI.claudeFill, summary: claude, loading: usageLoading,
+            icon: UI.claudeSymbol, tint: UI.claude, fill: UI.claudeFill, summary: claude, loading: usageLoading,
             accounts: claudeAccountUsage,
             limits: (settings.showsClaudeLimits && claudePlan?.problem == nil ? claudePlan?.limits ?? [] : [])
                 + claudeAccountLimits.filter { $0.problem == nil }.flatMap(\.limits),
@@ -68,7 +68,7 @@ extension Store {
             busy: oneAccount && settings.claudeLimits && claudePlanLoading)]
         if shows.shows(.codex), codex.found || !codexAccountLimits.isEmpty {
             out.append(ServiceUsage(
-                service: .codex, name: "Codex", icon: "chevron.left.forwardslash.chevron.right", tint: UI.codex, fill: UI.codex,
+                service: .codex, name: "Codex", icon: UI.codexSymbol, tint: UI.codex, fill: UI.codex,
                 summary: codex, accounts: codexAccountUsage,
                 limits: codexAccountLimits.isEmpty ? codexLimits : codexAccountLimits.flatMap(\.limits),
                 hasNotice: codex.warning != nil))
@@ -1212,7 +1212,7 @@ extension UsagePeriod {
 
     /// Whose limits the readout's sentence names ("Claude's 5-hour runs out early").
     private static func limitOwner(_ tool: InstrumentTool) -> String {
-        tool == .google ? "Antigravity" : tool.name
+        tool.name
     }
 
     /// The readout, from the same runways the list draws.

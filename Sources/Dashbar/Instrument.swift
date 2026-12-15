@@ -20,8 +20,8 @@ enum InstrumentTool: String, CaseIterable, Hashable {
 
     var symbol: String {
         switch self {
-        case .claude: return "asterisk"
-        case .codex: return "chevron.left.forwardslash.chevron.right"
+        case .claude: return UI.claudeSymbol
+        case .codex: return UI.codexSymbol
         case .google: return UI.googleSymbol
         case .opencode: return UI.openCodeSymbol
         case .copilot: return UI.copilotSymbol
@@ -43,7 +43,7 @@ enum InstrumentTool: String, CaseIterable, Hashable {
         switch self {
         case .claude: return "Claude"
         case .codex: return "Codex"
-        case .google: return "Gemini"
+        case .google: return "Antigravity"   // the Gemini CLI moved to Antigravity CLI in June 2026
         case .opencode: return "OpenCode"
         case .copilot: return "GitHub Copilot"
         case .server: return "Server"
@@ -56,14 +56,20 @@ struct ToolGlyph: View {
     let tool: InstrumentTool
     var size: CGFloat = T.Size.glyph
     var body: some View {
-        // Scaled to fit the square: wide symbols (Codex's, Copilot's) would otherwise spill into the title.
-        Image(systemName: tool.symbol)
-            .resizable()
-            .scaledToFit()
-            .fontWeight(.semibold)
-            .foregroundStyle(tool.color)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        Group {
+            if let mark = ToolMark(symbolName: tool.symbol) {
+                ToolMarkView(mark: mark, size: size)
+            } else {
+                // Scaled to fit the square, so a wide symbol never spills into the title.
+                Image(systemName: tool.symbol)
+                    .resizable()
+                    .scaledToFit()
+                    .fontWeight(.semibold)
+                    .frame(width: size, height: size)
+            }
+        }
+        .foregroundStyle(tool.color)
+        .accessibilityHidden(true)
     }
 }
 

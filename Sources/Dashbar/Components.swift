@@ -98,8 +98,7 @@ struct SectionHeader<Accessory: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: UI.Space.xs + UI.Space.xxs) {
             if let symbol, IconChip.namesAnAgent(symbol) {
-                Image(systemName: symbol)
-                    .font(.system(size: UI.Size.caption, weight: .semibold))
+                SymbolOrMark(name: symbol, size: UI.Size.caption, weight: .semibold)
                     .foregroundStyle(tint)
                     .accessibilityHidden(true)
             }
@@ -249,20 +248,18 @@ struct ListRowCaption: View {
     }
 }
 
-/// The symbol leading a card's title. Plain, in secondary ink; only the agents' own symbols (Claude's asterisk, Codex's
-/// brackets, Google's sparkle, opencode's square, Copilot's goggles) keep their colour, because there it names the agent.
+/// The symbol leading a card's title. Plain, in secondary ink; only the agents' own marks (`ToolMark`) keep their colour,
+/// because there it names the agent.
 struct IconChip: View {
     let symbol: String
     let tint: Color
     /// Whether `symbol` is an agent's own mark, the only symbol worth colour (and a place beside a section label).
     static func namesAnAgent(_ symbol: String) -> Bool {
-        symbol == "asterisk" || symbol.hasPrefix("chevron.left.forwardslash") || symbol == UI.googleSymbol
-            || symbol == UI.openCodeSymbol || symbol == UI.copilotSymbol
+        ToolMark(symbolName: symbol) != nil
     }
     private var namesAnAgent: Bool { Self.namesAnAgent(symbol) }
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: UI.Size.body, weight: .semibold))
+        SymbolOrMark(name: symbol, size: UI.Size.body, weight: .semibold)
             .foregroundStyle(namesAnAgent ? tint : UI.textSecondary)
             // Flush with the card's content edge, so it lines up with the icons and text below it. A fixed
             // width keeps every card's title starting at the same place whatever the symbol's width.

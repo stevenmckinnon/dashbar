@@ -734,7 +734,7 @@ final class CopilotUsageScanner {
 
 extension UI {
     /// Copilot's goggles, as near as SF Symbols get. Neutral grey (`UI.neutralTool`) like every tool after the first four.
-    static let copilotSymbol = "eyeglasses"
+    static let copilotSymbol = ToolMark.copilot.symbolName
     /// Copilot's series where it stacks beside OpenCode's (History): the same grey, lighter, so the two stay apart
     /// without a new hue.
     static let copilotHistory = Color(light: .init(hex: 0xA3A9B1), dark: .init(hex: 0x6E747D))
