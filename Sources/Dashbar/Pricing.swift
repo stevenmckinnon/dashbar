@@ -8,8 +8,11 @@ import Foundation
 /// - Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (Model pricing, Fast mode, Data residency,
 ///   Long context pricing)
 /// - OpenAI: https://developers.openai.com/api/docs/pricing (Standard, short and long context) and the model pages
-///   under https://developers.openai.com/api/docs/models/ for the Codex models no longer on the pricing page
-/// - Google: https://ai.google.dev/gemini-api/docs/pricing (Standard, paid tier; text prices)
+///   under https://developers.openai.com/api/docs/models/ for the Codex models no longer on the pricing page.
+///   Re-read on 15 December 2026 for the Fast tier (Priority processing until 30 July 2026) and gpt-5.6-sol's
+///   price after its promotion.
+/// - Google: https://ai.google.dev/gemini-api/docs/pricing (Standard, paid tier; text prices), now at
+///   https://aistudio.google.com/docs/pricing. Re-read on 15 December 2026 for Gemini 4's price after its promotion.
 enum Pricing {
     static let asOf = "14 Nov 2026"
 
@@ -29,6 +32,8 @@ enum Pricing {
         var longRates: Rates? = nil
         /// Fast mode price as a multiple of the standard one (caching multipliers apply on top).
         var fastMultiplier: Double? = nil
+        /// OpenAI's Ultrafast tier as a multiple of Standard. A model without one has no Ultrafast price.
+        var ultrafastMultiplier: Double? = nil
 
         func rates(promptTokens: Int?) -> Rates {
             if let longAbove, let longRates, let promptTokens, promptTokens > longAbove { return longRates }
@@ -72,31 +77,35 @@ enum Pricing {
 
     // MARK: OpenAI (Codex logs report input, cached input and output; no cache writes)
 
-    private static func openai(_ i: Double, _ o: Double, _ cached: Double, long: (Double, Double, Double)? = nil) -> ModelPrice {
+    /// `fast`: the Fast tier (Codex's `service_tier` "fast", or its old name "priority") as a multiple of Standard,
+    /// for the models the pricing page lists it for. A model without one prices fast requests at Standard.
+    private static func openai(_ i: Double, _ o: Double, _ cached: Double, long: (Double, Double, Double)? = nil,
+                               fast: Double? = nil, ultrafast: Double? = nil) -> ModelPrice {
         let rates = Rates(input: i, output: o, cacheWrite5m: i, cacheWrite1h: i, cacheRead: cached)
-        guard let long else { return ModelPrice(rates: rates) }
+        guard let long else { return ModelPrice(rates: rates, fastMultiplier: fast, ultrafastMultiplier: ultrafast) }
         // Long context: more than 272K input tokens in the request.
         return ModelPrice(rates: rates, longAbove: 272_000,
-                          longRates: Rates(input: long.0, output: long.1, cacheWrite5m: long.0, cacheWrite1h: long.0, cacheRead: long.2))
+                          longRates: Rates(input: long.0, output: long.1, cacheWrite5m: long.0, cacheWrite1h: long.0, cacheRead: long.2),
+                          fastMultiplier: fast, ultrafastMultiplier: ultrafast)
     }
 
     private static let openAI: [String: ModelPrice] = [
-        "gpt-6-astra": openai(10, 50, 1, long: (20, 75, 2)),
-        "gpt-6.1-sol": openai(2, 10, 0.10, long: (4, 15, 0.20)),
-        "gpt-6.1-terra": openai(1, 5, 0.05, long: (2, 7.50, 0.10)),
-        "gpt-6-sol": openai(2, 10, 0.20, long: (4, 15, 0.40)),
-        "gpt-6-luna": openai(0.10, 0.50, 0.01, long: (0.20, 0.75, 0.02)),
-        "gpt-5.6-sol": openai(4, 20, 0.40, long: (8, 30, 0.80)),        // promotional until 30 Nov 2026
-        "gpt-5.6-terra": openai(2, 12, 0.20, long: (4, 18, 0.40)),
-        "gpt-5.6-luna": openai(0.20, 1.20, 0.02, long: (0.40, 1.80, 0.04)),
-        "gpt-5.5": openai(5, 30, 0.50, long: (10, 45, 1)),
-        "gpt-5.4": openai(2.50, 15, 0.25, long: (5, 22.50, 0.50)),
-        "gpt-5.4-mini": openai(0.75, 4.50, 0.075),
+        "gpt-6-astra": openai(10, 50, 1, long: (20, 75, 2), fast: 2, ultrafast: 6),
+        "gpt-6.1-sol": openai(2, 10, 0.10, long: (4, 15, 0.20), fast: 2, ultrafast: 6),
+        "gpt-6.1-terra": openai(1, 5, 0.05, long: (2, 7.50, 0.10), fast: 2),
+        "gpt-6-sol": openai(2, 10, 0.20, long: (4, 15, 0.40), fast: 2),
+        "gpt-6-luna": openai(0.10, 0.50, 0.01, long: (0.20, 0.75, 0.02), fast: 2),
+        "gpt-5.6-sol": openai(5, 30, 0.50, long: (10, 45, 1), fast: 2),
+        "gpt-5.6-terra": openai(2, 12, 0.20, long: (4, 18, 0.40), fast: 2),
+        "gpt-5.6-luna": openai(0.20, 1.20, 0.02, long: (0.40, 1.80, 0.04), fast: 2),
+        "gpt-5.5": openai(5, 30, 0.50, long: (10, 45, 1), fast: 2.5),
+        "gpt-5.4": openai(2.50, 15, 0.25, long: (5, 22.50, 0.50), fast: 2),
+        "gpt-5.4-mini": openai(0.75, 4.50, 0.075, fast: 2),
         "gpt-5.4-nano": openai(0.20, 1.25, 0.02),
-        "gpt-5.3-codex": openai(1.75, 14, 0.175),
-        "gpt-5.2": openai(1.75, 14, 0.175),
+        "gpt-5.3-codex": openai(1.75, 14, 0.175, fast: 2),
+        "gpt-5.2": openai(1.75, 14, 0.175, fast: 2),
         "gpt-5.2-codex": openai(1.75, 14, 0.175),
-        "gpt-5.1": openai(1.25, 10, 0.125),
+        "gpt-5.1": openai(1.25, 10, 0.125, fast: 2),
         "gpt-5.1-codex": openai(1.25, 10, 0.125),
         "gpt-5.1-codex-max": openai(1.25, 10, 0.125),
         "gpt-5.1-codex-mini": openai(0.25, 2, 0.025),
@@ -120,8 +129,8 @@ enum Pricing {
     }
 
     private static let google: [String: ModelPrice] = [
-        "gemini-4-carbon": gemini(2, 10, 0.10),            // promotional until 30 Nov 2026, then $4 / $20 / $0.20
-        "gemini-4-argon": gemini(2, 10, 0.10),             // promotional until 30 Nov 2026, then $4 / $20 / $0.20
+        "gemini-4-carbon": gemini(4, 20, 0.20),
+        "gemini-4-argon": gemini(4, 20, 0.20),             // retired 15 Dec 2026: requests go to Carbon, at its price
         "gemini-4-hydrogen": gemini(1.50, 7.50, 0.075),
         "gemini-3.8-flash": gemini(0.75, 3.75, 0.075),     // until 31 Dec 2026, then $1.50 / $7.50 / $0.15
         "gemini-3.6-flash": gemini(0.75, 3.75, 0.075),     // until 31 Dec 2026, then $1.50 / $7.50 / $0.15
@@ -172,9 +181,11 @@ enum Pricing {
     /// - promptTokens: the whole request's prompt, to pick a long-context tier (Claude: input + cache reads + cache
     ///   writes; Codex: input including cached). Nil prices at the standard tier.
     /// - oneHourShare: the part of the cache writes that used the 1-hour cache (0...1).
+    /// - ultrafast: OpenAI's Ultrafast tier; nil for a model with no Ultrafast price, rather than a Standard guess.
     static func cost(_ t: TokenTotals, model: String, promptTokens: Int? = nil, oneHourShare: Double = 0,
-                     fast: Bool = false, usOnly: Bool = false) -> Double? {
+                     fast: Bool = false, ultrafast: Bool = false, usOnly: Bool = false) -> Double? {
         guard let price = price(for: model) else { return nil }
+        if ultrafast && price.ultrafastMultiplier == nil { return nil }
         let r = price.rates(promptTokens: promptTokens)
         let share = min(1, max(0, oneHourShare))
         var usd = Double(t.input) * r.input
@@ -182,7 +193,8 @@ enum Pricing {
             + Double(t.cacheRead) * r.cacheRead
             + Double(t.cacheWrite) * ((1 - share) * r.cacheWrite5m + share * r.cacheWrite1h)
         usd /= 1_000_000
-        if fast, let m = price.fastMultiplier { usd *= m }
+        if ultrafast, let m = price.ultrafastMultiplier { usd *= m }
+        else if fast, let m = price.fastMultiplier { usd *= m }
         if usOnly { usd *= 1.1 } // US-only inference (Claude 4.6 and later)
         return usd
     }

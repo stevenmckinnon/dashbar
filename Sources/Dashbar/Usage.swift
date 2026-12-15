@@ -712,10 +712,38 @@ final class ClaudeUsageScanner {
                 oneHour = ((try? c.decodeIfPresent(CacheCreation.self, forKey: .cache_creation)) ?? nil)?.oneHour ?? 0
                 speed = (try? c.decodeIfPresent(String.self, forKey: .speed)) ?? nil
                 geo = (try? c.decodeIfPresent(String.self, forKey: .inference_geo)) ?? nil
+                // Each advisor call, in its place among the iterations (its index keys it within the reply).
+                let iterations = ((try? c.decodeIfPresent([Iteration].self, forKey: .iterations)) ?? nil) ?? []
+                advisors = iterations.compactMap(\.advisor)
             }
             enum CodingKeys: String, CodingKey {
                 case input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens, cache_creation, speed,
-                     inference_geo
+                     inference_geo, iterations
+            }
+            /// Advisor calls: another model's usage inside this reply, logged only in `iterations`.
+            var advisors: [Advisor] = []
+        }
+
+        struct Advisor {
+            var model: String
+            var input = 0, output = 0, cacheRead = 0, cacheWrite = 0, oneHour = 0
+        }
+
+        /// One entry of `usage.iterations`; only `advisor_message` entries with a real model carry an advisor.
+        struct Iteration: Decodable {
+            var advisor: Advisor?
+            init(from d: Decoder) throws {
+                let c = try d.container(keyedBy: CodingKeys.self)
+                func int(_ k: CodingKeys) -> Int { ((try? c.decodeIfPresent(Int.self, forKey: k)) ?? nil) ?? 0 }
+                guard ((try? c.decodeIfPresent(String.self, forKey: .type)) ?? nil) == "advisor_message",
+                      let model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? nil,
+                      !model.isEmpty, model != "<synthetic>" else { return }
+                advisor = Advisor(model: model, input: int(.input_tokens), output: int(.output_tokens),
+                                  cacheRead: int(.cache_read_input_tokens), cacheWrite: int(.cache_creation_input_tokens),
+                                  oneHour: ((try? c.decodeIfPresent(CacheCreation.self, forKey: .cache_creation)) ?? nil)?.oneHour ?? 0)
+            }
+            enum CodingKeys: String, CodingKey {
+                case type, model, input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens, cache_creation
             }
         }
 
@@ -809,31 +837,45 @@ final class ClaudeUsageScanner {
         // An assistant record whose usage fields or timestamp were renamed or reshaped is a format change, never a zero.
         guard u.readable, let ts = r.timestamp, let date = Self.date(ts) else { return .unreadable }
 
-        let t = TokenTotals(input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, messages: 1)
         // The same reply is written once per content block, usage growing as it streams, and again into a new file when
         // a session is resumed or forked: it counts once, at the largest usage seen.
-        let delta: TokenTotals
-        if let id = msg.id {
-            let counted = replies.count(t, key: "\(id)|\(r.requestId ?? "")", at: date, seen: seen)
-            if counted.copy { copiesSkipped += 1; return .read }
-            delta = counted.delta
-        } else {
-            delta = t   // no id to know it by: counted as it comes, as before
-        }
-        guard delta != TokenTotals() else { return .read }   // nothing new: the ledger is unchanged
-        dirty = true
-
+        let replyKey = msg.id.map { "\($0)|\(r.requestId ?? "")" }
         let project = r.cwd.map(projectName) ?? "unknown"
-        // Price the new tokens: the 1-hour share of cache writes, the whole prompt for long-context tiers,
-        // fast mode and US-only inference all come from the same usage record.
-        let cost = Pricing.cost(delta, model: model, promptTokens: t.input + t.cacheRead + t.cacheWrite,
-                                oneHourShare: t.cacheWrite > 0 ? Double(u.oneHour) / Double(t.cacheWrite) : 0,
-                                fast: u.speed == "fast", usOnly: u.geo == "us")
         // A subagent's records sit in `<sessionId>/subagents/agent-<id>.jsonl`, apart from the main transcript, so each
         // reply is counted once: in the project its own working folder belongs to.
         let subagent = r.isSidechain == true || file.contains("/subagents/")
-        book.add(delta, at: date, model: modelName(model), project: project, session: r.sessionId, cost: cost,
-                 subagent: subagent)
+
+        /// Books one model's share of the reply. False when the reply was counted before (a copy in another file).
+        /// Fast mode and US-only inference apply to the whole request.
+        func bookUsage(_ t: TokenTotals, oneHour: Int, model: String, key: String?) -> Bool {
+            let delta: TokenTotals
+            if let key {
+                let counted = replies.count(t, key: key, at: date, seen: seen)
+                if counted.copy { return false }
+                delta = counted.delta
+            } else {
+                delta = t   // no id to know it by: counted as it comes, as before
+            }
+            guard delta != TokenTotals() else { return true }   // nothing new: the ledger is unchanged
+            dirty = true
+            // Price the new tokens: the 1-hour share of cache writes and the whole prompt for long-context tiers.
+            let cost = Pricing.cost(delta, model: model, promptTokens: t.input + t.cacheRead + t.cacheWrite,
+                                    oneHourShare: t.cacheWrite > 0 ? Double(oneHour) / Double(t.cacheWrite) : 0,
+                                    fast: u.speed == "fast", usOnly: u.geo == "us")
+            book.add(delta, at: date, model: modelName(model), project: project, session: r.sessionId, cost: cost,
+                     subagent: subagent)
+            return true
+        }
+
+        // The top-level usage is the main model's alone.
+        let main = TokenTotals(input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, messages: 1)
+        guard bookUsage(main, oneHour: u.oneHour, model: model, key: replyKey) else { copiesSkipped += 1; return .read }
+        // An advisor call runs on another model at its own prices and appears only in `iterations`, so each one is
+        // booked under its own model. It is part of the same reply, so it adds no message.
+        for (index, a) in u.advisors.enumerated() {
+            let t = TokenTotals(input: a.input, output: a.output, cacheRead: a.cacheRead, cacheWrite: a.cacheWrite)
+            _ = bookUsage(t, oneHour: a.oneHour, model: a.model, key: replyKey.map { "\($0)|advisor|\(index)" })
+        }
         return .read
     }
 }
@@ -1076,7 +1118,8 @@ extension RateLimit {
     }
 }
 
-/// Parses ~/.codex/sessions/**/rollout-*.jsonl `token_count` events (cumulative per session).
+/// Parses ~/.codex/sessions/**/rollout-*.jsonl: `token_usage_record` requests where Codex writes them, else the
+/// growth of the cumulative `token_count` snapshots.
 final class CodexUsageScanner {
     static let defaultRoot = homeDir.appendingPathComponent(".codex/sessions")
 
@@ -1089,7 +1132,51 @@ final class CodexUsageScanner {
     struct FileContext: Codable {
         var model = "codex"
         var project = "unknown"
+        /// The session's running totals as Codex last reported them, and when (the record's time).
         var cumulative = TokenTotals()
+        var cumulativeAt: Date?
+        /// Only a rollout's first `session_meta` is its own: a fork copies its ancestors' after it.
+        var sawMeta = false
+        /// While set, usage lines are history a fork copied from its parent (already counted there): the time of
+        /// the last copied line.
+        var forkCopyAt: Date?
+        /// A `token_usage_record` with a response id was read this turn, so the ledger books requests and the
+        /// `token_count` snapshots only move the baseline.
+        var ledger = false
+        /// The thread's `service_tier`: "fast" (and its old name "priority"), "ultrafast", or nil for standard.
+        var tier: String?
+
+        /// Forks copy and restamp the parent's history in a burst (gaps of tens of milliseconds); the child's own
+        /// usage follows a model turn, seconds later. The first line past the burst ends it for good.
+        mutating func isForkCopy(_ date: Date) -> Bool {
+            guard let last = forkCopyAt else { return false }
+            if date.timeIntervalSince(last) < CodexUsageScanner.forkCopyGap { forkCopyAt = date; return true }
+            forkCopyAt = nil
+            return false
+        }
+
+        mutating func rebase(_ totals: TokenTotals, at date: Date) {
+            cumulative = totals
+            cumulativeAt = max(cumulativeAt ?? date, date)
+        }
+    }
+
+    static let forkCopyGap: TimeInterval = 1
+
+    /// Codex's token counts: `input_tokens` includes the cached input and any cache writes.
+    static func totals(_ value: Any?) -> TokenTotals? {
+        guard let u = value as? [String: Any], let input = u["input_tokens"] as? Int, let output = u["output_tokens"] as? Int
+        else { return nil }
+        let cached = u["cached_input_tokens"] as? Int ?? 0
+        let written = u["cache_write_input_tokens"] as? Int ?? 0
+        return TokenTotals(input: max(0, input - cached - written), output: output, cacheRead: cached, cacheWrite: written)
+    }
+
+    /// A fork names the session it came from; a subagent's thread names its parent.
+    static func isFork(_ meta: [String: Any]) -> Bool {
+        if meta["forked_from_id"] is String { return true }
+        let spawn = ((meta["source"] as? [String: Any])?["subagent"] as? [String: Any])?["thread_spawn"] as? [String: Any]
+        return spawn?["parent_thread_id"] is String
     }
 
     struct State: Codable {
@@ -1163,33 +1250,73 @@ final class CodexUsageScanner {
         guard let payload = obj["payload"] as? [String: Any] else { return }
         var ctx = fileCtx[path] ?? FileContext()
         defer { fileCtx[path] = ctx }
+        let stamp = (obj["timestamp"] as? String).flatMap(Date.fromISO)
+
+        /// Books one request (or a snapshot's growth) at the thread's tier.
+        func bill(_ delta: TokenTotals, promptTokens: Int?, at date: Date) {
+            var delta = delta
+            guard delta.total > 0 else { return }
+            delta.messages = 1
+            let cost = Pricing.cost(delta, model: ctx.model, promptTokens: promptTokens,
+                                    fast: ctx.tier == "fast", ultrafast: ctx.tier == "ultrafast")
+            book.add(delta, at: date, model: ctx.model, project: ctx.project, session: path, cost: cost)
+        }
 
         switch obj["type"] as? String {
         case "session_meta":
+            guard !ctx.sawMeta else { break }
+            ctx.sawMeta = true
             if let cwd = payload["cwd"] as? String { ctx.project = Fmt.project(fromCwd: cwd) }
+            if Self.isFork(payload), let stamp { ctx.forkCopyAt = stamp }
         case "turn_context":
             if let m = payload["model"] as? String { ctx.model = m }
             if let cwd = payload["cwd"] as? String { ctx.project = Fmt.project(fromCwd: cwd) }
+            ctx.ledger = false
+        case "token_usage_record":
+            // One request: `usage` is its own, `thread_token_usage` the thread's running totals after it. Its
+            // `token_count` follows with the same numbers. The ledger also carries spending the snapshots leave
+            // out (compaction), so while it runs it is the one that books.
+            guard let date = stamp, let usage = Self.totals(payload["usage"]) else { break }
+            let thread = Self.totals(payload["thread_token_usage"])
+            if ctx.isForkCopy(date) {
+                if let thread { ctx.rebase(thread, at: date) }
+                break
+            }
+            // A record without a response id can't be told from a replay: leave it to the snapshots.
+            guard let id = payload["response_id"] as? String, !id.isEmpty else { break }
+            ctx.ledger = true
+            bill(usage, promptTokens: (payload["usage"] as? [String: Any])?["input_tokens"] as? Int, at: date)
+            ctx.rebase(thread ?? { var t = ctx.cumulative; t.add(usage); return t }(), at: date)
+        case "event_msg" where payload["type"] as? String == "thread_settings_applied":
+            let tier = (payload["thread_settings"] as? [String: Any])?["service_tier"] as? String
+            ctx.tier = tier == "fast" || tier == "priority" ? "fast" : tier == "ultrafast" ? "ultrafast" : nil
         case "event_msg" where payload["type"] as? String == "token_count":
-            let date = (obj["timestamp"] as? String).flatMap(Date.fromISO) ?? Date()
+            let date = stamp ?? Date()
             // `info` is null on the first event of a session; only a present-but-unreadable shape counts against us.
             let info = payload["info"]
             if !(info == nil || info is NSNull) {
                 health.record((info as? [String: Any])?["total_token_usage"] is [String: Any], recent: recent)
             }
-            if let info = info as? [String: Any],
-               let total = info["total_token_usage"] as? [String: Any] {
-                let input = total["input_tokens"] as? Int ?? 0
-                let cached = total["cached_input_tokens"] as? Int ?? 0
-                let output = (total["output_tokens"] as? Int ?? 0)
-                let cum = TokenTotals(input: max(0, input - cached), output: output, cacheRead: cached)
-                var delta = cum.growth(since: ctx.cumulative)
-                if delta.total > 0 { delta.messages = 1 }
-                ctx.cumulative = cum.fieldMax(ctx.cumulative)
-                // The latest turn's input (cached included) decides the long-context tier.
+            if let info = info as? [String: Any], let total = Self.totals(info["total_token_usage"]) {
+                let last = Self.totals(info["last_token_usage"])
+                // The latest request's input (cached included) decides the long-context tier.
                 let lastInput = (info["last_token_usage"] as? [String: Any])?["input_tokens"] as? Int
-                let cost = Pricing.cost(delta, model: ctx.model, promptTokens: lastInput)
-                book.add(delta, at: date, model: ctx.model, project: ctx.project, session: path, cost: cost)
+                let lowered = total.input < ctx.cumulative.input || total.output < ctx.cumulative.output
+                    || total.cacheRead < ctx.cumulative.cacheRead || total.cacheWrite < ctx.cumulative.cacheWrite
+                if ctx.isForkCopy(date) || ctx.ledger {
+                    // Copied history was counted in the parent; a ledger request was booked from its own record.
+                    ctx.rebase(total, at: date)
+                } else if !lowered {
+                    bill(total.growth(since: ctx.cumulative), promptTokens: lastInput, at: date)
+                    ctx.rebase(total, at: date)
+                } else if date > (ctx.cumulativeAt ?? .distantPast) {
+                    // Lower totals, later: a session resumed in a new Codex process restarts its counts, and
+                    // compaction resets them to the new context's size. Only the request this snapshot reports
+                    // is new (none, for compaction's zero-sized marker).
+                    if let last { bill(last, promptTokens: lastInput, at: date) }
+                    ctx.rebase(total, at: date)
+                }
+                // Lower totals that are no later than the baseline are an old snapshot written again: skipped.
             }
             if let rl = payload["rate_limits"] as? [String: Any], date >= limitsStamp {
                 limitsStamp = date
@@ -1216,7 +1343,9 @@ final class CodexUsageScanner {
 struct ScanCache<State: Codable> {
     /// 2: days carry estimated cost, so older progress is dropped and the last 30 days are read again once.
     /// 3: days carry the subagents' share.
-    static var version: Int { 3 }
+    /// 4: Codex is counted per request (forks, resumed sessions, compaction, fast mode) and Claude Code's advisor
+    ///    calls are counted, so the last 30 days are read again once with the corrected counts.
+    static var version: Int { 4 }
     let url: URL
 
     private struct Envelope: Codable {
