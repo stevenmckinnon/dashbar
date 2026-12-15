@@ -397,7 +397,7 @@ function runway(used, now) {
   const projected = Math.min(100, used * 100 / Math.max(expected, 0.0001));
   return {
     ...head, state: { kind: "onCourse" }, forecast: projected / 100,
-    verdict: { lead: "On course", rest: ` · about ${Math.round(projected)}% at reset`, reset },
+    verdict: { lead: "On course", rest: ` · about ${Math.round(projected)}% used at reset`, reset },
     figure: used > 0 ? { text: "Lasts", unit: "until it resets" } : { text: "All", unit: "to spare" },
   };
 }

@@ -135,7 +135,7 @@ function Footer({ usage }: { usage: boolean }) {
       <KeyHints hints={usage
         ? [['↑↓', 'select'], ['⏎', 'open'], ['←→', 'range'], ['1–5', 'tabs']]
         : [['↑↓', 'select'], ['⏎', 'open'], ['1–5', 'tabs'], ['⌘K', 'filter']]} />
-      <span className="in-link-btn"><b>7 GB</b>&nbsp;rebuildable ›</span>
+      <span className="in-link-btn"><b>7.0 GB</b>&nbsp;rebuildable ›</span>
       <span className="in-iconbtn" data-lucide><Search strokeWidth={1.8} /></span>
       <span className="in-iconbtn" data-lucide><Settings strokeWidth={1.6} /></span>
     </div>
@@ -163,7 +163,7 @@ function Overview({ tick }: { tick: number }) {
         figure={{ value: clock, caption: 'in storefront-web', tone: 'working' }}
         cells={[
           { label: 'Subagents', value: '3', unit: 'running' },
-          { label: 'Idle', value: '3' },
+          { label: 'Idle agents', value: '3' },
           { label: 'Servers', value: '4' },
           { label: 'Claude 5-hour', value: '55', unit: '%' },
         ]}
@@ -173,10 +173,10 @@ function Overview({ tick }: { tick: number }) {
         <div className="in-group">
           <GroupHeading title="Working" count={1} tone="working" column="running for" />
           <Row n={1} tool="claude" title="storefront-web" value={clock}
-            caption={{ text: 'Add Stripe checkout and webhooks', plus: '+3', tail: '· Sonnet · 34%' }} />
+            caption={{ text: 'Add Stripe checkout and webhooks', plus: '+3 subagents', tail: '· Sonnet · 34% context' }} />
         </div>
         <div className="in-group">
-          <GroupHeading title="Idle" count={4} column="idle for" rule />
+          <GroupHeading title="Idle" count={3} column="idle for" rule />
           <Row n={2} tool="claude" title="billing-api" inline="Opus" ports={[4000]} value="38m" compact />
           <Row n={3} tool="claude" title="docs-site" inline="Sonnet" ports={[5173]} value="1h 35m" compact />
           <Row n={4} tool="claude" title="notes-ios" inline="Opus" value="2h 50m" compact />
@@ -187,9 +187,9 @@ function Overview({ tick }: { tick: number }) {
           <GroupHeading title="Plan limits" column={<>Usage ›</>} rule />
           <div className="in-runways dp-limits-list">
             <RunwayBlock tool="claude" name="Claude" window="5-hour" used={55} spec={CLAUDE_5H}
-              verdict={{ lead: 'On course', rest: ' · about 98% at reset', reset: 'resets 16:38 · in 2h 11m' }} />
+              verdict={{ lead: 'On course', rest: ' · about 98% used at reset', reset: 'resets 16:38 · in 2h 11m' }} />
             <RunwayBlock tool="codex" name="Codex" window="Weekly" used={34} spec={CODEX_WEEKLY}
-              verdict={{ lead: 'On course', rest: ' · about 82% at reset', reset: 'resets Mon 16:50' }} />
+              verdict={{ lead: 'On course', rest: ' · about 82% used at reset', reset: 'resets Mon 16:50' }} />
           </div>
         </div>
       </div>
@@ -218,7 +218,7 @@ function Usage({ s }: { s: S }) {
         line1="Every limit is on course." line2="Claude did 94% of today's work."
         figure={{ value: '162', unit: 'M', caption: 'tokens today' }}
         cells={[
-          { label: 'Estimated cost', value: '≈ $59.09' },
+          { label: 'At API prices', value: '≈ $59' },
           { label: 'Sessions', value: '6' },
           { label: 'Subagents', value: '25', unit: '%' },
           { label: 'Busiest hour', value: '11:00' },
@@ -232,9 +232,9 @@ function Usage({ s }: { s: S }) {
         <BlockHeading tool="claude" name="Claude Code" />
         <div className="in-runways">
           <RunwayBlock tool="claude" window="5-hour" used={55} spec={CLAUDE_5H} drawn={s.drawn}
-            verdict={v('On course', ' · about 98% at reset', 'resets 16:38 · in 2h 11m')} />
+            verdict={v('On course', ' · about 98% used at reset', 'resets 16:38 · in 2h 11m')} />
           <RunwayBlock tool="claude" window="Weekly" used={38} spec={CLAUDE_WEEKLY} drawn={s.drawn}
-            verdict={v('On course', ' · about 76% at reset', 'resets Mon 02:26')} />
+            verdict={v('On course', ' · about 76% used at reset', 'resets Mon 02:26')} />
         </div>
         <TodayRow tokens="153M" cost="$56" />
       </div>
@@ -242,9 +242,9 @@ function Usage({ s }: { s: S }) {
         <BlockHeading tool="codex" name="Codex" />
         <div className="in-runways">
           <RunwayBlock tool="codex" window="5-hour" used={21} spec={CODEX_5H} drawn={s.drawn}
-            verdict={v('On course', ' · about 66% at reset', 'resets 17:50 · in 3h 23m')} />
+            verdict={v('On course', ' · about 66% used at reset', 'resets 17:50 · in 3h 23m')} />
           <RunwayBlock tool="codex" window="Weekly" used={34} spec={CODEX_WEEKLY_USAGE} drawn={s.drawn}
-            verdict={v('On course', ' · about 82% at reset', 'resets Mon 16:50')} />
+            verdict={v('On course', ' · about 82% used at reset', 'resets Mon 16:50')} />
         </div>
         <TodayRow tokens="9.5M" cost="$2.60" />
       </div>
@@ -263,11 +263,11 @@ function BlockHeading({ tool, name }: { tool: 'claude' | 'codex'; name: string }
   )
 }
 
-/** "Today · 153M tokens · about $56 ›": opens into hours. */
+/** "Today · 153M tokens · ≈ $56 ›": opens into hours. */
 function TodayRow({ tokens, cost }: { tokens: string; cost: string }) {
   return (
     <div className="dp-today">
-      <span><b>Today</b> · <b>{tokens}</b> tokens · about <b>{cost}</b></span>
+      <span><b>Today</b> · <b>{tokens}</b> tokens · ≈ {cost}</span>
       <Chevron />
     </div>
   )

@@ -63,7 +63,7 @@ function Footer({ hints, link = true }: { hints: [string, string][]; link?: bool
   return (
     <div className="in-footer">
       <KeyHints hints={hints} />
-      {link && <span className="in-link-btn"><b>7 GB</b>&nbsp;rebuildable ›</span>}
+      {link && <span className="in-link-btn"><b>7.0 GB</b>&nbsp;rebuildable ›</span>}
       <span className="in-iconbtn" data-lucide><Search strokeWidth={1.8} /></span>
       <span className="in-iconbtn" data-lucide><Settings strokeWidth={1.6} /></span>
     </div>
@@ -91,11 +91,11 @@ function BlockHeading({ tool, name }: { tool: 'claude' | 'codex'; name: string }
   )
 }
 
-/** "Today · 153M tokens · about $56 ›", turning down while open. */
+/** "Today · 153M tokens · ≈ $56 ›", turning down while open. */
 function TodayRow({ tokens, cost, open, target }: { tokens: string; cost: string; open?: boolean; target?: string }) {
   return (
     <div className="in-today fd-today" data-target={target}>
-      <span><b>Today</b> · <b>{tokens}</b> tokens · about <b>{cost}</b></span>
+      <span><b>Today</b> · <b>{tokens}</b> tokens · ≈ {cost}</span>
       <Chevron open={open} />
     </div>
   )
@@ -104,18 +104,18 @@ function TodayRow({ tokens, cost, open, target }: { tokens: string; cost: string
 /* ---------- 1. Agents, and when they need you ---------- */
 
 // Overview with one agent working. Then billing-api's Claude Code asks to run a command: it moves to Needs you, the
-// readout counts down to the prompt's timeout, and the command sits under the row with Allow once and Deny. The
+// readout counts down the time left to answer it here, and the command sits under the row with Allow once and Deny. The
 // cursor answers Allow once and billing-api carries on working. The poster is the question.
 type A = { phase: 'before' | 'ask' | 'after'; waited: number }
 
 const OVERVIEW_CELLS: Cell[] = [
   { label: 'Subagents', value: '3', unit: 'running' },
-  { label: 'Idle', value: '4' },
+  { label: 'Idle agents', value: '3' },
   { label: 'Servers', value: '4' },
   { label: 'Claude 5-hour', value: '55', unit: '%' },
 ]
-const STOREFRONT = { title: 'storefront-web', caption: { text: 'Add Stripe checkout and webhooks', plus: '+3', tail: '· Sonnet · 34%' } }
-const BILLING_CAPTION = { text: 'Fix flaky invoice export test', tail: '· Opus · 12%' }
+const STOREFRONT = { title: 'storefront-web', caption: { text: 'Add Stripe checkout and webhooks', plus: '+3 subagents', tail: '· Sonnet · 34% context' } }
+const BILLING_CAPTION = { text: 'Fix flaky invoice export test', tail: '· Opus · 12% context' }
 
 function IdleRows({ from, billing }: { from: number; billing?: boolean }) {
   const rows: { title: string; inline: string; ports?: number[]; value: string; tool: 'claude' | 'server' }[] = [
@@ -126,7 +126,8 @@ function IdleRows({ from, billing }: { from: number; billing?: boolean }) {
   ]
   return (
     <div className="in-group">
-      <GroupHeading title="Idle" count={rows.length} column="idle for" rule />
+      {/* The heading counts idle agents, as the readout's Idle agents cell does: ml-notebooks is a server, not an agent. */}
+      <GroupHeading title="Idle" count={rows.filter((r) => r.tool !== 'server').length} column="idle for" rule />
       {rows.map((r, i) => <RichRow key={r.title} n={from + i} glyph={<Glyph tool={r.tool} />} title={r.title} inline={r.inline} ports={r.ports} value={r.value} compact />)}
     </div>
   )
@@ -159,14 +160,14 @@ export function AgentsDemo({ dark = false }: Props) {
             {s.phase === 'ask' ? (
               <div className="in-say-whole">
                 <Readout line1="billing-api wants" line2="to run a command."
-                  figure={{ value: `0:${Math.floor(left)}`, dim: `.${Math.round((left % 1) * 10)}`, caption: 'left to answer', tone: 'needs' }}
+                  figure={{ value: `0:${Math.floor(left)}`, dim: `.${Math.round((left % 1) * 10)}`, caption: 'left to answer here', tone: 'needs' }}
                   cells={[
                     { label: 'Agent', value: 'Claude · Opus', tool: 'claude' },
                     { label: 'Waiting', value: String(s.waited), unit: 's' },
                     { label: 'Context', value: '12', unit: '%' },
                     { label: 'Server', value: ':4000', link: true },
                   ]}>
-                  <CountdownRuler waited={s.waited + 0.7} total={60} endLabel="times out at 1:00" />
+                  <CountdownRuler waited={s.waited + 0.7} total={60} endLabel="then in the session" />
                 </Readout>
               </div>
             ) : s.phase === 'before' ? (
@@ -175,7 +176,7 @@ export function AgentsDemo({ dark = false }: Props) {
             ) : (
               <Readout line1="Two agents working." line2="Nothing needs you."
                 figure={{ value: clock, lead: 'storefront-web', caption: ', the longest', tone: 'working' }}
-                cells={OVERVIEW_CELLS.map((c) => (c.label === 'Idle' ? { ...c, value: '3' } : c))} />
+                cells={OVERVIEW_CELLS.map((c) => (c.label === 'Idle agents' ? { ...c, value: '2' } : c))} />
             )}
             <Hairline />
             <div className="fd-body">
@@ -215,8 +216,9 @@ export function AgentsDemo({ dark = false }: Props) {
                 )}
               </div>
             </div>
+            {/* While asking, the app's key hints keep only the three that fit beside "7.0 GB rebuildable" (KeyHintBar) */}
             <Footer hints={s.phase === 'ask'
-              ? [['⏎', 'allow once'], ['⌫', 'deny'], ['↑↓', 'select'], ['⌘K', 'filter']]
+              ? [['⏎', 'allow once'], ['⌫', 'deny'], ['↑↓', 'select']]
               : [['↑↓', 'select'], ['⏎', 'open'], ['1–5', 'tabs'], ['⌘K', 'filter']]} />
           </div>
         )
@@ -264,7 +266,7 @@ export function LimitsDemo({ dark = false }: Props) {
           <Readout line1="Claude's 5-hour runs out early." line2="Codex has room to spare."
             figure={{ value: '162', unit: 'M', caption: 'tokens today' }}
             cells={[
-              { label: 'Estimated cost', value: '≈ $59.09' },
+              { label: 'At API prices', value: '≈ $59' },
               { label: 'Sessions', value: '6' },
               { label: 'Subagents', value: '25', unit: '%' },
               { label: 'Busiest hour', value: '11:00' },
@@ -276,7 +278,7 @@ export function LimitsDemo({ dark = false }: Props) {
               <RunwayBlock tool="claude" window="5-hour" used={83} spec={CLAUDE_5H_EARLY} drawn={s.drawn} tone="warn"
                 verdict={{ lead: 'Runs out at 15:31', rest: ' · 1h 22m before reset', reset: 'resets 16:54 · in 1h 59m' }} />
               <RunwayBlock tool="claude" window="Weekly" used={38} spec={CLAUDE_WEEKLY} drawn={s.drawn}
-                verdict={{ lead: 'On course', rest: ' · about 76% at reset', reset: 'resets Mon 02:54' }} />
+                verdict={{ lead: 'On course', rest: ' · about 76% used at reset', reset: 'resets Mon 02:54' }} />
             </div>
             <TodayRow tokens="153M" cost="$56" />
           </div>
@@ -284,7 +286,7 @@ export function LimitsDemo({ dark = false }: Props) {
             <BlockHeading tool="codex" name="Codex" />
             <div className="in-runways">
               <RunwayBlock tool="codex" window="5-hour" used={21} spec={CODEX_5H} drawn={s.drawn}
-                verdict={{ lead: 'On course', rest: ' · about 66% at reset', reset: 'resets 18:18 · in 3h 23m' }} />
+                verdict={{ lead: 'On course', rest: ' · about 66% used at reset', reset: 'resets 18:18 · in 3h 23m' }} />
             </div>
           </div>
         </div>
@@ -324,16 +326,16 @@ export function UsageDemo({ dark = false }: Props) {
             <BlockHeading tool="claude" name="Claude Code" />
             <div className="in-runways">
               <RunwayBlock tool="claude" window="5-hour" used={55} spec={CLAUDE_5H}
-                verdict={{ lead: 'On course', rest: ' · about 98% at reset', reset: 'resets 17:06 · in 2h 11m' }} />
+                verdict={{ lead: 'On course', rest: ' · about 98% used at reset', reset: 'resets 17:06 · in 2h 11m' }} />
               <RunwayBlock tool="claude" window="Weekly" used={38} spec={CLAUDE_WEEKLY}
-                verdict={{ lead: 'On course', rest: ' · about 76% at reset', reset: 'resets Mon 02:54' }} />
+                verdict={{ lead: 'On course', rest: ' · about 76% used at reset', reset: 'resets Mon 02:54' }} />
             </div>
             <TodayRow tokens="153M" cost="$56" open={s.open} target="today" />
             <div className="fd-fold" data-open={s.open || undefined}>
               <div className="fd-fold-in">
                 <div className="in-fold">
                   <div className="in-models">
-                    Opus 5.5 112M<span className="in-cost"> ≈ $48.67</span><span className="in-sep">{'\u00a0\u00a0·\u00a0\u00a0'}</span>Sonnet 5.5 36M<span className="in-cost"> ≈ $7.82</span>
+                    Opus 5.5 112M<span className="in-cost"> ≈ $49</span><span className="in-sep">{'\u00a0\u00a0·\u00a0\u00a0'}</span>Sonnet 5.5 36M<span className="in-cost"> ≈ $7.82</span>
                   </div>
                   <div>
                     <div className="in-strip-title">By hour, last 24 hours · 6 sessions</div>
@@ -342,7 +344,7 @@ export function UsageDemo({ dark = false }: Props) {
                   <Cells cells={[{ label: 'In', value: '1.2M' }, { label: 'Out', value: '640K' }, { label: 'Cache read', value: '148M' }, { label: 'Cache write', value: '2.9M' }]} />
                   <div className="in-fold-line">
                     <svg viewBox="0 0 10 10" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round"><path d="M5 9.2V5.4M5 5.4 1.6 1.2M5 5.4l3.4-4.2" /></svg>
-                    Of which subagents 41M · ≈ $13.56 · 27%
+                    Of which subagents 41M · ≈ $14 · 27%
                   </div>
                   <div className="in-fold-note">Today 6% of about 17% of the weekly limit · plenty left at this rate</div>
                 </div>
@@ -353,7 +355,7 @@ export function UsageDemo({ dark = false }: Props) {
             <BlockHeading tool="codex" name="Codex" />
             <div className="in-runways">
               <RunwayBlock tool="codex" window="5-hour" used={21} spec={CODEX_5H}
-                verdict={{ lead: 'On course', rest: ' · about 66% at reset', reset: 'resets 18:18 · in 3h 23m' }} />
+                verdict={{ lead: 'On course', rest: ' · about 66% used at reset', reset: 'resets 18:18 · in 3h 23m' }} />
             </div>
           </div>
         </>
@@ -440,7 +442,7 @@ const CPU = CPU_SAMPLES.map((v) => 33 + (v - 33) * 6)
 const wave = (cycles: number, n = 40) => Array.from({ length: n }, (_, i) => Math.sin((i / (n - 1)) * cycles * Math.PI * 2 - Math.PI / 2))
 
 const METRICS = [
-  { title: 'Memory', inline: 'of 36 GB', caption: 'App 14 GB · Wired 4 GB · Compressed 3 GB', viz: <Trace className="in-metric-viz" values={[21.2, 21.15, 21.1, 21.05, 21]} width={64} height={18} range={[0, 30]} />, value: '21', unit: 'GB', sub: 'swap 512 MB' },
+  { title: 'Memory', inline: 'of 36.0 GB', caption: 'App 14.0 GB · Wired 4.0 GB · Compressed 3.0 GB', viz: <Trace className="in-metric-viz" values={[21.2, 21.15, 21.1, 21.05, 21]} width={64} height={18} range={[0, 30]} />, value: '21.0', unit: 'GB', sub: 'swap 512 MB' },
   { title: 'Network', caption: 'Up 180 KB/s · Peak down 3.3 MB/s', viz: <Trace className="in-metric-viz" values={wave(2).map((v) => -v)} width={64} height={18} />, value: '2.4', unit: 'MB/s', sub: 'down' },
   { title: 'GPU', inline: 'Apple M3 Pro', caption: 'Average 17% · Peak 25%', viz: <Trace className="in-metric-viz" values={wave(1).map((v) => -v)} width={64} height={18} />, value: '18', unit: '%' },
   { title: 'Disk', inline: 'of 994 GB', caption: '573 GB used', viz: <ShareLine className="in-metric-viz" fraction={0.58} />, value: '421', unit: 'GB', sub: 'free' },
@@ -490,25 +492,26 @@ export function SystemDemo({ dark = false }: Props) {
 // bar asks once with the count and the size. The poster is that question: nothing moves until it is answered.
 type C = { ticked: number; confirm: boolean }
 
+// Folders in a project in use right now (an agent or a server there) say so after their kind, as the app's demo does.
 const KINDS = [
   { title: 'Xcode', size: '2.3 GB', rows: [{ project: 'Xcode', kind: 'DerivedData', size: '2.3 GB' }] },
-  { title: 'Packages', size: '2.94 GB', rows: [
-    { project: 'storefront-web', kind: 'node_modules', size: '1.48 GB' },
-    { project: 'billing-api', kind: 'node_modules', size: '920 MB' },
-    { project: 'docs-site', kind: 'node_modules', size: '540 MB' },
+  { title: 'Packages', size: '2.9 GB', rows: [
+    { project: 'storefront-web', kind: 'node_modules', size: '1.5 GB', inUse: true },
+    { project: 'billing-api', kind: 'node_modules', size: '920 MB', inUse: true },
+    { project: 'docs-site', kind: 'node_modules', size: '540 MB', inUse: true },
   ] },
-  { title: 'Build output', size: '1.76 GB', rows: [
-    { project: 'notes-ios', kind: '.build', size: '1.15 GB' },
-    { project: 'storefront-web', kind: '.next', size: '610 MB' },
+  { title: 'Build output', size: '1.8 GB', rows: [
+    { project: 'notes-ios', kind: '.build', size: '1.2 GB' },
+    { project: 'storefront-web', kind: '.next', size: '610 MB', inUse: true },
   ] },
 ]
 
 const CLEANUP_READOUT = [
-  { line1: 'Six folders can be rebuilt.', line2: 'Tick the ones to move.', value: '7', caption: 'rebuildable' },
+  { line1: 'Six folders can be rebuilt.', line2: 'Tick the ones to move.', value: '7.0', caption: 'rebuildable' },
   { line1: 'One folder selected.', line2: 'Move it to the Trash?', value: '2.3', caption: 'selected' },
-  { line1: 'Two folders selected.', line2: 'Move them to the Trash?', value: '3.78', caption: 'selected' },
+  { line1: 'Two folders selected.', line2: 'Move them to the Trash?', value: '3.8', caption: 'selected' },
 ]
-const TICKED_SIZE = ['', '2.3 GB', '3.78 GB']
+const TICKED_SIZE = ['', '2.3 GB', '3.8 GB']
 
 async function cleanupScript(a: Act<C>) {
   await a.wait(700)
@@ -542,8 +545,8 @@ export function CleanupDemo({ dark = false }: Props) {
             <Readout line1={r.line1} line2={r.line2} figure={{ value: r.value, unit: 'GB', caption: r.caption }}
               cells={[
                 { label: 'Largest', value: '2.3 GB' },
-                { label: 'Packages', value: '2.94 GB' },
-                { label: 'Build output', value: '1.76 GB' },
+                { label: 'Packages', value: '2.9 GB' },
+                { label: 'Build output', value: '1.8 GB' },
                 { label: 'Last scan', value: '2m ago' },
               ]} />
             <Hairline />
@@ -556,7 +559,7 @@ export function CleanupDemo({ dark = false }: Props) {
                       n += 1
                       return (
                         <RichRow key={row.project + row.kind} n={n} glyph={<TickBox on={n <= s.ticked} />} title={row.project}
-                          caption={{ text: row.kind, mono: true }} value={row.size} chevron={false} target={n <= 2 ? `tick-${n}` : undefined} />
+                          caption={{ text: row.kind, mono: true, tail: 'inUse' in row && row.inUse ? '· In use' : undefined }} value={row.size} chevron={false} target={n <= 2 ? `tick-${n}` : undefined} />
                       )
                     })}
                   </div>
@@ -566,7 +569,7 @@ export function CleanupDemo({ dark = false }: Props) {
             <div className="in-movebar">
               {s.confirm ? (
                 <>
-                  <span className="in-confirm-q">Move two folders, 3.78 GB, to the Trash?</span>
+                  <span className="in-confirm-q">Move two folders, 3.8 GB, to the Trash?<br />One is in use.</span>
                   <span className="in-pill" data-style="danger">Move to Trash</span>
                   <span className="in-pill" data-style="text">Cancel</span>
                 </>

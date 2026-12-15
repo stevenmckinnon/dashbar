@@ -99,8 +99,8 @@ Dashbar checks for updates itself (Settings → About → Check for Updates…).
 - **First run**: a short welcome window says what Dashbar reads and lets you turn on notifications, open at login and Claude plan limits. macOS asks about notifications only when you turn one on. It's in the gear menu as Welcome… later.
 - **Notifications** (each can be turned off in Settings): when an agent finishes a stretch of work, when it needs you, and when a plan limit runs low: at 80%, when it's on course to run out before it resets, when it's used up, and when a used-up limit resets, once per window.
 - **Tabs**: Overview · Usage · Servers · System · Clean-up (1–5, or ⌘1–⌘5). Each opens with a readout: a sentence of what matters most, one large figure and a few small ones. Overview lists workspaces by state, what needs you first: Needs you (with any permission prompt under its row), Working, Just finished and Idle, then dev servers outside every project, each account's tightest plan limits as a line of use so far, a forecast and a verdict in words ("On course", "Runs out at 16:03 · 40m before reset"), and, from 1 GB, a line to Clean-up. Usage has one block per tool, the one closest to running out first: its plan limits the same way, then a Today row that opens into the period's tokens, estimated cost, models and an hourly or daily strip. The Today · 7d · 14d choice under the readout (← → change it) drives every block and is kept between launches. A tool with no usage in the period and no limits folds to its heading. The footer shows the keys that work on each tab: ↑ ↓ move, Return opens, ⌘K filters.
-- **Menu bar stats** (optional, in Settings): CPU, memory, download speed and, with Claude plan limits on, what's left
-  of your Claude 5-hour or weekly limit, beside the icon.
+- **Menu bar stats** (optional, in Settings): CPU, memory, download speed and what's left of your 5-hour or weekly
+  limit for Claude (with Claude plan limits on), Codex or Antigravity, beside the icon.
 - **Desktop widgets**: add Dashbar from the widget gallery (right-click the desktop, Edit Widgets). Small widgets show
   Claude's, Codex's or Antigravity's plan limits and when they reset, or OpenCode's or GitHub Copilot's tokens today; the
   medium ones each tool's limits (Claude, Codex, Antigravity) and how many agents are working, or each tool's tokens today
@@ -124,7 +124,7 @@ Dashbar checks for updates itself (Settings → About → Check for Updates…).
   `~/Library/Application Support/Dashbar/Backups`), and Remove puts your previous status line back exactly. No
   network, no Keychain. The reading is as fresh as your last Claude Code reply, and Dashbar says how old it is.
   Each limit is a runway: its use so far, a dashed forecast at the current rate, and under it a verdict in words
-  ("On course · about 76% at reset", or when it would run out and how long before the reset). Weekly limits also mark
+  ("On course · about 76% used at reset", or when it would run out and how long before the reset). Weekly limits also mark
   today's share: what was left at midnight, spread over the days until the reset, and how much of it today has used.
 - **The older, experimental way** (off by default, under Experimental in Integrations): read Claude Code's sign-in from the Keychain the
   way Claude Code does (with macOS's `security` tool, so macOS doesn't ask again each time Claude Code renews
@@ -301,7 +301,7 @@ have stopped since.
 ## Settings
 
 Open from the gear menu or ⌘, : whether Overview lists servers outside your projects, refresh interval, which editor and
-terminal the quick actions open, notifications, the island, launch at login, and the folders clean-up scans
+terminal the quick actions open, notifications, the island, open at login, and the folders clean-up scans
 (defaults to whichever of `~/Development`, `~/Developer`, `~/Projects`, `~/Code`, `~/src` exist).
 
 If Claude Code or Codex change their log format, Dashbar shows a warning rather than silently

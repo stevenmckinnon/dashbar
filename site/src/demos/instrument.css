@@ -86,7 +86,7 @@
                       drawings <Trace className="in-metric-viz"> and <ShareLine> (the System tab's own level line,
                       a different part from the window's .in-level).
    .in-band[data-ruler]  The Window section's .in-band holding <CountdownRuler> (a prompt's 60 s): .in-band-tags "asked" …
-                      "times out at 1:00", and .in-band-now (amber, semibold) riding the playhead.
+                      "then in the session", and .in-band-now (amber, semibold) riding the playhead.
    .in-spacer         A flexible gap in a row of pills (flex 1).
    .in-say-whole      On a wrapper round a Readout whose sentence is one sentence over two lines (both lines primary).
    .in-row[data-hl]   A row's fill while open, hovered or selected (fill-hover, radius 7, 8 past the content each side).
@@ -333,6 +333,7 @@
 }
 .in-figure-dim { opacity: 0.32; }
 .in-figure-unit { margin-left: 2px; align-self: flex-end; padding-bottom: 3px; font-size: var(--in-unit); letter-spacing: 0; opacity: 0.7; }
+.in-figure-unit[data-tight] { margin-left: 0; }
 .in-figure-caption { height: 12px; font-size: var(--in-l1); line-height: 12px; color: var(--in-text3); white-space: nowrap; }
 .in-figure-caption b { font-weight: 500; color: var(--in-text2); }
 
@@ -361,6 +362,7 @@
 }
 .in-cell-value .in-glyph { width: 11px; height: 11px; margin-right: 4px; }
 .in-cell-unit { margin-left: 2px; font-size: var(--in-l2); color: var(--in-text3); }
+.in-cell-unit[data-tight] { margin-left: 0; }  /* "55%": a percent sign sits tight (the app's UnitGap) */
 .in-cell-value[data-link] { color: var(--in-link); }
 
 /* ---------- Group heading ---------- */
@@ -846,8 +848,9 @@
 .in-metric-cap { height: var(--in-l2-line); font-size: var(--in-l2); line-height: var(--in-l2-line); color: var(--in-text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .in-metric-viz { flex: none; display: block; width: 64px; height: 18px; overflow: visible; }
 .in-metric-end { flex: none; min-width: 56px; display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
-.in-metric-fig { height: var(--in-l3-line); display: flex; align-items: baseline; gap: 2px; font-size: var(--in-f1); line-height: var(--in-l3-line); font-variant-numeric: tabular-nums; color: var(--in-text); }
-.in-metric-fig small { font-size: var(--in-l1); color: var(--in-text3); }
+.in-metric-fig { height: var(--in-l3-line); display: flex; align-items: baseline; font-size: var(--in-f1); line-height: var(--in-l3-line); font-variant-numeric: tabular-nums; color: var(--in-text); }
+.in-metric-fig small { margin-left: 2px; font-size: var(--in-l1); color: var(--in-text3); }
+.in-metric-fig small[data-tight] { margin-left: 0; }
 .in-metric-sub { height: var(--in-l2-line); font-size: var(--in-l1); line-height: var(--in-l2-line); color: var(--in-text3); }
 
 /* ---------- Usage: the Today row and what it opens into (UsageTodayRow, UsageTodayFold) ---------- */

@@ -48,6 +48,10 @@ export type Figure = { value: string; dim?: string; unit?: string; caption: stri
 
 /** The top of every tab (`ReadoutView`): two lines beside one large figure, then up to four cells. Follow it with a
  *  `<Hairline />`, as `RulesReadout` does. */
+/** A percent sign sits tight against its figure ("55%"), as in the app's `UnitGap`; a word or a quantity's symbol keeps
+ *  a small gap ("3 running", "7.0 GB"). */
+export const tightUnit = (unit: string) => unit.trim().startsWith('%')
+
 export function Readout({ line1, line2, figure, cells, children }: { line1: string; line2?: string; figure: Figure; cells?: Cell[]; children?: ReactNode }) {
   return (
     <div className="in-readout">
@@ -57,7 +61,7 @@ export function Readout({ line1, line2, figure, cells, children }: { line1: stri
           <span className="in-figure-value">
             {figure.value}
             {figure.dim && <span className="in-figure-dim">{figure.dim}</span>}
-            {figure.unit && <span className="in-figure-unit">{figure.unit}</span>}
+            {figure.unit && <span className="in-figure-unit" data-tight={tightUnit(figure.unit) || undefined}>{figure.unit}</span>}
           </span>
           <span className="in-figure-caption">{figure.lead && <b>{figure.lead}</b>}{figure.caption}</span>
         </div>
@@ -71,7 +75,7 @@ export function Readout({ line1, line2, figure, cells, children }: { line1: stri
               <span className="in-cell-value" data-link={c.link || undefined}>
                 {c.tool && <Glyph tool={c.tool} size={11} />}
                 {c.value}
-                {c.unit && <span className="in-cell-unit">{c.unit}</span>}
+                {c.unit && <span className="in-cell-unit" data-tight={tightUnit(c.unit) || undefined}>{c.unit}</span>}
               </span>
             </div>
           ))}
@@ -503,7 +507,7 @@ export function MetricRow({ title, inline, caption, viz, value, unit, sub }: {
       </div>
       {viz}
       <div className="in-metric-end">
-        <span className="in-metric-fig">{value}{unit && <small>{unit}</small>}</span>
+        <span className="in-metric-fig">{value}{unit && <small data-tight={tightUnit(unit) || undefined}>{unit}</small>}</span>
         <span className="in-metric-sub">{sub}</span>
       </div>
     </div>

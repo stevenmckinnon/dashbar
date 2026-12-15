@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Count, Stage, type Act } from '../stageshow/kit'
 import {
   ActionPill, BrandMark, Chevron, Glyph, GroupHeading, Hairline, LevelLine, Readout, Row, RunwayBlock, Trace, TraceBand, TrafficLights,
-  type RunwaySpec, type Tool,
+  tightUnit, type RunwaySpec, type Tool,
 } from './Instrument'
 import './window-demo.css'
 
@@ -93,7 +93,7 @@ const PAGES: { name: string; icon: ReactNode; count?: string }[] = [
   { name: 'Usage', icon: <Sparkles strokeWidth={1.6} />, count: '162M' },
   { name: 'Servers', icon: <Server strokeWidth={1.6} />, count: '4' },
   { name: 'System', icon: <Cpu strokeWidth={1.6} />, count: 'CPU 34%' },
-  { name: 'Clean-up', icon: <Package strokeWidth={1.6} />, count: '7 GB' },
+  { name: 'Clean-up', icon: <Package strokeWidth={1.6} />, count: '7.0 GB' },
   { name: 'History', icon: <ChartColumn strokeWidth={1.6} /> },
 ]
 
@@ -166,9 +166,9 @@ function Toolbar({ page, compact }: { page: number; compact: boolean }) {
 
 /* ---------- Overview ---------- */
 
-/** A figure with its unit after a thin space, as the window's columns draw them. */
+/** A figure with its unit after a thin space, as the window's columns draw them; a percent sign sits tight ("34%"). */
 function Fig({ v, u }: { v: string; u?: string }) {
-  return <span className="wd-fig">{v}{u && <small>{' '}{u}</small>}</span>
+  return <span className="wd-fig">{v}{u && <small>{tightUnit(u) ? '' : ' '}{u}</small>}</span>
 }
 const DASH = <span className="wd-dash">—</span>
 
@@ -219,7 +219,7 @@ function Overview({ clock, compact }: { clock: string; compact: boolean }) {
       <div className="wd-page">
         <div className="in-colhead wd-orow-cols">
           <span className="wd-c-n">#</span>
-          <span className="wd-c-ws">Workspace · 5 · 4 sessions</span>
+          <span className="wd-c-ws">5 workspaces · 4 sessions</span>
           <Columns agent="Agent" forTime="For" context="Context" subagents="Subagents" server="Server" cpu="CPU" memory="Memory" energy="Energy" />
         </div>
         <div className="in-group">
@@ -229,7 +229,7 @@ function Overview({ clock, compact }: { clock: string; compact: boolean }) {
             <span className="in-row-glyph"><Glyph tool="claude" /></span>
             <div className="wd-c-ws">
               <div className="in-row-line"><span className="in-row-title">storefront-web</span><Chevron /></div>
-              <div className="in-row-caption"><span>Add Stripe checkout and webhooks</span><span className="in-plus">+3</span></div>
+              <div className="in-row-caption"><span>Add Stripe checkout and webhooks</span><span className="in-plus">+3 subagents</span></div>
             </div>
             <Columns
               agent={<><b>Claude · Sonnet</b><small>Terminal</small></>}
@@ -237,12 +237,12 @@ function Overview({ clock, compact }: { clock: string; compact: boolean }) {
               context={<><Fig v="34" u="%" /><LevelLine fraction={0.34} width={40} /></>}
               subagents={<><span className="wd-fig"><em>3</em><small> running</small></span><small>+1 done</small></>}
               server={<span className="in-port">:3000</span>}
-              cpu={<Fig v="12" u="%" />} memory={<Fig v="1.11" u="GB" />} energy={<Fig v="3.1" u="W" />}
+              cpu={<Fig v="12" u="%" />} memory={<Fig v="1.1" u="GB" />} energy={<Fig v="3.1" u="W" />}
             />
           </div>
         </div>
         <div className="in-group">
-          <GroupHeading title="Idle" count={4} rule />
+          <GroupHeading title="Idle" count={3} rule />
           {IDLE.map((r) => (
             <div key={r.name} className="wd-orow" data-compact>
               <span className="in-row-n">{String(r.n).padStart(2, '0')}</span>
@@ -289,28 +289,31 @@ const CODEX_WEEKLY: RunwaySpec = {
 
 const TODAY: [string, ReactNode][] = [
   ['Tokens', <><Fig v="162" u="M" /><small>{'  '}6 sessions</small></>],
-  ['Estimated cost', <span className="wd-fig">≈ $59.09</span>],
+  ['At API prices', <span className="wd-fig">≈ $59</span>],
   ["Subagents' share", <Fig v="25" u="%" />],
   ['Servers ›', <><span className="wd-fig">4</span><small>{'  '}980 MB</small></>],
-  ['Rebuildable ›', <><Fig v="7" u="GB" /><small>{'  '}Xcode 2.3 GB</small></>],
+  ['Rebuildable ›', <><Fig v="7.0" u="GB" /><small>{'  '}Xcode 2.3 GB</small></>],
 ]
 
 function LowerBand({ compact }: { compact: boolean }) {
   // Two columns of runways (636 − 24) / 2 = 306 wide beside Today's 232; one column of 432 in the compact stage
   const w = compact ? 432 : 306
+  // The app's verdict drops its middle words when the row can't hold them whole (`RunwayVerdict`'s ViewThatFits):
+  // a 306-wide column keeps only "On course", the compact stage's 432 has room for "· about 98% used at reset".
+  const rest = (words: string) => (compact ? words : '')
   return (
     <div className="wd-lower">
       <div className="wd-limits">
         <div className="wd-band-h"><b>Plan limits</b><span>Usage ›</span></div>
         <div className="wd-runways">
           <RunwayBlock tool="claude" name="Claude" window="5-hour" used={55} spec={CLAUDE_5H} width={w}
-            verdict={{ lead: 'On course', rest: ' · about 98% at reset', reset: 'resets in 2h 11m' }} />
+            verdict={{ lead: 'On course', rest: rest(' · about 98% used at reset'), reset: 'resets in 2h 11m' }} />
           <RunwayBlock tool="claude" name="Claude" window="Weekly" used={38} spec={CLAUDE_WEEKLY} width={w}
-            verdict={{ lead: 'On course', rest: ' · about 76% at reset', reset: 'resets Mon 02:48' }} />
+            verdict={{ lead: 'On course', rest: rest(' · about 76% used at reset'), reset: 'resets Mon 02:48' }} />
           <RunwayBlock tool="codex" name="Codex" window="5-hour" used={21} spec={CODEX_5H} width={w}
-            verdict={{ lead: 'On course', rest: ' · about 66% at reset', reset: 'resets in 3h 23m' }} />
+            verdict={{ lead: 'On course', rest: rest(' · about 66% used at reset'), reset: 'resets in 3h 23m' }} />
           <RunwayBlock tool="codex" name="Codex" window="Weekly" used={34} spec={CODEX_WEEKLY} width={w}
-            verdict={{ lead: 'On course', rest: ' · about 82% at reset', reset: 'resets Mon 17:12' }} />
+            verdict={{ lead: 'On course', rest: rest(' · about 82% used at reset'), reset: 'resets Mon 17:12' }} />
         </div>
       </div>
       <div className="wd-today">
@@ -360,8 +363,8 @@ function Workspace({ s, clock, compact }: { s: S; clock: string; compact: boolea
           figure={{ value: clock, caption: 'working · since 14:44', tone: 'working' }}
           cells={[
             { label: 'Uptime', value: <>52m<span className="in-cell-note">since 13:56</span></> },
-            { label: 'CPU', value: <><Count value={s.drawn ? 12 : 0} format={(n) => String(Math.round(n))} /><span className="in-cell-unit">%</span><span className="in-cell-note">peak 24%</span></> },
-            { label: 'Memory', value: <><Count value={s.drawn ? 111 : 0} format={(n) => (n / 100).toFixed(2)} /><span className="in-cell-unit">GB</span><span className="in-cell-note">9 processes</span></> },
+            { label: 'CPU', value: <><Count value={s.drawn ? 12 : 0} format={(n) => String(Math.round(n))} /><span className="in-cell-unit" data-tight>%</span><span className="in-cell-note">peak 24%</span></> },
+            { label: 'Memory', value: <><Count value={s.drawn ? 111 : 0} format={(n) => (n / 100).toFixed(1)} /><span className="in-cell-unit">GB</span><span className="in-cell-note">9 processes</span></> },
             { label: 'Energy', value: <><Count value={s.drawn ? 31 : 0} format={(n) => (n / 10).toFixed(1)} /><span className="in-cell-unit">W</span><span className="in-cell-note">moderate · avg 2.5 W</span></> },
           ]}
         >
@@ -416,19 +419,19 @@ function Workspace({ s, clock, compact }: { s: S; clock: string; compact: boolea
             </div>
             <div className="in-group">
               <GroupHeading title="Recent" column="last 2m" rule />
-              <div className="wd-recent"><span>Memory</span><Trace values={MEMORY} width={64} height={12} range={lineDomain(MEMORY)} endDot /><b>1.11 GB</b></div>
+              <div className="wd-recent"><span>Memory</span><Trace values={MEMORY} width={64} height={12} range={lineDomain(MEMORY)} endDot /><b>1.1 GB</b></div>
               <Hairline />
               <div className="wd-recent"><span>Energy</span><Trace values={ENERGY} width={64} height={12} range={lineDomain(ENERGY)} endDot /><b>3.1 W · moderate</b></div>
             </div>
             <div className="in-group">
-              <GroupHeading title="Clean-up" count={2} column="2.09 GB" rule />
-              {[['node_modules', '1.48 GB'], ['.next', '610 MB']].map(([kind, size]) => (
+              <GroupHeading title="Clean-up" count={2} column="2.1 GB" rule />
+              {[['node_modules', '1.5 GB'], ['.next', '610 MB']].map(([kind, size]) => (
                 <div key={kind} className="in-row" data-compact>
                   <div className="in-row-main">
                     <span className="in-row-n" />
                     <span className="in-row-glyph wd-folder"><Folder strokeWidth={1.5} /></span>
                     <div className="in-row-body"><div className="in-row-top">
-                      <div className="in-row-line"><span className="in-row-title">{kind}</span></div>
+                      <div className="in-row-line"><span className="in-row-title">{kind}</span><span className="in-row-inline">· In use</span></div>
                       <span className="in-row-value">{size}</span>
                     </div></div>
                   </div>
