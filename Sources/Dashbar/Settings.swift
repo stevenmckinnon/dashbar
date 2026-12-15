@@ -528,7 +528,7 @@ private struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Launch at login", isOn: $launchAtLogin)
+                Toggle("Open at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, on in
                         do { on ? try SMAppService.mainApp.register() : try SMAppService.mainApp.unregister() }
                         catch { launchAtLogin = SMAppService.mainApp.status == .enabled }
@@ -742,8 +742,8 @@ private struct IntegrationSettings: View {
                 IntegrationDetails(text: permissionsExplanation)
                 // Last, and labelled: the one setting here that leans on something undocumented.
                 Toggle(isOn: $settings.claudeLimits) {
-                    Text("Also ask Anthropic with Claude Code's sign-in")
-                    Text("Experimental")
+                    Text("Also load limits from Anthropic, with Claude Code's sign-in")
+                    Text("Experimental. A read-only request to api.anthropic.com every few minutes. The sign-in is never saved.")
                 }
                 IntegrationDetails(text: "Another way to get Claude plan limits, only needed if you'd rather not change Claude Code's status line. Reads Claude Code's sign-in from your Keychain, the same way Claude Code does, and asks an undocumented endpoint that may change. Never refreshes or saves the sign-in. When both are on, Dashbar shows the newer reading.",
                                    label: "How it works")

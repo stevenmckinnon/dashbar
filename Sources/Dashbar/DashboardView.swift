@@ -143,7 +143,10 @@ struct DashboardView: View {
 
     private var footer: some View {
         PanelFooter(
-            hints: current == .overview ? overviewKeys.hints : KeyHint.defaults(for: current),
+            hints: current == .overview ? overviewKeys.hints
+                : current == .cleanup ? CleanupKeys.hints(scanned: store.cleanupScanned, total: store.cleanup.count,
+                                                          shown: CleanupTable.shown(store.cleanup, query: query).count)
+                : KeyHint.defaults(for: current),
             query: $query,
             filtering: $filtering,
             prompt: current.filterPrompt,
@@ -544,8 +547,8 @@ extension KeyHint {
         case .system:
             return [KeyHint(key: "1–5", word: "tabs"), KeyHint(key: "⌘K", word: "filter")]
         case .cleanup:
-            return [KeyHint(key: "↑↓", word: "select"), KeyHint(key: "space", word: "tick"),
-                    KeyHint(key: "⌫", word: "trash"), KeyHint(key: "⌘K", word: "filter")]
+            // With folders listed; the footer asks `CleanupKeys.hints` for the list's real state.
+            return CleanupKeys.hints(scanned: true, total: 1, shown: 1)
         default:
             return [KeyHint(key: "1–5", word: "tabs"), KeyHint(key: "⌘K", word: "filter")]
         }

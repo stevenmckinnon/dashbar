@@ -24,6 +24,31 @@ private func permissionGroups(_ p: PermissionBridge.Paths) throws -> [[String: A
 @Suite struct PermissionInstallerTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    @Test func withNoBackupAddAndRemoveChangeNothingAndSaySo() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let p = try paths(fx)
+        let fm = FileManager.default
+        let mine = #"{"model": "opus"}"#
+        try mine.write(to: p.settings, atomically: true, encoding: .utf8)
+        let backups = p.support.appendingPathComponent("Backups")
+        try fm.createDirectory(at: p.support, withIntermediateDirectories: true)
+        try "not a folder".write(to: backups, atomically: true, encoding: .utf8)
+        #expect(throws: StatusLineBridge.Failure.self) { try PermissionBridge.install(p, now: now) }
+        #expect(try String(contentsOf: p.settings, encoding: .utf8) == mine)
+        do { try PermissionBridge.install(p, now: now) } catch {
+            #expect(error.localizedDescription.contains("Couldn't back up Claude Code's settings.json"))
+        }
+
+        try fm.removeItem(at: backups)
+        try PermissionBridge.install(p, now: now)
+        let installed = try String(contentsOf: p.settings, encoding: .utf8)
+        try fm.removeItem(at: backups)
+        try "not a folder".write(to: backups, atomically: true, encoding: .utf8)
+        #expect(throws: StatusLineBridge.Failure.self) { try PermissionBridge.uninstall(p, now: now) }
+        #expect(try String(contentsOf: p.settings, encoding: .utf8) == installed)
+        #expect(PermissionBridge.status(p) == .installed)
+    }
+
     @Test func withNoSettingsFileItAddsTheHookAndRemovingLeavesNoHooks() throws {
         let fx = try Fixture(); defer { fx.remove() }
         let p = try paths(fx)
@@ -624,6 +649,17 @@ private func permissionGroups(_ p: PermissionBridge.Paths) throws -> [[String: A
         let marked = PermissionRequest.marking([s], with: [PermissionRequest.parse(json())!], now: now)
         #expect(marked[0].account == "Work")
         #expect(marked[0].configDir == "/Users/x/.claude-work")
+    }
+
+    @Test func markingKeepsWhenTheProcessStartedAndWhichAgent() {
+        // `startedAt` hides subagents from an earlier run of a resumed session; losing it brought them back.
+        var s = LiveSession(id: "s1", pid: 1, name: "n", cwd: "/x", status: "busy", since: now, entrypoint: "cli", root: "/x")
+        s.startedAt = now.addingTimeInterval(-600)
+        s.agent = .antigravityCLI
+        let marked = PermissionRequest.marking([s], with: [PermissionRequest.parse(json())!], now: now)
+        #expect(marked[0].isWaiting)
+        #expect(marked[0].startedAt == now.addingTimeInterval(-600))
+        #expect(marked[0].agent == .antigravityCLI)
     }
 
     @Test func pendingRequestsMarkTheirSessionAsNeedingPermission() {

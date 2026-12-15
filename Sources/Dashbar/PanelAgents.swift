@@ -203,7 +203,7 @@ struct UsageTab: View {
     private func summaryLine(cost: Double, tools: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: UI.Space.xs) {
             if showCost && cost > 0 {
-                Text("\u{2248} \(Fmt.usd(cost))")
+                Text(UsageRules.estimate(cost))
                     .font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit())
                 Text("at API prices ·").foregroundStyle(UI.textSecondary)
             }
@@ -306,7 +306,7 @@ struct ServiceUsageCard: View {
             // Never a quiet zero: say the figure is unknown, with the reason in the tooltip.
             HStack(alignment: .top, spacing: UI.Space.xs + UI.Space.xxs) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(UI.textDanger).accessibilityHidden(true)
-                Text("Usage unknown: Dashbar can't read these logs.").fixedSize(horizontal: false, vertical: true)
+                Text("Usage unknown: Dashbar can't read this tool's logs. Check for a Dashbar update.").fixedSize(horizontal: false, vertical: true)
             }
             .font(.system(size: UI.Size.caption))
             .help(warning)
@@ -371,7 +371,7 @@ struct ServiceUsageCard: View {
                 .fixedSize()
             Spacer(minLength: UI.Space.s)
             if showCost && usage.cost > 0 {
-                Text("\u{2248} \(Fmt.usd(usage.cost))").font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit())
+                Text(UsageRules.estimate(usage.cost)).font(.system(size: UI.Size.body, weight: .semibold).monospacedDigit())
                 Text("at API prices").font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary).fixedSize()
             }
         }
@@ -456,7 +456,7 @@ struct SubagentShare: View {
         HStack(spacing: UI.Space.xs + UI.Space.xxs) {
             Image(systemName: "arrow.triangle.branch").font(.system(size: UI.Size.micro, weight: .semibold)).accessibilityHidden(true)
             Text(([("Of which subagents " + Fmt.tokens(usage.subagentTokens)),
-                   showCost && usage.subagentCost > 0 ? "\u{2248} " + Fmt.usd(usage.subagentCost) : nil,
+                   showCost && usage.subagentCost > 0 ? UsageRules.estimate(usage.subagentCost) : nil,
                    "\(share)%"] as [String?]).compactMap { $0 }.joined(separator: " · "))
                 .monospacedDigit()
             Spacer(minLength: 0)
@@ -501,7 +501,7 @@ struct RankList: View {
                         Text(item.name).font(.system(size: UI.Size.caption)).lineLimit(1)
                             .minimumScaleFactor(0.85).truncationMode(.middle).help(item.name)
                         Spacer(minLength: UI.Space.xs)
-                        Text(Fmt.tokens(item.value) + (showCost ? item.cost.map { " \u{00B7} " + Fmt.usd($0) } ?? "" : ""))
+                        Text(Fmt.tokens(item.value) + (showCost ? item.cost.map { " \u{00B7} " + UsageRules.estimate($0) } ?? "" : ""))
                             .font(.system(size: UI.Size.caption).monospacedDigit()).foregroundStyle(UI.textSecondary)
                             .fixedSize()
                     }
@@ -1199,8 +1199,10 @@ extension UsagePeriod {
                 }
             }
             let shows = store.antigravityLimits != nil || antigravityInstalled
-            return [UsageBlock(id: "google", service: s, tool: .google, plan: s.plan, kind: shows ? .google : .none, rows: r,
-                               summary: s.summary, idle: idle)]
+            // Every block's heading is one line: name, account, plan. Antigravity's plan tier joins it here too, where
+            // the card is also Gemini CLI's (no second heading line).
+            return [UsageBlock(id: "google", service: s, tool: .google, plan: s.plan ?? store.antigravityLimits?.planTier,
+                               kind: shows ? .google : .none, rows: r, summary: s.summary, idle: idle)]
         case .opencode:
             return [UsageBlock(id: "opencode", service: s, tool: .opencode, summary: s.summary, idle: idle)]
         case .copilot:
@@ -1356,6 +1358,8 @@ struct UsagePanel: View {
     @State private var open: String? = UsagePanel.demoOpen
     /// The Today row the arrow keys are on.
     @State private var selected: String?
+    /// The widest name among headings that carry their Today row: each such row starts there, so they line up.
+    @State private var nameColumn: CGFloat = 0
 
     static var demoOpen: String? {
         CommandLine.arguments.contains("--demo") ? ProcessInfo.processInfo.environment["DASHBAR_USAGE_OPEN"] : nil
@@ -1372,12 +1376,16 @@ struct UsagePanel: View {
             let roomy = blocks.contains { !$0.inline }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(blocks) { b in
+                    // With no heading roomy enough, the first keeps the way to History and the others keep its slot
+                    // empty, so their chevrons stand in one column.
                     UsageToolBlock(block: b, now: ctx.date, showCost: showCost, isOpen: open == b.id && b.opens,
-                                   isSelected: selected == b.id, showsHistory: !b.inline || (!roomy && b.id == blocks.first?.id)) {
+                                   isSelected: selected == b.id, showsHistory: !b.inline || (!roomy && b.id == blocks.first?.id),
+                                   keepsHistorySlot: !roomy, nameColumn: nameColumn) {
                         toggle(b.id)
                     }
                 }
             }
+            .onPreferenceChange(UsageNameWidth.self) { nameColumn = $0 }
             .background { keys(stops) }
         }
     }
@@ -1429,6 +1437,10 @@ struct UsageToolBlock: View {
     let isOpen: Bool
     let isSelected: Bool
     var showsHistory = true
+    /// Without the way to History, keep its room (the tab's other headings have it in the same place).
+    var keepsHistorySlot = false
+    /// Where a heading's own Today row starts, past the widest such name on the tab (`UsageNameWidth`).
+    var nameColumn: CGFloat = 0
     let toggle: () -> Void
 
     var body: some View {
@@ -1462,6 +1474,12 @@ struct UsageToolBlock: View {
             }
             .lineLimit(1)
             .fixedSize(horizontal: block.inline && !block.idle, vertical: false)
+            .background {
+                if block.inline && !block.idle {
+                    GeometryReader { g in Color.clear.preference(key: UsageNameWidth.self, value: g.size.width) }
+                }
+            }
+            .frame(minWidth: block.inline && !block.idle ? nameColumn : nil, alignment: .leading)
             .help(block.note ?? "")
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
@@ -1477,15 +1495,24 @@ struct UsageToolBlock: View {
                 if let badge = block.badge { InstrumentTag(text: badge) }
                 if block.busy { ProgressView().controlSize(.mini).accessibilityLabel("Loading plan limits") }
             }
-            if showsHistory {
+            if showsHistory || keepsHistorySlot {
                 InstrumentIconButton(symbol: "arrow.up.right", help: "Open History: 30 days of usage and how full each plan window got") {
                     AppWindow.shared.show(store: store, page: .history)
                 }
                 .padding(.trailing, -IU.Step.s6)
+                .opacity(showsHistory ? 1 : 0)
+                .allowsHitTesting(showsHistory)
+                .accessibilityHidden(!showsHistory)
             }
         }
         .frame(height: IU.Usage.headingHeight)
     }
+}
+
+/// The widest name on the Usage tab among headings that carry their Today row.
+struct UsageNameWidth: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// "Experimental": a small outlined tag after a tool's name.
@@ -1497,7 +1524,7 @@ struct InstrumentTag: View {
             .overlay(Capsule().strokeBorder(IU.hairStrong, lineWidth: IU.hairline))
             .lineLimit(1)
             .fixedSize()
-            .help("Plan limits come from an experimental request")
+            .help("Read from Anthropic with Claude Code's sign-in, through an undocumented request that may stop working. Claude Code's status line, in Settings → Integrations, is the steadier source.")
     }
 }
 
@@ -1550,11 +1577,6 @@ struct UsageLimitsArea: View {
                               emphasis: true)
                 }
                 .help(stale.explanation)
-            }
-        case .google:
-            // Under "Gemini CLI · Antigravity" the rows say whose limits they are; an Antigravity heading already does.
-            if !block.service.name.hasPrefix("Antigravity"), store.antigravityLimits != nil {
-                UsageNote(text: ["Antigravity", store.antigravityLimits?.planTier].compactMap { $0 }.joined(separator: " · "), emphasis: true)
             }
         default:
             EmptyView()
@@ -1756,7 +1778,7 @@ struct UsageTodayRow: View {
                 }
             } else if let warning = summary.warning {
                 // Never a quiet zero: the figure is unknown, with the reason in the tooltip.
-                UsageNote(text: "Usage unknown: Dashbar can't read these logs.", symbol: "exclamationmark.triangle.fill", problem: true)
+                UsageNote(text: "Usage unknown: Dashbar can't read this tool's logs. Check for a Dashbar update.", symbol: "exclamationmark.triangle.fill", problem: true)
                     .help(warning)
                     .accessibilityHint(warning)
             } else if !summary.found {
@@ -1880,7 +1902,7 @@ struct UsageTodayFold: View {
                     Image(systemName: "arrow.triangle.branch").font(.system(size: IU.Size.l1, weight: .semibold))
                         .foregroundStyle(IU.text3).accessibilityHidden(true)
                     Text((["Of which subagents " + Fmt.tokens(day.subagentTokens),
-                           showCost && day.subagentCost > 0 ? "\u{2248} " + Fmt.usd(day.subagentCost) : nil,
+                           showCost && day.subagentCost > 0 ? UsageRules.estimate(day.subagentCost) : nil,
                            "\(share)%"] as [String?]).compactMap { $0 }.joined(separator: " · "))
                         .font(IU.Font.l2).foregroundStyle(IU.text2).monospacedDigit()
                 }
@@ -1919,7 +1941,7 @@ struct UsageTodayFold: View {
         for (i, m) in models.enumerated() {
             if i > 0 { t = t + Text("  ·  ").foregroundColor(IU.text3) }
             t = t + Text("\(m.name) \(Fmt.tokens(m.value))").foregroundColor(IU.text2)
-            if costs, let cost = m.cost { t = t + Text(" \u{2248} " + Fmt.usd(cost)).foregroundColor(IU.text3) }
+            if costs, let cost = m.cost { t = t + Text(" " + UsageRules.estimate(cost)).foregroundColor(IU.text3) }
         }
         return t
     }

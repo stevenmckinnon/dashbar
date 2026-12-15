@@ -17,10 +17,22 @@ enum Bench {
         let scanner = ClaudeUsageScanner()
         let s = time("Claude scan (first)") { scanner.scan() }
         _ = time("Claude scan (incremental)") { scanner.scan() }
+        // What a file event costs now: only the transcript it names, no walk (`UsageRoutes`). The newest transcript stands in.
+        let newest = (FileManager.default.enumerator(at: ClaudeUsageScanner.defaultRoot, includingPropertiesForKeys: [.contentModificationDateKey])?
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "jsonl" }
+            .max { ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+                < ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) })
+        _ = time("Claude scan (one file)", runs: 5) { scanner.scan(only: Set(newest.map { [$0.path] } ?? [])) }
+        _ = time("Claude scan (no file)", runs: 5) { scanner.scan(only: []) }
         print("  today \(Fmt.tokens(s.today.total)) tokens, \(s.today.messages) msgs, format \(s.warning == nil ? "reads" : "WARNING")")
         print("  of which subagents: today \(Fmt.tokens(s.period(.today).subagentTokens)), 7d \(Fmt.tokens(s.period(.week).subagentTokens))")
         // Counts only: never descriptions or anything else from the transcripts.
         let live = ClaudeSessions.read()
+        let contexts = ContextReader()
+        _ = time("Context fill (first)") { contexts.read(live) }
+        let firstBytes = contexts.bytesRead
+        _ = time("Context fill (again)", runs: 5) { contexts.read(live) }
+        print("  \(live.count) sessions, first read \(Fmt.bytes(firstBytes)), last again \(Fmt.bytes(contexts.bytesRead))")
         let locator = ContextReader()
         let subagents = SubagentReader()
         let closed = time("Subagents (panel closed)") { subagents.read(live, transcript: { locator.transcript(for: $0) }, detail: false) }
@@ -39,6 +51,23 @@ enum Bench {
         print("  saved file \(Fmt.bytes(UInt64(size))), today \(Fmt.tokens(relaunched.today.total)) (matches: \(relaunched.today == s.today))")
         let l = time("Listening ports", runs: 5) { Listeners.read() }
         print("  \(l.count) listeners, \(l.filter(\.isDev).count) dev")
+        // A live refresh's process work: four separate passes (Codex's with a path for every pid) as before, against one
+        // shared snapshot whose cache already knows the processes (as from the second refresh on).
+        let codexC = CodexCollector(), googleC = GoogleCollector(), openCodeC = OpenCodeCollector(), copilotC = CopilotCollector()
+        let codexAccounts = AgentAccounts.resolve(.codex, saved: [])
+        _ = time("Live processes (4 passes)", runs: 5) {
+            _ = codexC.read(accounts: codexAccounts, processes: CodexCollector.processes(.take()))
+            _ = googleC.read(); _ = openCodeC.read(); _ = copilotC.read()
+        }
+        let processCache = ProcessInfoCache()
+        _ = CodexCollector.processes(.take(cache: processCache))
+        let shared = time("Live processes (shared)", runs: 5) { () -> Int in
+            let snap = ProcessSnapshot.take(cache: processCache)
+            _ = codexC.read(accounts: codexAccounts, processes: CodexCollector.processes(snap))
+            _ = googleC.read(snapshot: snap); _ = openCodeC.read(snapshot: snap); _ = copilotC.read(snapshot: snap)
+            return snap.entries.count
+        }
+        print("  \(shared) processes, \(processCache.count) cached facts")
         let a = time("Agent processes", runs: 5) { AgentProcesses.read() }
         print("  \(a.map(\.name).joined(separator: ", "))")
         let sampler = SystemSampler()

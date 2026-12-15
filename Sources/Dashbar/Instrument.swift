@@ -86,9 +86,10 @@ struct Hairline: View {
 
 enum InstrumentSpeech {
     /// "resets 16:43 · in 2h 11m" → "resets 16:43, in 2 hours 11 minutes": abbreviations a screen reader would
-    /// read letter by letter, spelled out.
+    /// read letter by letter, spelled out. An estimate's "≈ $56" is said "about $56".
     static func expand(_ s: String) -> String {
         var out = s.replacingOccurrences(of: " · ", with: ", ").replacingOccurrences(of: "·", with: ",")
+            .replacingOccurrences(of: "\u{2248} ", with: "about ")
         for (unit, one, many) in [("h", "hour", "hours"), ("m", "minute", "minutes"), ("s", "second", "seconds"), ("d", "day", "days")] {
             let pattern = "\\b(\\d+)\(unit)\\b"
             guard let re = try? NSRegularExpression(pattern: pattern) else { continue }
@@ -107,6 +108,11 @@ enum InstrumentSpeech {
         return out
     }
 
+    /// An estimated cost as VoiceOver says it: `UsageRules.estimate`'s figure with "about" for "≈" ("about $56").
+    static func estimate(_ cost: Double) -> String {
+        expand(UsageRules.estimate(cost))
+    }
+
     /// 34 → "34 seconds", 130 → "2 minutes 10 seconds".
     static func seconds(_ t: TimeInterval) -> String {
         let s = max(0, Int(t.rounded(.down)))
@@ -114,6 +120,13 @@ enum InstrumentSpeech {
         func unit(_ n: Int, _ one: String) -> String { "\(n) \(one)\(n == 1 ? "" : "s")" }
         if m == 0 { return unit(r, "second") }
         return r == 0 ? unit(m, "minute") : "\(unit(m, "minute")) \(unit(r, "second"))"
+    }
+
+    /// "4:10" → "4 minutes 10 seconds", "1:02:07" → "62 minutes 7 seconds": a running clock as `Words.clock` writes it.
+    static func countdown(_ clock: String) -> String {
+        let parts = clock.split(separator: ":").compactMap { Int($0) }
+        guard parts.count >= 2, parts.count == clock.split(separator: ":").count else { return clock }
+        return seconds(TimeInterval(parts.reduce(0) { $0 * 60 + $1 }))
     }
 }
 
@@ -133,6 +146,21 @@ enum ReadoutTone: Hashable {
     }
 }
 
+/// How a unit drawn small after its figure meets it: a percent sign sits tight ("55%"), as it does in every sentence
+/// ("55% used"); a word or a symbol for a quantity keeps a small gap ("3 running", "7.0 GB", "35 s").
+enum UnitGap {
+    static func isTight(_ unit: String) -> Bool { unit.trimmingCharacters(in: .whitespaces).hasPrefix("%") }
+
+    /// The space before the unit in a laid-out row: none for "%", `Step.s2` for the rest.
+    static func padding(_ unit: String) -> CGFloat { isTight(unit) ? 0 : T.Step.s2 }
+
+    /// The unit as text to join after the figure in one `Text`: "%" as it is, anything else after a thin space.
+    static func joined(_ unit: String?) -> String {
+        guard let unit = unit?.trimmingCharacters(in: .whitespaces), !unit.isEmpty else { return "" }
+        return isTight(unit) ? unit : "\u{2009}" + unit
+    }
+}
+
 /// The readout's large figure: "0:24" with ".8" dimmed, or "7" with the unit "GB", and a caption under it.
 struct ReadoutFigure: Hashable {
     var value: String
@@ -145,8 +173,11 @@ struct ReadoutFigure: Hashable {
     /// Before the caption, secondary and medium: "storefront-web" in "storefront-web, the longest".
     var captionLead: String? = nil
 
+    /// A countdown (a value with tenths, "0:24") is minutes and seconds, said as such, never as a time of day; spans
+    /// written short ("37m", "4m 10s") are spelled out.
     var spoken: String {
-        [value + (dim ?? "") + (unit.map { " " + $0 } ?? ""), (captionLead ?? "") + caption]
+        let figure = dim != nil ? InstrumentSpeech.countdown(value) : InstrumentSpeech.expand(value + (unit.map { " " + $0 } ?? ""))
+        return [figure, InstrumentSpeech.expand((captionLead ?? "") + caption)]
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
@@ -155,7 +186,7 @@ struct ReadoutFigure: Hashable {
 struct ReadoutCell: Hashable {
     var label: String
     var value: String
-    /// After the value, tertiary and smaller: "s" in "35 s", "%" in "12 %".
+    /// After the value, tertiary and smaller: "s" in "35 s", "%" in "12%" (tight; see `UnitGap`).
     var unit: String? = nil
     /// A tool glyph before the value ("✳ Claude · Opus").
     var tool: InstrumentTool? = nil
@@ -163,6 +194,8 @@ struct ReadoutCell: Hashable {
     var color: Color? = nil
     /// After the value and unit, tertiary at l2 (the window's cells): "since 13:40", "of 30".
     var note: String? = nil
+    /// What VoiceOver says for the label when the drawn one leans on the glyph ("Antigravity Weekly" for "Weekly").
+    var spokenLabel: String? = nil
 }
 
 /// The top of every tab: a sentence of at most two lines (first primary, second secondary), a large figure beside it,
@@ -252,7 +285,7 @@ struct ReadoutFigureView: View {
         VStack(alignment: .trailing, spacing: 0) {
             (Text(figure.value).foregroundStyle(c)
              + Text(figure.dim ?? "").foregroundStyle(c.opacity(T.Opacity.figureDim))
-             + Text(figure.unit.map { "\u{2009}" + $0 } ?? "").font(T.Font.unit).tracking(0)
+             + Text(UnitGap.joined(figure.unit)).font(T.Font.unit).tracking(0)
                 .foregroundStyle(c.opacity(T.Opacity.figureUnit)))
                 .font(T.Font.f2)
                 .tracking(T.Size.f2Tracking)
@@ -279,7 +312,10 @@ struct ReadoutCells: View {
                 HStack(spacing: 0) {
                     if i > 0 { Hairline(axis: .vertical).padding(.trailing, T.Readout.cellInset) }
                     VStack(alignment: .leading, spacing: 0) {
+                        // A long label ("Antigravity weekly") scales down a little before it truncates.
                         Text(cell.label).font(T.Font.l1).foregroundStyle(T.text3).lineLimit(1)
+                            .minimumScaleFactor(T.Readout.labelMinScale)
+                            .fixedSize(horizontal: false, vertical: true)   // scaled for width only, never for its line box
                             .frame(height: T.Size.l1Line)
                         Spacer(minLength: 0)
                         HStack(spacing: 0) {
@@ -289,7 +325,7 @@ struct ReadoutCells: View {
                             Text(cell.value).font(T.Font.f1).foregroundStyle(cell.color ?? T.text)
                                 .lineLimit(1).truncationMode(.tail).layoutPriority(1)
                             if let unit = cell.unit {
-                                Text(unit).font(T.Font.l2).foregroundStyle(T.text3).padding(.leading, T.Step.s2)
+                                Text(unit).font(T.Font.l2).foregroundStyle(T.text3).padding(.leading, UnitGap.padding(unit))
                                     .lineLimit(1).fixedSize()
                             }
                             if let note = cell.note {
@@ -300,14 +336,21 @@ struct ReadoutCells: View {
                         .frame(height: T.Size.f1Line)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // The same room before the next cell's divider as after this one's: nothing runs into it.
+                    .padding(.trailing, i < cells.count - 1 ? T.Readout.cellInset : 0)
                 }
                 .frame(height: T.Readout.cellHeight)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel([cell.label, cell.value + (cell.unit.map { " " + $0 } ?? ""), cell.note.map(InstrumentSpeech.expand)]
+                .accessibilityLabel([cell.spokenLabel ?? cell.label, cell.value + (cell.unit.map { " " + $0 } ?? ""), cell.note.map(InstrumentSpeech.expand)]
                     .compactMap { $0 }.joined(separator: ", "))
             }
         }
     }
+}
+
+extension UI.Instrument.Readout {
+    /// The least a readout cell's label scales to before it truncates.
+    static let labelMinScale: CGFloat = 0.85
 }
 
 /// Lays its children out side by side with widths in proportion to `weights`.
@@ -399,7 +442,7 @@ struct RulesReadout<Band: View>: View {
     private var cells: [ReadoutCell] {
         readout.cells.map { c in
             var cell = ReadoutCell(label: c.label, value: c.value, unit: c.unit, tool: c.tool.flatMap(InstrumentTool.init(rawValue:)),
-                                   color: c.isLink ? T.link : nil)
+                                   color: c.isLink ? T.link : nil, spokenLabel: c.spokenLabel)
             switch notes {
             case .appended: if let n = c.note { cell.value += " " + n }
             case .unit: if c.unit == nil, let n = c.note { cell.unit = n } else { cell.note = c.note }
@@ -1139,14 +1182,22 @@ struct Runway: View {
                      with: .color(T.inset))
         }
         // The panel names the dotted line where it starts, so the height reads as the share used. The line there is
-        // always low (a window starts near 0), so the word has the corner to itself. History has its gutter instead.
+        // always low (a window starts near 0), so the word has the corner to itself, unless now is still in that corner
+        // (just after a reset): then the word stands right of the now line and its dot, and the dotted line runs on
+        // either side of it. History has its gutter instead.
         var capStart = x0
         if !evenPace {
             let text = ctx.resolve(Text("100%").font(T.Font.axis).foregroundColor(T.text3))
             let s = text.measure(in: size)
             let mid = max(top + 0.5, s.height / 2)
-            ctx.draw(text, in: CGRect(x: 0, y: mid - s.height / 2, width: s.width, height: s.height))
-            capStart = s.width + T.Runway.scaleGap
+            let clear = x(now) + T.Runway.dot + T.Runway.scaleGap
+            let labelX: CGFloat = x(now) - T.Runway.dot < s.width + T.Runway.scaleGap ? clear : 0
+            ctx.draw(text, in: CGRect(x: labelX, y: mid - s.height / 2, width: s.width, height: s.height))
+            if labelX > 0, labelX - T.Runway.scaleGap > 0 {
+                line(CGPoint(x: 0, y: top + 0.5), CGPoint(x: labelX - T.Runway.scaleGap, y: top + 0.5), T.text3, T.hairline,
+                     dash: T.Runway.capDash)
+            }
+            capStart = labelX + s.width + T.Runway.scaleGap
         }
         line(CGPoint(x: capStart, y: top + 0.5), CGPoint(x: w, y: top + 0.5), T.text3, T.hairline, dash: T.Runway.capDash)
         line(CGPoint(x: x0, y: h - 0.5), CGPoint(x: w, y: h - 0.5), T.hairStrong, T.hairline)

@@ -13,6 +13,10 @@ import Testing
         "tool", "account", "workspace", "folder", "state", "since", "subagents",
         "provider", "plan", "readAt", "stale", "problem",
         "label", "window", "windowSeconds", "usedPercent", "resetsAt", "pace", "runsOutAt",
+        // While on course: about how much (%) will be used at reset, a number.
+        "atReset",
+        // Providers whose plan limits aren't set up ("claude"): fixed ids only.
+        "notSetUp",
         // Weekly limits' share for today and what today has used, both percents.
         "todayShare", "usedToday",
         "day", "tools", "input", "output", "cacheRead", "cacheWrite", "total",
@@ -79,6 +83,24 @@ import Testing
         #expect(snapshot.servers.contains { $0.port > 0 })
     }
 
+    /// Claude in use with neither way of reading its limits on: the file says so (a fixed id, nothing else), so the
+    /// tool can say what to set up. Not with the limits on, and never in the widget's copy.
+    @MainActor @Test func claudeLimitsNotSetUp() throws {
+        let store = Store(demo: true)
+        let off = CLIStatus.snapshot(of: store, showsClaudeLimits: false)
+        #expect(off.notSetUp == ["claude"])
+        #expect(!off.limits.contains { $0.provider == "claude" })
+        #expect(off.forWidget().notSetUp == nil)
+        #expect(CLIStatus.snapshot(of: store, showsClaudeLimits: true).notSetUp == nil)
+        let keys = Self.keys(try JSONSerialization.jsonObject(with: StatusSnapshot.encoder().encode(off)))
+        #expect(keys.subtracting(Self.allowedKeys).isEmpty, "unexpected keys: \(keys.subtracting(Self.allowedKeys))")
+
+        // Someone who doesn't use Claude Code isn't told to set it up.
+        store.claude = UsageSummary()
+        store.sessions = store.sessions.filter { $0.agent != .claude }
+        #expect(CLIStatus.snapshot(of: store, showsClaudeLimits: false).notSetUp == nil)
+    }
+
     @Test func permissionPromptIsItsOwnState() {
         let base = LiveSession(id: "x", pid: 1, name: "n", cwd: "/p", status: "waiting", since: Date(), entrypoint: "cli", root: "/p")
         var permission = base
@@ -109,6 +131,27 @@ import Testing
                     }
                     #expect(tool?.pace == expected?.0 && tool?.runsOutAt == expected?.1,
                             "window \(window) elapsed \(elapsed) used \(used)")
+                }
+            }
+        }
+    }
+
+    /// `atReset` is the figure the app's runway says ("about 98% used at reset"), whenever its verdict is on course.
+    @Test func atResetMatchesTheRunway() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        for window in [5 * 3600.0, 7 * 86400.0] {
+            for elapsed in stride(from: 0.05, through: 1.0, by: 0.05) {
+                for used in [0.0, 3, 10, 20, 35, 50, 65, 80, 95, 99.5, 100] {
+                    let resets = now.addingTimeInterval(window * (1 - elapsed))
+                    let app = RunwayModel.make(limit: RateLimit(label: "x", usedPercent: used, resetsAt: resets, window: window),
+                                               readings: [], now: now)
+                    let tool = StatusSnapshot.Limit(label: "x", windowSeconds: window, usedPercent: used, resetsAt: resets)
+                        .withPace(now: now).atReset
+                    if case .onCourse(let p)? = app?.verdict {
+                        #expect(tool == p.rounded(), "window \(window) elapsed \(elapsed) used \(used)")
+                    } else {
+                        #expect(tool == nil, "window \(window) elapsed \(elapsed) used \(used)")
+                    }
                 }
             }
         }
@@ -234,9 +277,9 @@ import Testing
         Idle
           notes-ios  Claude · 1h 35m
         Plan limits
-          Claude 5-hour  55% · resets in 2h 10m
-          Claude Weekly  31% · resets Tue 09:00
-          Codex Weekly   20% · resets Wed 08:00
+          Claude 5-hour  55% · resets in 2h 10m · about 97% used at reset
+          Claude Weekly  31% · resets Tue 09:00 · about 73% used at reset
+          Codex Weekly   20% · resets Wed 08:00 · about 70% used at reset
           Codex 5-hour   reset since the last reading
         Today
           Claude 12.4M tokens · Codex 3.1M tokens
@@ -284,6 +327,48 @@ import Testing
         let decoded = try StatusSnapshot.decoder().decode(StatusSnapshot.self, from: Data(out.stdout.utf8))
         #expect(decoded == Self.fixture.withPaces(now: Self.now))
         #expect(decoded.limits[0].limits[0].pace == .onPace)
+        #expect(decoded.limits[0].limits[0].atReset == 97)
+        #expect(decoded.limits[1].limits[0].atReset == nil, "a window that has reset has no forecast")
+    }
+
+    /// A failed reading shows in the line rather than dropping out, and a kept one is marked: never a lower figure in
+    /// its place, or an old one as if fresh.
+    @Test func lineMarksFailedAndKeptReadings() throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        var failed = Self.fixture
+        failed.limits[0] = .init(provider: "claude", problem: "Claude is limiting how often plan usage can be read.")
+        try save(failed, as: .release)
+        #expect(run(["line"]).stdout == "⚠ 1 needs you · 2 working · Codex wk 20% · Claude: no reading\n")
+        #expect(run(["line", "--ascii"]).stdout == "! 1 needs you | 2 working | Codex wk 20% | Claude: no reading\n")
+
+        var kept = Self.fixture
+        kept.limits[0].stale = true
+        try save(kept, as: .release)
+        #expect(run(["line"]).stdout == "⚠ 1 needs you · 2 working · Claude 5h 55% (old)\n")
+        #expect(run(["line", "--ascii"]).stdout == "! 1 needs you | 2 working | Claude 5h 55% (old)\n")
+
+        // A fresh Codex figure on top isn't marked, though Claude's kept reading is beneath it.
+        kept.limits[0].limits[0].usedPercent = 10
+        kept.limits[0].limits[1].usedPercent = 5
+        try save(kept, as: .release)
+        #expect(run(["line"]).stdout == "⚠ 1 needs you · 2 working · Codex wk 20%\n")
+    }
+
+    /// Claude in use but its limits not set up: status says what to press, and the line stays as it was.
+    @Test func statusSaysWhatToSetUp() throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        var unset = Self.fixture
+        unset.limits = [unset.limits[1]]
+        unset.notSetUp = ["claude"]
+        try save(unset, as: .release)
+        #expect(run([]).stdout.contains("""
+        Plan limits
+          Codex Weekly  20% · resets Wed 08:00 · about 70% used at reset
+          Codex 5-hour  reset since the last reading
+          Claude        not set up: Settings → Integrations → Add to Status Line
+
+        """))
+        #expect(run(["line"]).stdout == "⚠ 1 needs you · 2 working · Codex wk 20%\n")
     }
 
     @Test func warningIsShownNotHidden() throws {
@@ -495,14 +580,34 @@ import Testing
         #expect(run(["line"], running: [], env: ["DASHBAR_STATUS_FILE": file.path]).code == 0)
     }
 
+    /// `<command> --help` is that command's help alone; `--help` alone the overview.
+    @Test func eachCommandHasItsOwnHelp() {
+        let overview = run(["--help"]).stdout
+        #expect(overview.contains("dashbar <command> --help"))
+        #expect(run(["help"]).stdout == overview)
+        for (args, usage) in [(["check", "--help"], "Usage: dashbar check"), (["help", "check"], "Usage: dashbar check"),
+                              (["wait", "idle", "-h"], "Usage: dashbar wait reset"), (["line", "--help"], "Usage: dashbar line"),
+                              (["status", "--help"], "Usage: dashbar [status]"), (["help", "mcp"], "Usage: dashbar mcp")] {
+            let out = run(args)
+            #expect(out.code == 0, "\(args)")
+            #expect(out.stdout.hasPrefix(usage), "\(args)")
+            #expect(out.stdout.count < overview.count / 2, "\(args) is short")
+        }
+        #expect(run(["check", "--help"]).stdout.contains("--needs"))
+        #expect(!run(["check", "--help"]).stdout.contains("--folder"))
+        #expect(run(["wait", "--help"]).stdout.contains("--folder"))
+    }
+
     @Test func arguments() {
         #expect(run(["--help"]).stdout.hasPrefix("Usage: dashbar"))
         #expect(run(["--version"]).stdout == "dashbar 0.7.1 (Dashbar)\n")
         for bad in [["--nope"], ["limits"], ["line", "--json"], ["status", "--ascii"], ["status", "line"]] {
             let out = run(bad)
             #expect(out.code == 64, "\(bad)")
-            #expect(out.stderr.contains("dashbar --help"))
+            #expect(out.stderr.contains("--help to see what it takes"))
         }
+        #expect(run(["--nope"]).stderr == "dashbar: There's no option --nope. Run dashbar --help to see what it takes.\n")
+        #expect(run(["line", "--json"]).stderr == "dashbar: Use --json with status only. Run dashbar line --help to see what it takes.\n")
     }
 
     @Test func bundleVersionFollowsTheSymlink() throws {
@@ -577,24 +682,57 @@ import Testing
         #expect(DashbarCLI.selectors(account: nil, in: ag) == ["\"antigravity/gemini · weekly\"", "\"antigravity/claude · weekly\""])
     }
 
-    @Test func selectorsReadTheMainAccountUnlessAsked() {
+    /// One rule however it's asked: every account's limits, unless --account names one.
+    @Test func selectorsReadEveryAccountUnlessAsked() {
         var accounts = Self.fixture
         accounts.limits.insert(.init(provider: "claude", account: "Work", limits: [Self.limit("5-hour", used: 80, resetsIn: 1)]), at: 1)
-        #expect(select("claude/5h", in: accounts) == ["claude/-/5-hour"])
+        #expect(select("claude/5h", in: accounts) == ["claude/-/5-hour", "claude/Work/5-hour"])
+        #expect(select("claude", in: accounts) == ["claude/-/5-hour", "claude/-/Weekly", "claude/Work/5-hour"])
+        #expect(select(nil, in: accounts).count == 5)
         #expect(select("claude/5h", account: "work", in: accounts) == ["claude/Work/5-hour"])
         #expect(select(nil, account: "Work", in: accounts) == ["claude/Work/5-hour"])
         #expect(select("claude", account: "Home", in: accounts) == ["error: Dashbar has no plan limits for an account named Home. Accounts with limits: Work."])
 
-        // With other accounts set up the app names the main one too: it's still the first.
+        // Every account labelled, as the app does once there are others: list order picks nothing.
         var named = accounts
         named.limits[0].account = "Personal"
-        #expect(select("claude/5h", in: named) == ["claude/Personal/5-hour"])
+        #expect(select("claude/5h", in: named) == ["claude/Personal/5-hour", "claude/Work/5-hour"])
+    }
+
+    /// The audit's case: Work's 5-hour has 28% left, so every form of check says so, and a room answer names the
+    /// accounts it read.
+    @Test func checkReadsEveryAccountAndSaysWhich() throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        var two = Self.fixture
+        two.limits[0].account = "Personal"
+        two.limits.insert(.init(provider: "claude", account: "Work", limits: [Self.limit("5-hour", used: 72, resetsIn: 4)]), at: 1)
+        let short = "Claude · Work 5-hour at 72%: 28% left, less than the 30% asked for, resets in 4h.\n"
+        #expect(try run(["check", "claude/5h", "--needs", "30"], two) == .init(code: 1, stdout: short, stderr: ""))
+        #expect(try run(["check", "claude", "--needs", "30"], two).stdout == short)
+        #expect(try run(["check", "--needs", "30"], two).stdout == short)
+        #expect(try run(["check", "--needs", "30", "--account", "Work"], two).stdout == short)
+
+        let room = try run(["check", "claude"], two)
+        #expect(room.code == 0)
+        #expect(room.stdout.hasPrefix("There's room: the tightest limit is Claude · Work 5-hour at 72%."))
+        #expect(room.stdout.hasSuffix(" Both Claude accounts were read (Personal and Work).\n"))
+        #expect(try run(["check", "claude", "--account", "personal"], two).stdout.hasSuffix(" Only the Personal account was read.\n"))
+        // One account: nothing to say.
+        #expect(try run(["check", "codex"]).stdout == "There's room: the tightest limit is Codex Weekly at 20%.\n")
+
+        // wait limit counts every account too; wait reset needs one, and says how to name it.
+        #expect(FakeWait(two).wait(.below(.init("claude/5h"), account: nil, percent: 60), timeout: 0).stderr
+                == "dashbar: Gave up after 0s: Claude · Work 5-hour is still at 72%.\n")
+        let reset = FakeWait(two).wait(.reset(.init("claude/5h"), account: nil))
+        #expect(reset.code == 64)
+        #expect(reset.stderr.hasPrefix("dashbar: The limit claude/5h is on more than one account (Personal and Work), and wait reset waits for one: name its account, like --account Personal."))
+        #expect(FakeWait(two).wait(.reset(.init("claude/5h"), account: "Work")).stdout == "Claude · Work 5-hour reset at 12:00.\n")
     }
 
     @Test func selectorThatMatchesNothingListsWhatExists() {
         #expect(select("claude/monthly") == ["error: No plan limit matches claude/monthly. These exist: claude/5-hour, claude/weekly, codex/5-hour, codex/weekly."])
         #expect(select("antigravity").first?.hasPrefix("error: Dashbar has no plan limits for Antigravity. These exist: claude/5-hour") == true)
-        #expect(select("cluade").first?.hasPrefix("error: cluade isn't a provider with plan limits: use claude, codex or antigravity.") == true)
+        #expect(select("cluade").first?.hasPrefix("error: There's no provider called cluade: use claude, codex or antigravity.") == true)
     }
 
     @Test func hiddenToolSaysItIsSwitchedOff() throws {
@@ -615,7 +753,19 @@ import Testing
     @Test func checkFindsRoom() throws {
         defer { try? FileManager.default.removeItem(at: home) }
         let out = try run(["check"])
-        #expect(out == .init(code: 0, stdout: "There's room: the tightest limit is Claude 5-hour at 55%.\n", stderr: ""))
+        // 55% used with 43% of the window gone: room, but about 97% used at reset, so it says so.
+        #expect(out == .init(code: 0, stdout: "There's room: the tightest limit is Claude 5-hour at 55%. It's on course to be about 97% used at reset, so there's little to spare.\n", stderr: ""))
+        var calm = Self.fixture
+        calm.limits[0].limits[0].usedPercent = 40
+        #expect(try run(["check", "claude"], calm).stdout == "There's room: the tightest limit is Claude 5-hour at 40%.\n",
+                "about 71% and 73% used at reset: nothing to mention")
+        var weekly = Self.fixture
+        weekly.limits[0].limits[0].usedPercent = 20
+        weekly.limits[0].limits[1].usedPercent = 40
+        #expect(try run(["check", "claude"], weekly).stdout == "There's room: the tightest limit is Claude Weekly at 40%. It's on course to be about 95% used at reset, so there's little to spare.\n")
+        weekly.limits[0].limits[1].usedPercent = 10
+        weekly.limits[0].limits[0].usedPercent = 52
+        #expect(try run(["check", "claude"], weekly).stdout.hasPrefix("There's room: the tightest limit is Claude 5-hour at 52%. It's on course to be about 92% used at reset"))
         #expect(try run(["check", "codex"]).stdout == "There's room: the tightest limit is Codex Weekly at 20%.\n",
                 "the 5-hour that reset since the reading has room")
     }
@@ -634,7 +784,9 @@ import Testing
         #expect(try run(["check", "claude"], full).code == 0)
         // --needs asks for more room: 55% used leaves 45.
         out = try run(["check", "claude/5h", "--needs", "50"])
-        #expect(out == .init(code: 1, stdout: "Claude 5-hour at 55%: 45% left, resets in 2h 10m.\n", stderr: ""))
+        #expect(out == .init(code: 1, stdout: "Claude 5-hour at 55%: 45% left, less than the 50% asked for, resets in 2h 10m.\n", stderr: ""))
+        #expect(try run(["check", "claude/5h", "--needs", "45"]).stdout
+                == "Claude 5-hour at 55%: 45% left, no more than the 45% asked for, resets in 2h 10m.\n")
         #expect(try run(["check", "claude/5h", "--needs=40%"]).code == 0)
     }
 
@@ -681,6 +833,29 @@ import Testing
         #expect(out.code == 5)
         #expect(out.stderr == "dashbar: Dashbar has no plan limits to check.\n")
         #expect(try run(["check", "claude/monthly"]).code == 5)
+    }
+
+    /// No Claude limits because they aren't set up: every form says what to press in Dashbar.
+    @Test func checkSaysWhatToSetUp() throws {
+        defer { try? FileManager.default.removeItem(at: home) }
+        let hint = "To read Claude's plan limits, open Dashbar's Settings → Integrations and press Add to Status Line under Claude Code; they show after Claude Code's next reply."
+        var none = Self.fixture
+        none.limits = []
+        none.notSetUp = ["claude"]
+        var out = try run(["check"], none)
+        #expect(out == .init(code: 5, stdout: "", stderr: "dashbar: Dashbar has no plan limits to check. \(hint)\n"))
+        out = try run(["check", "claude/5h"], none)
+        #expect(out.stderr == "dashbar: Dashbar has no plan limits for Claude. \(hint)\n")
+        #expect(FakeWait(none).wait(.reset(Self.claude5h, account: nil)).stderr == out.stderr)
+        #expect(!(try run(["check", "codex"], none).stderr.contains("Add to Status Line")), "only for Claude")
+
+        // Codex's limits read, Claude's not set up: room on what's read, and says Claude's isn't.
+        var codex = none
+        codex.limits = [Self.fixture.limits[1]]
+        out = try run(["check"], codex)
+        #expect(out == .init(code: 0, stdout: "There's room: the tightest limit is Codex Weekly at 20%. Claude's plan limits aren't read: to add them, press Add to Status Line in Dashbar's Settings → Integrations.\n", stderr: ""))
+        #expect(try run(["check", "codex"], codex).stdout == "There's room: the tightest limit is Codex Weekly at 20%.\n")
+        #expect(try run(["check", "claude"], codex).stderr.hasPrefix("dashbar: Dashbar has no plan limits for Claude. \(hint) These exist: codex/"))
     }
 
     @Test func checkWithoutDashbar() throws {
@@ -759,7 +934,8 @@ import Testing
             Self.limit("Claude · Weekly", window: "Weekly", hours: 168, used: 30, resetsIn: 90)])]
         let out = FakeWait(ag).wait(.reset(.init("antigravity/weekly"), account: nil))
         #expect(out.code == 64)
-        #expect(out.stderr.contains("names more than one limit"))
+        #expect(out.stderr.hasPrefix("dashbar: The limit antigravity/weekly names more than one (Antigravity Gemini · Weekly, Antigravity Claude · Weekly), and wait reset waits for one."))
+        #expect(out.stderr.hasSuffix("Run dashbar wait --help to see what it takes.\n"))
         #expect(FakeWait(Self.fixture).wait(.reset(.init("claude/monthly"), account: nil)).code == 5)
     }
 
@@ -806,12 +982,24 @@ import Testing
     @Test func waitGivesUpAtTheTimeout() {
         let fake = FakeWait(Self.fixture)
         let out = fake.wait(.idle(folder: nil), timeout: 10)
-        #expect(out == .init(code: 1, stdout: "", stderr: "dashbar: Gave up after 10s: 2 agents are still working.\n"))
+        #expect(out == .init(code: 1, stdout: "", stderr: "dashbar: Gave up after 10s: 2 agents are still working: 1 Claude, 1 Gemini CLI.\n"))
         #expect(fake.slept == [3, 3, 3, 1], "the last sleep stops at the timeout")
         let limit = FakeWait(Self.fixture).wait(.below(Self.claude5h, account: nil, percent: 50), timeout: 0)
         #expect(limit.stderr == "dashbar: Gave up after 0s: Claude 5-hour is still at 55%.\n")
         let reset = FakeWait(Self.fixture).wait(.reset(Self.claude5h, account: nil), timeout: 1800)
         #expect(reset.stderr == "dashbar: Gave up after 30m: Claude 5-hour hasn't reset yet (it resets in 1h 40m).\n")
+    }
+
+    /// Which tools are still working, most first: names only, never a workspace.
+    @Test func waitIdleSaysWhichToolsAreWorking() {
+        var busy = Self.fixture
+        busy.sessions.append(.init(tool: "codex", workspace: "secret-project", folder: "/x/secret-project", state: .working, since: Self.now))
+        busy.sessions.append(.init(tool: "codex", workspace: "secret-project", folder: "/x/secret-project", state: .working, since: Self.now))
+        let out = FakeWait(busy).wait(.idle(folder: nil), timeout: 0)
+        #expect(out.stderr == "dashbar: Gave up after 0s: 4 agents are still working: 2 Codex, 1 Claude, 1 Gemini CLI.\n")
+        #expect(!out.stderr.contains("secret-project"))
+        let docs = FakeWait(Self.fixture).wait(.idle(folder: "/Users/demo/Development/docs-site"), timeout: 0)
+        #expect(docs.stderr == "dashbar: Gave up after 0s: 1 agent is still working in /Users/demo/Development/docs-site: Gemini CLI.\n")
     }
 
     @Test func waitStopsWhenDashbarQuits() {
@@ -885,10 +1073,14 @@ import Testing
             let out = try run(args)
             #expect(out.code == 64, "\(args)")
             #expect(out.stdout.isEmpty, "\(args)")
-            #expect(out.stderr.contains("dashbar --help"), "\(args)")
+            #expect(out.stderr.contains("--help to see what it takes"), "\(args)")
+            // Every error is a sentence: a capital first, a full stop before the pointer to the help.
+            let problem = out.stderr.dropFirst("dashbar: ".count)
+            #expect(problem.first?.isUppercase == true, "\(args): \(problem)")
+            #expect(problem.contains(". Run dashbar"), "\(args): \(problem)")
         }
         #expect(try run(["wait", "reset", "claude"]).stderr
-                == "dashbar: wait reset needs one limit with its window, like claude/5h or codex/weekly. Run dashbar --help to see what it takes.\n")
+                == "dashbar: Give wait reset one limit with its window, like claude/5h or codex/weekly. Run dashbar wait --help to see what it takes.\n")
         // The help names the new commands and codes.
         let help = try run(["--help"]).stdout
         for word in ["dashbar check", "dashbar wait reset", "dashbar wait limit", "dashbar wait idle", "--timeout", "\n  5   "] {

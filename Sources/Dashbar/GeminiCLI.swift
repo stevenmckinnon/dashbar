@@ -176,28 +176,27 @@ final class GoogleProcesses {
 
     private var known: [Int32: (started: Date?, kind: Kind?)] = [:]
 
-    func scan() -> Found {
+    func scan(_ snapshot: ProcessSnapshot = .take()) -> Found {
         var out = Found()
         var seen = Set<Int32>()
         var gemini: [Int32: (cwd: String, started: Date?, parent: Int32)] = [:]
-        for pid in Proc.allPIDs() {
-            let name = Proc.name(pid)
+        for e in snapshot.entries {
+            let pid = e.pid, name = e.name
             guard ["node", "bun", "gemini", "agy", "Antigravity"].contains(name) else { continue }
             seen.insert(pid)
-            let info = Proc.bsdInfo(pid)
             var kind: Kind?
-            if let hit = known[pid], hit.started == info?.started {
+            if let hit = known[pid], hit.started == e.started {
                 kind = hit.kind
             } else {
                 switch name {
                 case "agy": kind = .agy
-                case "Antigravity": kind = (Proc.path(pid)?.contains("/Antigravity.app/Contents/MacOS/") ?? false) ? .antigravityApp : nil
+                case "Antigravity": kind = (snapshot.path(pid)?.contains("/Antigravity.app/Contents/MacOS/") ?? false) ? .antigravityApp : nil
                 default: kind = GeminiCLI.isGemini(name: name, commandLine: Proc.commandLine(pid)) ? .gemini : nil
                 }
-                known[pid] = (info?.started, kind)
+                known[pid] = (e.started, kind)
             }
             switch kind {
-            case .gemini?: gemini[pid] = (Proc.cwd(pid) ?? "", info?.started, info?.parent ?? 0)
+            case .gemini?: gemini[pid] = (Proc.cwd(pid) ?? "", e.started, e.parent ?? 0)
             case .agy?: out.agy.append((pid, Fmt.root(fromCwd: Proc.cwd(pid) ?? homeDir.path)))
             case .antigravityApp?: out.appRunning = true
             case nil: break
@@ -231,8 +230,8 @@ final class GoogleCollector {
         cliDB = AntigravityApp(url: agyDatabase)
     }
 
-    func read(now: Date = Date()) -> GoogleLive {
-        let found = processes.scan()
+    func read(now: Date = Date(), snapshot: ProcessSnapshot? = nil) -> GoogleLive {
+        let found = processes.scan(snapshot ?? .take())
         var out = GoogleLive()
         if !found.gemini.isEmpty {
             out.sessions += GeminiCLI.live(processes: found.gemini, activity: { [self] root in latestActivity(root, now: now) },

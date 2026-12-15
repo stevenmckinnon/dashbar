@@ -115,6 +115,10 @@ struct UsageSummary: Equatable {
     var history = UsageHistory()
     /// Set when logs exist but none could be read, which usually means the format changed.
     var warning: String?
+    /// A scan is still reading (the first, over 30 days of logs): these are the figures so far, not the totals. Only
+    /// what is dated on or after `finalSince` is final. Views should treat the summary as still loading.
+    var scanning = false
+    var finalSince: Date?
 
     static let empty = UsageSummary()
 
@@ -243,61 +247,152 @@ struct JSONLTail {
     /// scanners count against the log format rather than skipping silently.
     struct Line {
         let path: String
-        let json: [String: Any]?
+        /// The line's bytes, without its newline, for a scanner that decodes only the fields it needs.
+        let bytes: Data
         /// The file was modified within `recentDays`: only these lines judge whether the format still reads,
         /// since old files keep whatever format they were written in.
         let recent: Bool
+        /// The file's modification time: a file written within the last hour may still be getting a reply's later lines.
+        var modified = Date.distantPast
+
+        var json: [String: Any]? { try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] }
+    }
+
+    /// Where a scan has got to, after each file it reads.
+    struct Progress {
+        /// The modification time of the next file still to read, or nil once every file is read. Files are read newest
+        /// first, so every line dated after it has been read already.
+        let nextModified: Date?
+        /// `offsets` as they stand, for saving progress part way (the scan is still changing `self`).
+        let offsets: [String: UInt64]
     }
 
     let root: URL
-    let needles: [Data]
+    let needles: [Needle]
     var windowDays = 30
     var recentDays = 2.0
+    /// Skip a line, before parsing it, when every `"timestamp":"` in it is dated well before the window
+    /// (`windowDays` plus `oldLineMarginDays`). Only for logs whose lines count on their own (Claude Code's): a log with
+    /// running totals or context carried from line to line (Codex's) needs its old lines read.
+    var skipsOldLines = false
+    /// Days beyond `windowDays` a line is still parsed, so a line in any day the ledger keeps (31 days, local time) is
+    /// never skipped whatever the time zone. The ledger drops the extra days itself.
+    static let oldLineMarginDays = 3
     /// Bytes consumed per file. Saved between launches so a restart only reads new lines.
     var offsets: [String: UInt64] = [:]
     /// Files that had new lines in the most recent scan.
     private(set) var changed: Set<String> = []
+    /// Lines skipped for their date in the most recent scan (for the bench and tests).
+    private(set) var skippedOld = 0
 
     init(root: URL, needles: [String]) {
+        self.init(root: root, needles: needles.map { Needle($0) })
+    }
+
+    init(root: URL, needles: [Needle]) {
         self.root = root
-        self.needles = needles.map { Data($0.utf8) }
+        self.needles = needles
     }
 
     var exists: Bool { FileManager.default.fileExists(atPath: root.path) }
 
     /// Calls `handle` for each new complete line containing any needle. A partial last line waits for its newline.
-    mutating func scan(_ handle: (Line) -> Void) {
+    /// Files are read newest first, so the latest figures are complete first, and `afterFile` is called after each file
+    /// read, with the offsets of every file read so far already updated (a save from there resumes where it stopped).
+    mutating func scan(_ handle: (Line) -> Void, afterFile: ((Progress) -> Void)? = nil) {
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
         guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
                                                       options: [.skipsHiddenFiles]) else { return }
         let now = Date()
         let cutoff = now.addingTimeInterval(-Double(windowDays) * 86_400)
-        let recentCutoff = now.addingTimeInterval(-recentDays * 86_400)
-        var live: [String: UInt64] = [:]
-        changed = []
+        var files: [(url: URL, mtime: Date, size: UInt64)] = []
         for case let url as URL in en where url.pathExtension == "jsonl" {
+            if walkRoot == nil { walkRoot = Self.walkRoot(of: url.path, root: root.path, real: realRoot) }
             guard let rv = try? url.resourceValues(forKeys: Set(keys)),
                   let mtime = rv.contentModificationDate, mtime >= cutoff,
                   let size = rv.fileSize.map(UInt64.init) else { continue }
-            var offset = offsets[url.path] ?? 0
-            if size < offset { offset = 0 } // file was rewritten shorter
-            if size > offset {
-                let path = url.path, recent = mtime >= recentCutoff
-                offset = read(url, from: offset) { handle(Line(path: path, json: $0, recent: recent)) }
-                changed.insert(url.path)
-            }
-            live[url.path] = offset
+            files.append((url, mtime, size))
         }
-        offsets = live // forget deleted files and ones that aged out of the window
+        read(files, now: now, handle, afterFile: afterFile)
+        let live = Set(files.map(\.url.path))
+        offsets = offsets.filter { live.contains($0.key) } // forget deleted files and ones that aged out of the window
     }
 
-    private func matches(_ line: Data) -> Bool {
-        needles.contains { line.range(of: $0) != nil }
+    /// As `scan`, but over only these files (paths under `root`, spelled as `root` is), without walking the folder: what
+    /// a file event names. Each is read exactly as a full walk would read it, newest first; one that has gone, aged out
+    /// of the window or isn't a transcript a walk would find is forgotten, as a walk forgets it.
+    mutating func scan(only paths: Set<String>, _ handle: (Line) -> Void) {
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
+        let now = Date()
+        let cutoff = now.addingTimeInterval(-Double(windowDays) * 86_400)
+        let spelled = walkRoot ?? realRoot
+        var files: [(url: URL, mtime: Date, size: UInt64)] = []
+        for given in paths {
+            // Spelled as the walk spells it, so the offset found is this file's.
+            guard let relative = [root.path, realRoot].lazy.compactMap({ Self.relative(given, to: $0) }).first,
+                  UsageRoutes.holdsUsage(relative) else { continue }
+            let path = spelled + "/" + relative
+            // A fresh URL, so no resource values cached from an earlier read are reused.
+            let url = URL(fileURLWithPath: path)
+            guard let rv = try? url.resourceValues(forKeys: keys), let mtime = rv.contentModificationDate, mtime >= cutoff,
+                  let size = rv.fileSize.map(UInt64.init) else { offsets[path] = nil; continue }
+            files.append((url, mtime, size))
+        }
+        read(files, now: now, handle, afterFile: nil)
+    }
+
+    /// `root` with symbolic links resolved. The folder walk reports paths this way (`/private/var/…` for `/var/…`), and
+    /// so do file events.
+    private(set) lazy var realRoot: String = UsageRoutes.realPath(root.path)
+    /// How the walk spells paths under `root` (it resolves links in the root), learned from the first file it finds.
+    private var walkRoot: String?
+
+    static func walkRoot(of found: String, root: String, real: String) -> String? {
+        if found.hasPrefix(real + "/") { return real }
+        if found.hasPrefix(root + "/") { return root }
+        return nil
+    }
+
+    static func relative(_ path: String, to base: String) -> String? {
+        let base = base.hasSuffix("/") ? String(base.dropLast()) : base
+        return path.hasPrefix(base + "/") ? String(path.dropFirst(base.count + 1)) : nil
+    }
+
+    private mutating func read(_ files: [(url: URL, mtime: Date, size: UInt64)], now: Date, _ handle: (Line) -> Void,
+                               afterFile: ((Progress) -> Void)?) {
+        let recentCutoff = now.addingTimeInterval(-recentDays * 86_400)
+        let oldBefore = skipsOldLines
+            ? Self.dayPrefix(now.addingTimeInterval(-Double(windowDays + Self.oldLineMarginDays) * 86_400)) : nil
+        let files = files.sorted { $0.mtime > $1.mtime }
+        changed = []
+        skippedOld = 0
+        for (i, file) in files.enumerated() {
+            let path = file.url.path
+            var offset = offsets[path] ?? 0
+            if file.size < offset { offset = 0 } // file was rewritten shorter
+            guard file.size > offset else { offsets[path] = offset; continue }
+            let recent = file.mtime >= recentCutoff
+            offset = readLines(file.url, from: offset) { bytes in
+                if let oldBefore, Self.isDated(bytes, before: oldBefore) { skippedOld += 1; return }
+                handle(Line(path: path, bytes: bytes, recent: recent, modified: file.mtime))
+            }
+            offsets[path] = offset
+            changed.insert(path)
+            if let afterFile {
+                let next = files.dropFirst(i + 1).first { $0.size != (offsets[$0.url.path] ?? 0) }
+                afterFile(Progress(nextModified: next?.mtime, offsets: offsets))
+            }
+        }
     }
 
     /// Reads complete new lines from `start`, calling `handle` for each that contains a needle; returns the offset after the
     /// last complete line. Also used on its own for single files (`CopilotUsageScanner`).
     func read(_ url: URL, from start: UInt64, _ handle: ([String: Any]?) -> Void) -> UInt64 {
+        readLines(url, from: start) { handle(try? JSONSerialization.jsonObject(with: $0) as? [String: Any]) }
+    }
+
+    /// As `read`, handing over each matching line's bytes unparsed.
+    func readLines(_ url: URL, from start: UInt64, _ handle: (Data) -> Void) -> UInt64 {
         guard let h = try? FileHandle(forReadingFrom: url) else { return start }
         defer { try? h.close() }
         var offset = start
@@ -314,23 +409,113 @@ struct JSONLTail {
             let more: Bool = autoreleasepool {
                 guard let chunk = try? h.read(upToCount: 4 << 20), !chunk.isEmpty else { return false }
                 carry.append(chunk)
-                guard let lastNL = carry.lastIndex(of: 0x0A) else { return true } // very long line; keep reading
-                var start = carry.startIndex
-                while start <= lastNL {
-                    let end = carry[start...lastNL].firstIndex(of: 0x0A)!
-                    let line = carry[start..<end]
-                    if !line.isEmpty, matches(line) {
-                        handle(try? JSONSerialization.jsonObject(with: line) as? [String: Any])
+                // Found with memchr and the needles' own search over the raw bytes: Data's per-byte collection
+                // methods were most of the first scan's time.
+                let used: Int = carry.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Int in
+                    guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                    let n = raw.count
+                    var start = 0, used = 0
+                    while start < n, let nl = memchr(base + start, 0x0A, n - start) {
+                        let end = UnsafeRawPointer(nl) - UnsafeRawPointer(base)
+                        let len = end - start
+                        if len > 0, needles.contains(where: { $0.occurs(in: base + start, count: len) }) {
+                            handle(Data(bytes: base + start, count: len))
+                        }
+                        start = end + 1
+                        used = start
                     }
-                    start = end + 1
+                    return used
                 }
-                consumed += UInt64(lastNL - carry.startIndex + 1)
-                carry = Data(carry[(lastNL + 1)...])
+                guard used > 0 else { return true } // very long line; keep reading
+                consumed += UInt64(used)
+                carry = used == carry.count ? Data() : Data(carry[(carry.startIndex + used)...])
                 return true
             }
             if !more { break }
         }
         return consumed
+    }
+
+    /// "2026-11-14": the UTC date a line's ISO timestamp starts with, for comparing bytes without parsing a date.
+    static func dayPrefix(_ date: Date) -> [UInt8] {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let c = cal.dateComponents([.year, .month, .day], from: date)
+        return Array(String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0).utf8)
+    }
+
+    private static let timestampKey = Needle("\"timestamp\":\"")
+
+    /// True when the line has at least one `"timestamp":"` and every one of them starts with a date before `day`.
+    /// A timestamp nested in a tool's input never hides a recent line: the line's own, later one is newer.
+    /// A line with no timestamp, or one not shaped like a date, is never skipped, so a format change still gets parsed
+    /// (and judged by the format check).
+    static func isDated(_ line: Data, before day: [UInt8]) -> Bool {
+        line.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return false }
+            let n = raw.count, keyLen = timestampKey.bytes.count
+            var from = 0, found = false
+            while from < n, let at = timestampKey.find(in: base + from, count: n - from) {
+                let start = from + at + keyLen
+                guard start + day.count <= n else { return false }
+                for k in 0..<day.count {
+                    let b = base[start + k]
+                    let isDash = k == 4 || k == 7
+                    if isDash ? b != UInt8(ascii: "-") : !(UInt8(ascii: "0")...UInt8(ascii: "9")).contains(b) { return false }
+                }
+                // Not before the cutoff: the line is recent enough to read.
+                if !UnsafeBufferPointer(start: base + start, count: day.count).lexicographicallyPrecedes(day) { return false }
+                found = true
+                from = start
+            }
+            return found
+        }
+    }
+
+    /// A byte string searched for with Boyer-Moore-Horspool, which skips ahead by up to its length at a time.
+    struct Needle {
+        let bytes: [UInt8]
+        private let skip: [Int]
+        /// When set, an occurrence counts only straight after one of these: several needles with a common end are
+        /// found in one pass ("assistant\"" after "\"type\":\"" or "\"type\": \"").
+        private let after: [[UInt8]]
+
+        init(_ text: String, after: [String] = []) {
+            bytes = Array(text.utf8)
+            var skip = [Int](repeating: bytes.count, count: 256)
+            for i in 0..<max(0, bytes.count - 1) { skip[Int(bytes[i])] = bytes.count - 1 - i }
+            self.skip = skip
+            self.after = after.map { Array($0.utf8) }
+        }
+
+        func occurs(in p: UnsafePointer<UInt8>, count n: Int) -> Bool {
+            guard !after.isEmpty else { return find(in: p, count: n) != nil }
+            var from = 0
+            while from < n, let at = find(in: p + from, count: n - from) {
+                let i = from + at
+                if after.contains(where: { pre in i >= pre.count && memcmp(p + i - pre.count, pre, pre.count) == 0 }) { return true }
+                from = i + 1
+            }
+            return false
+        }
+
+        /// The offset of the first occurrence in the `n` bytes at `p`.
+        func find(in p: UnsafePointer<UInt8>, count n: Int) -> Int? {
+            let m = bytes.count
+            guard m > 0, n >= m else { return nil }
+            return bytes.withUnsafeBufferPointer { nb -> Int? in
+                skip.withUnsafeBufferPointer { sk -> Int? in
+                    let last = nb[m - 1]
+                    var i = 0
+                    while i <= n - m {
+                        let c = p[i + m - 1]
+                        if c == last && memcmp(p + i, nb.baseAddress!, m - 1) == 0 { return i }
+                        i += sk[Int(c)]
+                    }
+                    return nil
+                }
+            }
+        }
     }
 }
 
@@ -339,106 +524,419 @@ struct JSONLTail {
 /// Parses ~/.claude/projects/**/*.jsonl assistant messages.
 final class ClaudeUsageScanner {
     static let defaultRoot = homeDir.appendingPathComponent(".claude/projects")
+    /// The shape of `State`. Saved progress of another shape is read again from the logs (only Claude Code's: the other
+    /// tools keep theirs). 2: replies are de-duplicated across files, so older ledgers, which may hold a reply twice,
+    /// are rebuilt once.
+    static let stateFormat = 2
+
+    /// How often a long scan hands over what it has so far, and saves its progress (settable for tests).
+    var progressEvery: TimeInterval = 1
+    var saveEvery: TimeInterval = 5
 
     private var tail: JSONLTail
     private var book = UsageBook()
-    /// The same message is written once per content block; keep the largest usage seen per message.
-    /// Keyed by file so a file that has gone quiet can be forgotten: its messages are complete.
-    private var seen: [String: [String: TokenTotals]] = [:]
-    private var lastActivity: [String: Date] = [:]
+    private var replies = ReplyLedger()
     private var health = FormatHealth(source: "Claude Code")
     private let cache: ScanCache<State>?
+    /// The ledger (`book` or `replies`) changed since the last save. Offsets alone never make a save: lines that changed
+    /// nothing are simply read again after a relaunch, and add nothing again. So the saved file is always one snapshot,
+    /// its offsets never ahead of its ledger.
     private var dirty = false
+    /// When progress was last written, and whether that save was made part way through a scan.
+    private var lastSaved: Date?
+    private var savedPending = false
+    /// The modification time of the newest file not yet read: every figure dated after it is final. `.distantPast`
+    /// once a scan has read every file, `.distantFuture` before the first.
+    private(set) var finalSince = Date.distantFuture
+    /// Replies skipped in the most recent scan because another file had already counted them (for the bench).
+    private(set) var copiesSkipped = 0
+    /// Lines skipped in the most recent scan as older than the window, before parsing (for the bench and tests).
+    var oldLinesSkipped: Int { tail.skippedOld }
 
     struct State: Codable {
+        var format: Int
         var root: String
         var offsets: [String: UInt64]
         var book: UsageBook
-        var seen: [String: [String: TokenTotals]]
-        var lastActivity: [String: Date]
+        var replies: ReplyLedger
+        /// `finalSince` when saved during a scan; nil when every file had been read.
+        var pendingSince: Date?
     }
 
     init(root: URL = ClaudeUsageScanner.defaultRoot, cache: URL? = nil) {
-        // "assistant" too, so a record whose usage fields were renamed is still looked at (and counted as unreadable).
-        tail = JSONLTail(root: root, needles: ["\"output_tokens\"", "\"assistant\""])
+        // Every usage record has "output_tokens". An assistant record is looked at even without it, so one whose usage
+        // fields were renamed still counts as unreadable (the format warning) rather than as nothing; the spaced form too,
+        // so a change in how the JSON is written can't hide both. Plain "assistant" matched most lines of a transcript.
+        tail = JSONLTail(root: root, needles: [.init("\"output_tokens\""), .init("assistant\"", after: ["\"type\":\"", "\"type\": \""])])
+        tail.skipsOldLines = true
+        self.root = root
         self.cache = cache.map { ScanCache(url: $0) }
-        if let saved = self.cache?.load(), saved.root == root.path {
+        if let saved = self.cache?.load(), saved.format == Self.stateFormat, saved.root == root.path {
             tail.offsets = saved.offsets
             book = saved.book
-            seen = saved.seen
-            lastActivity = saved.lastActivity
+            replies = saved.replies
+            finalSince = saved.pendingSince ?? .distantPast
+            savedPending = saved.pendingSince != nil
         }
     }
 
     /// The ledger as of the last scan, so several accounts' usage can be added together.
     var currentBook: UsageBook { book }
-    var root: URL { tail.root }
+    let root: URL
 
-    func scan() -> UsageSummary {
-        guard tail.exists else { return .empty }
-        tail.scan { line in
-            guard let obj = line.json else { health.record(false, recent: line.recent); return }
-            switch ingest(obj, file: line.path) {
+    /// Reads what's new. A scan that runs long (the first, over 30 days of transcripts) calls `progress` about every
+    /// second with the figures so far, marked `scanning`, and saves its progress every few seconds, so quitting part way
+    /// resumes from there. Files are read newest first, so today's figures are final within the first moments.
+    /// Whether a full walk has finished since this scanner was made: until then a scan of only some files would miss what
+    /// changed while Dashbar wasn't running, so it walks everything instead.
+    private(set) var walkedAll = false
+
+    /// `only`: the transcripts a file event named (see `UsageRoutes`). Just those are read, without walking the folder,
+    /// once a full walk has run; an empty set reads nothing and only works the figures out again. Nil walks everything.
+    func scan(progress: ((UsageSummary) -> Void)? = nil, only: Set<String>? = nil) -> UsageSummary {
+        guard tail.exists else { finalSince = .distantPast; return .empty }
+        copiesSkipped = 0
+        let now = Date()
+        let handle: (JSONLTail.Line) -> Void = { [self] line in
+            // A reply in a file still being written stays open to growth for an hour from now, whatever time its line
+            // gives; in a file quiet for over an hour, an hour from that time.
+            let live = now.timeIntervalSince(line.modified) <= ReplyLedger.openFor
+            switch ingest(line.bytes, file: line.path, seen: live ? now : nil) {
             case .read: health.record(true, recent: line.recent)
             case .unreadable: health.record(false, recent: line.recent)
             case .notUsage: break
             }
         }
+        if let only, walkedAll {
+            guard !only.isEmpty else { return finish() }
+            tail.scan(only: only, handle)
+            return finish()
+        }
+        var lastProgress = Date(), lastSave = Date()
+        tail.scan(handle, afterFile: { [self] p in
+            // Closed after every file, saved or not, so what is in memory is always what a save would write: a scan
+            // resumed from any save goes on exactly as one never stopped would.
+            replies.close(now: Date())
+            guard let next = p.nextModified else { return }
+            finalSince = next
+            let now = Date()
+            if let progress, now.timeIntervalSince(lastProgress) >= progressEvery {
+                lastProgress = now
+                progress(summary(scanning: true))
+            }
+            if cache != nil, now.timeIntervalSince(lastSave) >= saveEvery {
+                lastSave = now
+                save(offsets: p.offsets, atMostEvery: 0)
+            }
+        })
+        walkedAll = true
+        return finish()
+    }
+
+    private func finish() -> UsageSummary {
+        finalSince = .distantPast
         let now = Date()
-        for path in tail.changed { lastActivity[path] = now; dirty = true }
-        // Messages in a file quiet for an hour are finished, so their de-dup entries can go.
-        let quiet = lastActivity.filter { now.timeIntervalSince($0.value) > 3_600 }.map(\.key)
-        for path in quiet { seen[path] = nil; lastActivity[path] = nil }
+        // A save made part way through says a scan is pending: replace it once the scan is done.
+        if savedPending { dirty = true }
+        replies.prune(now: now)
         book.prune(now: now)
+        return summary(scanning: false)
+    }
+
+    private func summary(scanning: Bool) -> UsageSummary {
         var s = book.summary(found: true)
         s.warning = health.warning
+        s.scanning = scanning
+        s.finalSince = scanning ? finalSince : nil
         return s
     }
 
-    /// Writes progress to disk if anything changed since the last save.
-    func save() {
+    /// How often the worker writes the ledger while transcripts keep changing. A crash loses at most this much
+    /// progress, which the next launch reads again from the logs (never counting anything twice).
+    static let saveInterval: TimeInterval = 300
+
+    /// Writes progress to disk if the ledger changed since the last save, and the last save is `atMostEvery` old (a first
+    /// save, and one replacing a save made part way through a scan, are never held back).
+    func save(atMostEvery interval: TimeInterval = 0) { save(offsets: tail.offsets, atMostEvery: interval) }
+
+    private func save(offsets: [String: UInt64], atMostEvery interval: TimeInterval) {
         guard dirty, let cache else { return }
-        cache.save(State(root: tail.root.path, offsets: tail.offsets, book: book, seen: seen, lastActivity: lastActivity))
+        if interval > 0, !savedPending, let lastSaved, Date().timeIntervalSince(lastSaved) < interval { return }
+        let pending = finalSince == .distantPast ? nil : finalSince
+        cache.save(State(format: Self.stateFormat, root: root.path, offsets: offsets, book: book, replies: replies,
+                         pendingSince: pending))
         dirty = false
+        lastSaved = Date()
+        savedPending = pending != nil
     }
 
     enum Ingest { case read, unreadable, notUsage }
 
-    /// `.read` when the line had the shape we expect (even if it's deliberately skipped), `.unreadable` for an
-    /// assistant record without readable usage, `.notUsage` for anything else that merely mentioned "assistant".
-    @discardableResult
-    private func ingest(_ obj: [String: Any], file: String) -> Ingest {
-        guard let msg = obj["message"] as? [String: Any], let u = msg["usage"] as? [String: Any] else {
-            return obj["type"] as? String == "assistant" ? .unreadable : .notUsage
+    /// The fields of a transcript line that usage needs, and nothing else: message text and tool payloads are never
+    /// decoded. Every field is optional and read leniently, as a dictionary lookup would be, so one odd field never
+    /// costs the rest; only a line that isn't a JSON object fails, and counts against the format.
+    private struct Record: Decodable {
+        var type: String?
+        var timestamp: String?
+        var requestId: String?
+        var cwd: String?
+        var sessionId: String?
+        var isSidechain: Bool?
+        var message: Message?
+
+        struct Message: Decodable {
+            var id: String?
+            var model: String?
+            var usage: Usage?
+            init(from d: Decoder) throws {
+                let c = try d.container(keyedBy: CodingKeys.self)
+                id = try? c.decodeIfPresent(String.self, forKey: .id)
+                model = try? c.decodeIfPresent(String.self, forKey: .model)
+                usage = try? c.decodeIfPresent(Usage.self, forKey: .usage)
+            }
+            enum CodingKeys: String, CodingKey { case id, model, usage }
         }
-        guard obj["type"] as? String == "assistant",
-              let ts = obj["timestamp"] as? String, let date = Date.fromISO(ts) else { return .read }
-        let model = msg["model"] as? String ?? "unknown"
+
+        struct Usage: Decodable {
+            var input = 0, output = 0, cacheRead = 0, cacheWrite = 0, oneHour = 0
+            var speed: String?, geo: String?
+            /// `output_tokens` is there and a number: every usage record has it, so without it the fields were renamed.
+            var readable = false
+            init(from d: Decoder) throws {
+                let c = try d.container(keyedBy: CodingKeys.self)
+                func int(_ k: CodingKeys) -> Int { ((try? c.decodeIfPresent(Int.self, forKey: k)) ?? nil) ?? 0 }
+                let out = (try? c.decodeIfPresent(Int.self, forKey: .output_tokens)) ?? nil
+                readable = out != nil
+                input = int(.input_tokens); output = out ?? 0
+                cacheRead = int(.cache_read_input_tokens); cacheWrite = int(.cache_creation_input_tokens)
+                oneHour = ((try? c.decodeIfPresent(CacheCreation.self, forKey: .cache_creation)) ?? nil)?.oneHour ?? 0
+                speed = (try? c.decodeIfPresent(String.self, forKey: .speed)) ?? nil
+                geo = (try? c.decodeIfPresent(String.self, forKey: .inference_geo)) ?? nil
+            }
+            enum CodingKeys: String, CodingKey {
+                case input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens, cache_creation, speed,
+                     inference_geo
+            }
+        }
+
+        struct CacheCreation: Decodable {
+            var oneHour = 0
+            init(from d: Decoder) throws {
+                let c = try d.container(keyedBy: CodingKeys.self)
+                oneHour = ((try? c.decodeIfPresent(Int.self, forKey: .ephemeral_1h_input_tokens)) ?? nil) ?? 0
+            }
+            enum CodingKeys: String, CodingKey { case ephemeral_1h_input_tokens }
+        }
+
+        init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            func str(_ k: CodingKeys) -> String? { (try? c.decodeIfPresent(String.self, forKey: k)) ?? nil }
+            type = str(.type); timestamp = str(.timestamp); requestId = str(.requestId)
+            cwd = str(.cwd); sessionId = str(.sessionId)
+            isSidechain = (try? c.decodeIfPresent(Bool.self, forKey: .isSidechain)) ?? nil
+            message = (try? c.decodeIfPresent(Message.self, forKey: .message)) ?? nil
+        }
+        enum CodingKeys: String, CodingKey { case type, timestamp, requestId, cwd, sessionId, isSidechain, message }
+    }
+
+    private let decoder = JSONDecoder()
+    /// Display names already worked out, by working folder and by model id: a scan sees the same few thousands of times.
+    private var projectNames: [String: String] = [:]
+    private var modelNames: [String: String] = [:]
+
+    private func projectName(_ cwd: String) -> String {
+        if let name = projectNames[cwd] { return name }
+        let name = Fmt.project(fromCwd: cwd)
+        projectNames[cwd] = name
+        return name
+    }
+
+    private func modelName(_ id: String) -> String {
+        if let name = modelNames[id] { return name }
+        let name = Fmt.model(id)
+        modelNames[id] = name
+        return name
+    }
+
+    /// A transcript timestamp. Claude Code writes "2026-11-14T10:22:33.123Z"; that shape is read by arithmetic, as
+    /// `ISO8601DateFormatter` was most of a first scan's time. Any other shape goes to `Date.fromISO`, as before.
+    static func date(_ s: String) -> Date? {
+        var s = s
+        let fast: Date?? = s.withUTF8 { b -> Date?? in
+            // "YYYY-MM-DDTHH:MM:SSZ" or with exactly three fraction digits before the Z.
+            guard b.count == 20 || b.count == 24, b[4] == 0x2D, b[7] == 0x2D, b[10] == 0x54, b[13] == 0x3A, b[16] == 0x3A,
+                  b[b.count - 1] == 0x5A, b.count == 20 || b[19] == 0x2E else { return .none }
+            func num(_ from: Int, _ len: Int) -> Int? {
+                var v = 0
+                for i in from..<(from + len) {
+                    let d = Int(b[i]) - 48
+                    guard d >= 0 && d <= 9 else { return nil }
+                    v = v * 10 + d
+                }
+                return v
+            }
+            guard let y = num(0, 4), let mo = num(5, 2), let d = num(8, 2), let h = num(11, 2), let mi = num(14, 2),
+                  let sec = num(17, 2), let ms = b.count == 24 ? num(20, 3) : 0 else { return .none }
+            let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+            let monthDays = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+            guard (1...12).contains(mo), d >= 1, d <= monthDays[mo - 1], h < 24, mi < 60, sec < 60 else { return .none }
+            // Days since 1970-01-01 (Howard Hinnant's days_from_civil).
+            let yy = mo <= 2 ? y - 1 : y
+            let era = (yy >= 0 ? yy : yy - 399) / 400
+            let yoe = yy - era * 400
+            let doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1
+            let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+            let seconds = Double(days * 86_400 + h * 3_600 + mi * 60 + sec) + Double(ms) / 1_000
+            return .some(Date(timeIntervalSince1970: seconds))
+        }
+        if case .some(let date) = fast { return date }
+        return Date.fromISO(s)
+    }
+
+    /// `.read` when the line had the shape we expect (even if it's deliberately skipped), `.unreadable` for an
+    /// assistant record without readable usage (or a line that isn't JSON at all), `.notUsage` for anything else that
+    /// merely matched a needle.
+    /// `seen`: when the line was read, if its file may still be written (see `ReplyLedger.count`).
+    private func ingest(_ bytes: Data, file: String, seen: Date?) -> Ingest {
+        guard let r = try? decoder.decode(Record.self, from: bytes) else { return .unreadable }
+        guard let msg = r.message, let u = msg.usage else {
+            return r.type == "assistant" ? .unreadable : .notUsage
+        }
+        guard r.type == "assistant" else { return .read }
+        let model = msg.model ?? "unknown"
+        // Synthetic replies (an interruption, an API error) cost nothing, and their usage may be empty.
         if model == "<synthetic>" { return .read }
+        // An assistant record whose usage fields or timestamp were renamed or reshaped is a format change, never a zero.
+        guard u.readable, let ts = r.timestamp, let date = Self.date(ts) else { return .unreadable }
 
-        let t = TokenTotals(input: u["input_tokens"] as? Int ?? 0,
-                            output: u["output_tokens"] as? Int ?? 0,
-                            cacheRead: u["cache_read_input_tokens"] as? Int ?? 0,
-                            cacheWrite: u["cache_creation_input_tokens"] as? Int ?? 0,
-                            messages: 1)
-        let key = "\(msg["id"] as? String ?? UUID().uuidString)|\(obj["requestId"] as? String ?? "")"
-        let old = seen[file]?[key] ?? TokenTotals()
-        let delta = t.growth(since: old)
-        seen[file, default: [:]][key] = t.fieldMax(old)
+        let t = TokenTotals(input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite, messages: 1)
+        // The same reply is written once per content block, usage growing as it streams, and again into a new file when
+        // a session is resumed or forked: it counts once, at the largest usage seen.
+        let delta: TokenTotals
+        if let id = msg.id {
+            let counted = replies.count(t, key: "\(id)|\(r.requestId ?? "")", at: date, seen: seen)
+            if counted.copy { copiesSkipped += 1; return .read }
+            delta = counted.delta
+        } else {
+            delta = t   // no id to know it by: counted as it comes, as before
+        }
+        guard delta != TokenTotals() else { return .read }   // nothing new: the ledger is unchanged
+        dirty = true
 
-        let project = (obj["cwd"] as? String).map(Fmt.project(fromCwd:)) ?? "unknown"
+        let project = r.cwd.map(projectName) ?? "unknown"
         // Price the new tokens: the 1-hour share of cache writes, the whole prompt for long-context tiers,
         // fast mode and US-only inference all come from the same usage record.
-        let oneHour = (u["cache_creation"] as? [String: Any])?["ephemeral_1h_input_tokens"] as? Int ?? 0
         let cost = Pricing.cost(delta, model: model, promptTokens: t.input + t.cacheRead + t.cacheWrite,
-                                oneHourShare: t.cacheWrite > 0 ? Double(oneHour) / Double(t.cacheWrite) : 0,
-                                fast: u["speed"] as? String == "fast", usOnly: u["inference_geo"] as? String == "us")
+                                oneHourShare: t.cacheWrite > 0 ? Double(u.oneHour) / Double(t.cacheWrite) : 0,
+                                fast: u.speed == "fast", usOnly: u.geo == "us")
         // A subagent's records sit in `<sessionId>/subagents/agent-<id>.jsonl`, apart from the main transcript, so each
         // reply is counted once: in the project its own working folder belongs to.
-        let subagent = obj["isSidechain"] as? Bool == true || file.contains("/subagents/")
-        book.add(delta, at: date, model: Fmt.model(model), project: project, session: obj["sessionId"] as? String, cost: cost,
+        let subagent = r.isSidechain == true || file.contains("/subagents/")
+        book.add(delta, at: date, model: modelName(model), project: project, session: r.sessionId, cost: cost,
                  subagent: subagent)
         return .read
+    }
+}
+
+/// Which Claude Code replies have been counted, across every file of one account, for as long as the ledger keeps days.
+/// Claude Code writes a reply once per content block, and copies earlier replies into a new transcript when a session
+/// is resumed or forked; each must count once. Kept small: an 8-byte hash per reply, plus the full usage only for replies
+/// still being written.
+struct ReplyLedger: Codable, Equatable {
+    /// Replies still open to growth, by key hash: their largest usage so far, and when they close (see `count`).
+    private(set) var open: [UInt64: Open] = [:]
+    /// Every reply counted in the window, by key hash, with its UTC day (days since 1970), for pruning.
+    private(set) var counted: [UInt64: Int32] = [:]
+
+    struct Open: Codable, Equatable {
+        var totals: TokenTotals
+        var at: Date
+    }
+
+    /// How long a reply stays open to growth after its latest line. Content blocks follow within moments.
+    static let openFor: TimeInterval = 3_600
+    /// Days a counted reply is remembered: as long as `JSONLTail` reads a line (`windowDays + oldLineMarginDays`), so a
+    /// copy of any reply still in the ledger is always recognised.
+    static let keepDays = 30 + JSONLTail.oldLineMarginDays
+
+    /// The usage this line adds: all of it for a new reply, any growth for one still open, nothing for one counted
+    /// before (a copy in another file, or a file read again after it was rewritten).
+    /// `copy` is true when the reply was closed and counted already.
+    /// `date` is the line's own time; `seen`, when the line was read, given for a file that may still be written. A reply
+    /// stays open for an hour after the later of the two, so a later line of it still adds its growth however old the
+    /// time written in it. Replies read from files quiet for hours close an hour after their own time, which keeps the
+    /// open set (saved with full usage) to the last hour's replies.
+    mutating func count(_ t: TokenTotals, key: String, at date: Date, seen: Date? = nil) -> (delta: TokenTotals, copy: Bool) {
+        let h = Self.hash(key)
+        let closesFrom = max(date, seen ?? date)
+        if var o = open[h] {
+            let delta = t.growth(since: o.totals)
+            o.totals = t.fieldMax(o.totals)
+            o.at = max(o.at, closesFrom)
+            open[h] = o
+            return (delta, false)
+        }
+        if counted[h] != nil { return (TokenTotals(), true) }
+        open[h] = Open(totals: t, at: closesFrom)
+        counted[h] = Self.day(date)
+        return (t, false)
+    }
+
+    /// Closes replies whose hour is up.
+    mutating func close(now: Date = Date()) {
+        if open.values.contains(where: { now.timeIntervalSince($0.at) > Self.openFor }) {
+            open = open.filter { now.timeIntervalSince($0.value.at) <= Self.openFor }
+        }
+    }
+
+    /// Closes replies whose hour is up, and forgets ones older than the window.
+    mutating func prune(now: Date = Date()) {
+        close(now: now)
+        let first = Self.day(now) - Int32(Self.keepDays)
+        if counted.values.contains(where: { $0 < first }) { counted = counted.filter { $0.value >= first } }
+    }
+
+    static func day(_ date: Date) -> Int32 { Int32(clamping: Int((date.timeIntervalSince1970 / 86_400).rounded(.down))) }
+
+    /// FNV-1a, 64 bits: stable between launches, unlike `Hasher`. A collision (about one in 10^9 at 100,000 replies)
+    /// would drop one reply.
+    static func hash(_ key: String) -> UInt64 {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for b in key.utf8 { h = (h ^ UInt64(b)) &* 0x0000_0100_0000_01b3 }
+        return h
+    }
+
+    // Saved compactly: per day, the hashes packed into base64; open replies as a short list.
+    private enum CodingKeys: String, CodingKey { case open, counted }
+    private struct OpenEntry: Codable { var hash: String; var totals: TokenTotals; var at: Date }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        for e in try c.decode([OpenEntry].self, forKey: .open) {
+            if let h = UInt64(e.hash, radix: 16) { open[h] = Open(totals: e.totals, at: e.at) }
+        }
+        for (dayText, packed) in try c.decode([String: String].self, forKey: .counted) {
+            guard let day = Int32(dayText), let data = Data(base64Encoded: packed) else { continue }
+            data.withUnsafeBytes { raw in
+                for i in 0..<(raw.count / 8) {
+                    counted[UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: i * 8, as: UInt64.self))] = day
+                }
+            }
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(open.map { OpenEntry(hash: String($0.key, radix: 16), totals: $0.value.totals, at: $0.value.at) },
+                     forKey: .open)
+        var byDay: [Int32: [UInt64]] = [:]
+        for (h, d) in counted { byDay[d, default: []].append(h.littleEndian) }
+        let packed = Dictionary(uniqueKeysWithValues: byDay.map { day, hashes in
+            (String(day), hashes.withUnsafeBufferPointer { Data(buffer: $0) }.base64EncodedString())
+        })
+        try c.encode(packed, forKey: .counted)
     }
 }
 
@@ -557,8 +1055,10 @@ extension RateLimit {
         return expectedPercent(now: now)
     }
 
-    /// Projects the current rate to the reset. Nil when too little of the window has passed to tell.
+    /// Projects the current rate to the reset. Nil when too little of the window has passed to tell, or when the reset
+    /// has passed: the reading is from a window that has ended, so it says nothing about this one (not "used up").
     func pace(now: Date = Date()) -> Pace? {
+        if let resetsAt, resetsAt <= now { return nil }
         if usedPercent >= 100 { return .usedUp }
         guard let expected = expectedPercent(now: now), expected >= 5,
               let window, let resetsAt else { return nil }
@@ -632,13 +1132,25 @@ final class CodexUsageScanner {
     var currentBook: UsageBook { book }
     var root: URL { tail.root }
 
-    func scan() -> UsageSummary {
+    /// Whether a full walk has finished since this scanner was made (see `ClaudeUsageScanner.walkedAll`).
+    private(set) var walkedAll = false
+
+    /// `only`: the rollouts a file event named, read without walking the folder once a full walk has run (an empty set
+    /// reads nothing). Nil walks everything.
+    func scan(only: Set<String>? = nil) -> UsageSummary {
         guard tail.exists else { return .empty }
-        tail.scan { line in
+        let handle: (JSONLTail.Line) -> Void = { [self] line in
             guard let obj = line.json else { health.record(false, recent: line.recent); return }
             ingest(line.path, obj, recent: line.recent)
         }
-        if !tail.changed.isEmpty { dirty = true }
+        var read = true
+        if let only, walkedAll {
+            if only.isEmpty { read = false } else { tail.scan(only: only, handle) }
+        } else {
+            tail.scan(handle)
+            walkedAll = true
+        }
+        if read, !tail.changed.isEmpty { dirty = true }
         // Keep per-file context only for files still in the scan window.
         fileCtx = fileCtx.filter { tail.offsets[$0.key] != nil }
         book.prune()

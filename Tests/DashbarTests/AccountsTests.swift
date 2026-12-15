@@ -28,6 +28,35 @@ import Testing
         #expect(codex.map(\.label) == ["Default", "Codex work"])
     }
 
+    @Test func oneFolderReachedByTwoPathsIsOneAccount() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let fm = FileManager.default
+        // ~/.claude is a link to ~/.config/claude (dotfiles), and the user adds the latter, or another link to it.
+        let real = try fx.dir("home/.config/claude")
+        let home = fx.root.appendingPathComponent("home")
+        try fm.createSymbolicLink(atPath: home.appendingPathComponent(".claude").path, withDestinationPath: ".config/claude")
+        try fm.createSymbolicLink(at: fx.root.appendingPathComponent("alias"), withDestinationURL: real)
+        let work = try fx.dir("home/.claude-work")
+        let saved = [AgentAccount(kind: .claude, path: real.path, label: "Mine"),
+                     AgentAccount(kind: .claude, path: fx.root.appendingPathComponent("alias").path + "/", label: ""),
+                     AgentAccount(kind: .claude, path: work.path, label: "")]
+        let accounts = AgentAccounts.resolve(.claude, saved: saved, environment: [:], home: home)
+        // The default keeps the path as it is spelled, and takes the name saved under the other path.
+        #expect(accounts.map(\.path) == [home.appendingPathComponent(".claude").path, work.path])
+        #expect(accounts.map(\.label) == ["Mine", "Work"])
+        #expect(accounts.map(\.isDefault) == [true, false])
+
+        // The same through CLAUDE_CONFIG_DIR naming the real folder and the account saved as the link.
+        let viaEnv = AgentAccounts.resolve(.claude, saved: [AgentAccount(kind: .claude, path: home.appendingPathComponent(".claude").path, label: "")],
+                                           environment: ["CLAUDE_CONFIG_DIR": real.path], home: home)
+        #expect(viaEnv.map(\.path) == [real.path])
+        // Folders that don't exist are still told apart by their spelling.
+        let missing = AgentAccounts.resolve(.claude, saved: [AgentAccount(kind: .claude, path: "/nowhere/a", label: ""),
+                                                            AgentAccount(kind: .claude, path: "/nowhere/b", label: "")],
+                                            environment: [:], home: home)
+        #expect(missing.count == 3)
+    }
+
     @Test func theEnvironmentVariablePicksTheDefaultFolder() {
         let env = ["CLAUDE_CONFIG_DIR": "/Users/x/.claude-p", "CODEX_HOME": "/tmp/codex"]
         #expect(AgentAccounts.defaultPath(.claude, environment: env, home: home) == "/Users/x/.claude-p")

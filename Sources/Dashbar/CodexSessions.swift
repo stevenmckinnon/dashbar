@@ -183,11 +183,19 @@ final class CodexCollector {
         var process: Process
     }
 
-    static func processes() -> [Process] {
-        Proc.allPIDs().compactMap { pid in
-            guard let path = Proc.path(pid), CodexSessions.isCodex(executable: path) else { return nil }
+    /// Codex's processes in the refresh's process list. Only this user's processes named like Codex are looked at (another user's open
+    /// files, folder and command line can't be read, so one could never be paired with a session), and each one's
+    /// executable path and command line come from the snapshot's cache, so only processes new since the last refresh
+    /// are asked about.
+    static func processes(_ snapshot: ProcessSnapshot = .take()) -> [Process] {
+        snapshot.entries.compactMap { e in
+            let pid = e.pid
+            // A process's name is its executable's file name (cut to 32 characters), so every Codex binary's starts
+            // "codex": only those are asked for their path, which then decides.
+            guard e.started != nil, e.name.hasPrefix("codex"), let path = snapshot.path(pid),
+                  CodexSessions.isCodex(executable: path) else { return nil }
             let files = Proc.openFiles(pid).filter(CodexSessions.isRollout)
-            let isDaemon = Proc.commandLine(pid)?.contains(" --managed-daemon") ?? false
+            let isDaemon = snapshot.commandLine(pid)?.contains(" --managed-daemon") ?? false
             return Process(pid: pid, openFiles: files, cwd: !isDaemon && files.isEmpty ? Proc.cwd(pid) : nil, isDaemon: isDaemon)
         }
     }

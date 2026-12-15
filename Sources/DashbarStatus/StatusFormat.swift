@@ -93,10 +93,28 @@ public struct StatusFormat {
 
     static func percent(_ value: Double) -> String { "\(Int(max(0, value).rounded()))%" }
 
+    /// "Work", "Personal and Work", "A, B and C".
+    static func list(_ items: [String]) -> String {
+        guard items.count > 1 else { return items.first ?? "" }
+        return items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1]
+    }
+
+    // MARK: Setting up
+
+    /// What to do in the app when Claude's plan limits aren't set up (`StatusSnapshot.notSetUp`), in its own names.
+    static let claudeSetUp = "To read Claude's plan limits, open Dashbar's Settings → Integrations and press Add to Status Line under "
+        + "Claude Code; they show after Claude Code's next reply."
+
+    /// The same, said beside other tools' limits.
+    static let claudeNotRead = "Claude's plan limits aren't read: to add them, press Add to Status Line in Dashbar's "
+        + "Settings → Integrations."
+
     // MARK: dashbar line
 
     /// One short line: who needs you, how many are working, and the tightest plan limit.
     /// `⚠ 1 needs you · 2 working · Claude 5h 55%`, or with `ascii`: `! 1 needs you | 2 working | Claude 5h 55%`.
+    /// A figure kept from an earlier reading ends `(old)`; a tool whose reading failed shows as `Claude: no reading`
+    /// rather than dropping out, so a lower figure never stands in for it unmarked.
     public func line(_ snapshot: StatusSnapshot, ascii: Bool = false) -> String {
         var parts: [String] = []
         let needs = snapshot.sessions.filter(\.state.needsYou).count
@@ -108,7 +126,11 @@ public struct StatusFormat {
             var text = "\(Self.owner(top.group.provider, account: top.group.account, in: snapshot)) \(Self.shortWindow(top.limit)) "
                 + Self.percent(top.limit.usedPercent)
             if top.limit.pace?.atRisk == true { text += ascii ? " (!)" : " ↑" }
+            if top.group.stale { text += " (old)" }
             parts.append(text)
+        }
+        for group in snapshot.limits where group.problem != nil {
+            parts.append("\(Self.owner(group.provider, account: group.account, in: snapshot)): no reading")
         }
         if snapshot.app.paused { parts.append("paused") }
         return parts.joined(separator: ascii ? " | " : " · ")
@@ -188,7 +210,7 @@ public struct StatusFormat {
             switch l.pace {
             case .runsOut?: if let at = l.runsOutAt { parts.append("runs out about " + clock(at, withDay: false)) }
             case .usedUp?: parts.append("used up")
-            default: break
+            default: if let at = l.atReset { parts.append("about \(Self.percent(at)) used at reset") }
             }
             if ranked.group.stale, let at = ranked.group.readAt { parts.append("kept from " + clock(at, withDay: true)) }
             // Today's share holds for the day it was worked out on only.
@@ -207,6 +229,10 @@ public struct StatusFormat {
             for l in group.limits where l.hasReset(now: now) {
                 rows.append(("\(name) \(l.label)", "reset since the last reading"))
             }
+        }
+        // Claude in use with its limits not set up: what to press, as the panel's note says.
+        if snapshot.needsSetUp("claude"), !snapshot.limits.contains(where: { $0.provider == "claude" }) {
+            rows.append(("Claude", "not set up: Settings → Integrations → Add to Status Line"))
         }
         return rows
     }

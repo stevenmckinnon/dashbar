@@ -78,11 +78,32 @@ import SwiftUI
         #expect(OverviewRules.group(of: w, now: now) == .idle)
     }
 
-    @Test func orderWithinAGroupIsTheOrderTheyCameIn() {
+    @Test func workingKeepsItsOrderAndIdleFollowsItsIdleTime() {
         let ws = [workspace("zeta", "busy", minutesAgo: 1), workspace("alpha", "busy", minutesAgo: 30),
                   workspace("mid", "idle", minutesAgo: 90), workspace("beta", "busy", minutesAgo: 5),
-                  workspace("aaa", "idle", minutesAgo: 60)]
-        #expect(grouped(ws) == ["Working": ["zeta", "alpha", "beta"], "Idle": ["mid", "aaa"]])
+                  workspace("aaa", "idle", minutesAgo: 60), workspace("old", "idle", minutesAgo: 170),
+                  workspace("new", "idle", minutesAgo: 32)]
+        // Working keeps the order they came in; Idle runs most recently idle first, as its "idle for" column grows.
+        #expect(grouped(ws) == ["Working": ["zeta", "alpha", "beta"], "Idle": ["new", "aaa", "mid", "old"]])
+        // The same order whatever order they come in, and on the next refresh (every idle time grows alike).
+        #expect(grouped(Array(ws.reversed()))["Idle"] == grouped(ws)["Idle"])
+        let later = OverviewRules.groups(ws, now: now.addingTimeInterval(600))
+        #expect(later.first { $0.group == .idle }?.workspaces.map(\.name)
+                == ["new", "aaa", "mid", "old"])
+    }
+
+    @Test func idleTiesGoByFolderAndServerOnlyRowsGoLast() {
+        var server = Listener(pid: 2, port: 3000, command: "node", address: "127.0.0.1")
+        server.isDev = true
+        let servers = Workspace(root: "/tmp/demo/a-servers", servers: [server])
+        let ws = [workspace("zed", "idle", minutesAgo: 60), servers, workspace("bee", "idle", minutesAgo: 60)]
+        let idle = OverviewRules.groups(ws, now: now).first { $0.group == .idle }?.workspaces.map(\.root)
+        #expect(idle == ["/tmp/demo/bee", "/tmp/demo/zed", "/tmp/demo/a-servers"])
+    }
+
+    @Test func justFinishedRunsMostRecentFirst() {
+        let ws = [workspace("first", "idle", minutesAgo: 8), workspace("second", "idle", minutesAgo: 2)]
+        #expect(grouped(ws) == ["Just finished": ["second", "first"]])
     }
 
     @Test func aCardListsThreeSessionsWaitingFirstAndEverySessionWithAPrompt() {

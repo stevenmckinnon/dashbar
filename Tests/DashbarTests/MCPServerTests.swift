@@ -230,23 +230,49 @@ import Testing
         #expect(structured == expected)
     }
 
-    @Test func notRunningIsAToolError() throws {
+    /// Dashbar not running, never run or its file unreadable: status is a tool error (there's no status to give), while
+    /// check and wait still answer cant-tell, as their output schema promises, under both protocol eras.
+    @Test func withoutDashbarCheckAndWaitCantTell() throws {
         try save()
         defer { try? FileManager.default.removeItem(at: home) }
+        let notRunning = "Dashbar isn't running, so there's nothing current to show (last update 1m ago). Open Dashbar and try again."
         let s = Session(home: home, running: false)
         s.call(1, "status")
         s.call(2, "check")
         s.call(3, "wait", ["until": "idle"])
-        for id in 1...3 {
+        s.call(4, "wait", ["until": "limit", "limit": "claude/5h", "below": 50])
+        let status = try #require(s.tool(1))
+        #expect(status.isError && status.text == notRunning)
+        #expect(s.result(1)?["structuredContent"] == nil)
+        for id in 2...4 {
             let tool = try #require(s.tool(id))
-            #expect(tool.isError)
-            #expect(tool.text == "Dashbar isn't running, so there's nothing current to show (last update 1m ago). Open Dashbar and try again.")
-            #expect(s.result(id)?["structuredContent"] == nil)
+            #expect(!tool.isError, "\(id)")
+            #expect(tool.result == "cant-tell", "\(id)")
+            #expect(tool.text == notRunning, "\(id)")
+            #expect((s.result(id)?["structuredContent"] as? [String: Any])?["message"] as? String == notRunning)
         }
+        let meta: [String: Any] = ["io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                                   "io.modelcontextprotocol/clientCapabilities": [:]]
+        s.request(5, "tools/call", ["name": "check", "arguments": [:], "_meta": meta])
+        #expect(s.tool(5)?.result == "cant-tell")
+        #expect(s.result(5)?["resultType"] as? String == "complete")
+
         let missing = Session(home: home.appendingPathComponent("nothing"))
-        missing.call(4, "status")
-        #expect(missing.tool(4)?.isError == true)
-        #expect(missing.tool(4)?.text.contains("hasn't saved a status yet") == true)
+        missing.call(6, "status")
+        #expect(missing.tool(6)?.isError == true)
+        #expect(missing.tool(6)?.text.contains("hasn't saved a status yet") == true)
+        missing.call(7, "check")
+        #expect(missing.tool(7)?.result == "cant-tell")
+        #expect(missing.tool(7)?.text.contains("hasn't saved a status yet") == true)
+        missing.call(8, "wait", ["until": "reset", "limit": "claude/5h"])
+        #expect(missing.tool(8)?.result == "cant-tell")
+
+        let url = StatusSnapshot.fileURL(appName: "Dashbar", home: home)
+        try Data("not json".utf8).write(to: url)
+        let unreadable = Session(home: home)
+        unreadable.call(9, "check")
+        #expect(unreadable.tool(9)?.result == "cant-tell")
+        #expect(unreadable.tool(9)?.text.hasPrefix("Can't read ") == true)
     }
 
     // MARK: check
@@ -260,13 +286,13 @@ import Testing
         s.call(1, "check")
         #expect(s.tool(1)?.result == "room")
         #expect(s.tool(1)?.text == MCPServer.words(command(["check"]).stdout))
-        #expect(s.tool(1)?.text == "There's room: the tightest limit is Claude 5-hour at 55%.")
+        #expect(s.tool(1)?.text.hasPrefix("There's room: the tightest limit is Claude 5-hour at 55%. It's on course to be about 97% used at reset") == true)
 
         s.call(2, "check", ["limit": "claude/5h", "needs": 50])
         let notEnough = try #require(s.tool(2))
         #expect(notEnough.result == "not-enough" && !notEnough.isError)
         #expect(notEnough.text == MCPServer.words(command(["check", "claude/5h", "--needs", "50"]).stdout))
-        #expect(notEnough.text.hasPrefix("Claude 5-hour at 55%: 45% left"))
+        #expect(notEnough.text.hasPrefix("Claude 5-hour at 55%: 45% left, less than the 50% asked for"))
         #expect((s.result(2)?["structuredContent"] as? [String: Any])?["message"] as? String == notEnough.text)
 
         s.call(3, "check", ["limit": "nope"])

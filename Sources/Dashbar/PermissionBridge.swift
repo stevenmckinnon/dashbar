@@ -727,9 +727,10 @@ extension PermissionRequest {
         let first = Dictionary(requests.map { ($0.sessionId, $0) }, uniquingKeysWith: { $0.created <= $1.created ? $0 : $1 })
         return sessions.map { s in
             guard let r = first[s.id], !(s.isWaiting && s.waitingFor == "permission prompt") else { return s }
+            // Everything else carries over: `startedAt` keeps an earlier run's subagents hidden.
             return LiveSession(id: s.id, pid: s.pid, name: s.name, cwd: s.cwd, status: "waiting", since: r.created,
                                entrypoint: s.entrypoint, root: s.root, waitingFor: "permission prompt",
-                               account: s.account, configDir: s.configDir)
+                               account: s.account, configDir: s.configDir, startedAt: s.startedAt, agent: s.agent)
         }
         .sorted { ($0.urgency, $1.since) < ($1.urgency, $0.since) }
     }

@@ -169,9 +169,9 @@ Working
 Idle
   docs-site  Claude · 1h 35m
 Plan limits
-  Claude 5-hour  55% · resets in 2h 11m
-  Claude Weekly  38% · resets Thu 06:02
-  Codex Weekly   34% · resets Thu 20:26
+  Claude 5-hour  55% · resets in 2h 11m · about 98% used at reset
+  Claude Weekly  38% · resets Thu 06:02 · about 76% used at reset
+  Codex Weekly   34% · resets Thu 20:26 · about 82% used at reset
 Today
   Claude 152.7M tokens · Codex 9.5M tokens
 Servers
@@ -182,24 +182,34 @@ $ dashbar line
 ```
 
 - `dashbar` or `dashbar status`: agents that need you, agents working and idle, every plan limit (the one closest to
-  running out first, with its pace), today's tokens and dev servers. It follows the panel: an account is named only
-  when more than one is in use, a long list of limits leaves out its rows at 0% (and says how many), tools with no
-  tokens today are left out, and servers are listed one per process, as on the Servers tab.
+  running out first, with its pace: when it runs out, or about how much will be used at reset), today's tokens and dev
+  servers. It follows the panel: an account is named only when more than one is in use, a long list of limits leaves
+  out its rows at 0% (and says how many), tools with no tokens today are left out, and servers are listed one per
+  process, as on the Servers tab. If Claude Code is in use but its plan limits aren't set up, it says what to press.
 - `dashbar line`: one line for a status bar or prompt. Add `--ascii` where `⚠` and `·` don't draw (it prints
-  `! 1 needs you | 1 working | Claude 5h 55%`). An arrow (`↑`, or `(!)`) after a limit means it's on course to run out.
-- `dashbar status --json`: the same status as JSON, with each limit's pace worked out when you ask, and for weekly
-  limits today's share (`todayShare`) and what today has used (`usedToday`).
+  `! 1 needs you | 1 working | Claude 5h 55%`). An arrow (`↑`, or `(!)`) after a limit means it's on course to run out,
+  and `(old)` that the figure is kept from an earlier reading. A tool whose reading failed shows as
+  `Claude: no reading` rather than dropping out (`dashbar status` says why).
+- `dashbar status --json`: the same status as JSON, with each limit's pace worked out when you ask, about how much will
+  be used at reset while it's on course (`atReset`), and for weekly limits today's share (`todayShare`) and what today
+  has used (`usedToday`).
 - `dashbar check [<limit>]`: whether there's room for heavy work, as an exit code. `0` if no chosen limit is on course
   to run out, used up or within `--needs` points of full (10 by default, so 90% used is too much), `1` if one is, with a
-  line for each saying why and when it resets, `5` if Dashbar can't tell (a reading that's old or failed, updates
-  paused, or no such limit). A limit is a provider (`claude`, `codex`, `antigravity`) or a provider and window
-  (`claude/5h`, `claude/weekly`); with none, every limit counts. Only the main account is read unless `--account`
-  names another.
+  line for each saying why (and, with `--needs`, that it's short of what was asked for) and when it resets, `5` if
+  Dashbar can't tell (limits not set up, a reading that's old or failed, updates paused, or no such limit; it says what
+  to do). A limit is a provider (`claude`, `codex`, `antigravity`) or a provider and window (`claude/5h`,
+  `claude/weekly`); with none, every limit counts. Every account's limits count unless `--account` names one, so an
+  agent that doesn't know which account it runs under is never told there's room when one account is short; with more
+  than one account, the answer says which were read. A "There's room" answer also says when a limit is on course to be
+  90% or more used at reset.
 - `dashbar wait reset <limit>`, `dashbar wait limit <limit> --below <percent>` and `dashbar wait idle [--folder <path>]`:
   wait, printing nothing, until that limit's window has reset, every chosen limit is below the percentage, or no agent
   is working (in that folder). Then it prints one line and exits `0`. `--timeout` (`90`, `30m`, `2h`) gives up with
-  exit `1`. A wait reads the same status file every 3 seconds, and stops at once if Dashbar quits. `wait idle` counts
-  every agent, including one that runs it.
+  exit `1`. A wait reads the same status file every 3 seconds, and stops at once if Dashbar quits. `wait limit` counts
+  every account's limits, as `check` does; `wait reset` waits for one limit, so with more than one account it needs
+  `--account`. `wait idle` counts every agent, including one that runs it; if it gives up, it says how many are still
+  working and with which tools.
+- `dashbar <command> --help` shows that command's usage and options; `dashbar --help` shows them all.
 - `--local` reads a local build (Dashbar Local) instead of the release; without it, the release is read if it's
   running, otherwise the local build.
 
@@ -257,7 +267,8 @@ Status Line again: the bridge runs your status line after saving the limits, so 
 find tools more readily than commands. Its three read-only tools are the commands above: `status` (the same JSON as
 `dashbar status --json`), `check` (answers `room`, `not-enough` or `cant-tell`, with the same words) and `wait` (for a
 reset, a limit or idle agents; it gives up after 50 seconds by default, at most 600, so the agent calls it again to keep
-waiting). It runs only while the agent that started it is talking to it, over standard input and output: no network and
+waiting). `check` and `wait` always answer with one of their words, even when Dashbar isn't running (`cant-tell`, saying
+why). It runs only while the agent that started it is talking to it, over standard input and output: no network and
 no listening port, and like the command it reads only the status file. Add it to your agent's MCP servers with the
 command `dashbar` and the argument `mcp` (or the full path to the command inside `Dashbar.app` if `dashbar` isn't on
 the agent's `PATH`):

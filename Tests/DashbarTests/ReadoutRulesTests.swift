@@ -50,11 +50,13 @@ import Testing
                               subagentsRunning: 3, servers: 4, limits: limits)
         let r = ReadoutRules.overview(i, now: now, format: fmt)
         #expect(lines(r) == ["billing-api wants", "to run a command."])
-        #expect(r.figure.value == "0:24" && r.figure.tenths == ".8" && r.figure.caption == "left to answer")
+        #expect(r.figure.value == "0:24" && r.figure.tenths == ".8" && r.figure.caption == "left to answer here")
         #expect(r.figure.tone == .needsYou)
-        #expect(cells(r) == ["Agent=Claude · Opus", "Waiting=35 s", "Context=12 %", "Server=:4000"])
+        // The wait as the row writes it, unit set tight ("35s", never "35 s").
+        #expect(cells(r) == ["Agent=Claude · Opus", "Waiting=35s", "Context=12 %", "Server=:4000"])
         #expect(r.cells[0].tool == "claude" && r.cells[3].isLink)
-        #expect(r.band == .countdown(waited: 35.125, total: 60, endLabel: "times out at 1:00"))
+        // When the time is up the prompt is answered in its session: nothing is denied.
+        #expect(r.band == .countdown(waited: 35.125, total: 60, endLabel: "then in the session"))
         #expect(ReadoutRules.headerCounts(i).map(\.text) == ["1 needs you", "2 working"])
     }
 
@@ -64,7 +66,8 @@ import Testing
         #expect(lines(r) == ["billing-api asks", "you a question."])
         #expect(r.figure.value == "1:05" && r.figure.tenths == nil && r.figure.caption == "waiting")
         #expect(r.band == nil)
-        #expect(cells(r) == ["Agent=Codex", "Waiting=1m", "Context=—", "Server=None"])
+        // Unknown or not applicable is a dash, never "None".
+        #expect(cells(r) == ["Agent=Codex", "Waiting=1m", "Context=—", "Server=—"])
     }
 
     /// The mock's "several prompts" frame: two in billing-api (one a question), one in storefront-web.
@@ -81,7 +84,7 @@ import Testing
         let r = ReadoutRules.overview(i, now: now, format: fmt)
         #expect(lines(r) == ["Three agents need you.", "billing-api has waited longest."])
         #expect(r.figure.value == "0:50" && r.figure.caption == "left on the oldest")
-        #expect(r.band == .countdown(waited: 130, total: 180, endLabel: "times out at 3:00"))
+        #expect(r.band == .countdown(waited: 130, total: 180, endLabel: "then in the session"))
         #expect(cells(r) == ["Oldest waited=2m 10s", "Workspaces=2", "Permissions=2", "Questions=1"])
         #expect(ReadoutRules.headerCounts(i).map(\.text) == ["3 need you", "1 working"])
     }
@@ -102,7 +105,7 @@ import Testing
         #expect(lines(r) == ["Two agents working.", "Nothing needs you."])
         #expect(r.figure.value == "4:09" && r.figure.caption == "storefront-web, the longest" && r.figure.emphasis == "storefront-web")
         #expect(r.figure.tone == .working)
-        #expect(cells(r) == ["Subagents=3 running", "Idle=3", "Servers=4", "Claude 5-hour=55 %"])
+        #expect(cells(r) == ["Subagents=3 running", "Idle agents=3", "Servers=4", "Claude 5-hour=55 %"])
         #expect(ReadoutRules.headerCounts(i).map(\.text) == ["2 working"])
     }
 
@@ -117,8 +120,14 @@ import Testing
         let i = OverviewInput(agents: workingAgents, servers: 4, limits: ls)
         let r = ReadoutRules.overview(i, now: now, format: fmt)
         #expect(lines(r) == ["Claude runs out 40m before its reset.", ""])
-        #expect(r.figure.value == "1:31" && r.figure.caption == "until the 5-hour limit is used up" && r.figure.tone == .needsYou)
-        #expect(cells(r) == ["Used=55 %", "Resets=16:43", "Working=2", "Codex weekly=On course"])
+        // A span as the verdict writes it, never "1:31", which reads as a running clock or a time of day.
+        #expect(r.figure.value == "1h 31m" && r.figure.caption == "until the 5-hour limit is used up" && r.figure.tone == .needsYou)
+        #expect(cells(r) == ["Used=55 %", "Resets=16:43", "Working=2", "Codex Weekly=On course"])
+        var soon = ls
+        soon[0].verdict = .runsOut(at: now.addingTimeInterval(37 * 60 + 40), held: false)
+        #expect(ReadoutRules.overview(OverviewInput(agents: workingAgents, limits: soon), now: now, format: fmt).figure.value == "37m")
+        soon[0].verdict = .runsOut(at: now.addingTimeInterval(30), held: false)
+        #expect(ReadoutRules.overview(OverviewInput(agents: workingAgents, limits: soon), now: now, format: fmt).figure.value == "<1m")
         // Within a minute of the reset, or held there, there is no "0s before" to say.
         for at in [ls[0].resetsAt!.addingTimeInterval(-30), ls[0].resetsAt!] {
             var near = ls
@@ -141,9 +150,39 @@ import Testing
         let r = ReadoutRules.overview(i, now: now, format: fmt)
         #expect(lines(r) == ["All quiet.", "Five agents idle."])
         #expect(r.figure.value == "4:12" && r.figure.caption == "since storefront-web finished" && r.figure.tone == .neutral)
-        #expect(cells(r) == ["Claude 5-hour=2 %", "Codex weekly=3 %", "Servers=None", "Tokens today=162 M"])
+        // No servers is a count of none: "0", as the Servers tab writes it.
+        #expect(cells(r) == ["Claude 5-hour=2 %", "Codex Weekly=3 %", "Servers=0", "Tokens today=162 M"])
         #expect(ReadoutRules.headerCounts(i).map(\.text) == ["5 idle"])
         #expect(ReadoutRules.headerCounts(i, showsIdle: false).isEmpty)
+    }
+
+    /// A limit whose name is too long for a cell ("Antigravity Weekly") is labelled by its window, with the tool's
+    /// glyph before the value and the whole name for VoiceOver; short ones keep their runway title.
+    @Test func aLongLimitNameIsShortenedNotCut() {
+        let quiet: [OverviewInput.Limit] = [.init(tool: "Claude", window: "5-hour", usedPercent: 11, verdict: .tooEarly),
+                                            .init(tool: "Antigravity", window: "Weekly", usedPercent: 5, verdict: .onCourse(atReset: 19))]
+        let r = ReadoutRules.overview(OverviewInput(agents: [agent("a", "docs-site", .idle, 600)], limits: quiet), now: now, format: fmt)
+        #expect(r.cells[0].label == "Claude 5-hour" && r.cells[0].tool == nil && r.cells[0].spokenLabel == nil)
+        #expect(r.cells[1].label == "Weekly" && r.cells[1].tool == "google" && r.cells[1].spokenLabel == "Antigravity Weekly")
+        #expect(r.cells[1].value == "5" && r.cells[1].unit == "%")
+        for c in r.cells { #expect(c.label.count <= ReadoutRules.limitLabelFits) }
+        #expect(ReadoutRules.limitCell(.init(tool: "Codex", window: "Weekly", usedPercent: 0), value: "On course").label == "Codex Weekly")
+    }
+
+    /// "%" sits tight against its figure ("55%"); word and quantity units keep their gap ("3 running", "7.0 GB").
+    @Test func percentSitsTightOtherUnitsKeepTheirGap() {
+        #expect(UnitGap.joined("%") == "%")
+        #expect(UnitGap.padding("%") == 0)
+        #expect(UnitGap.joined("GB") == "\u{2009}GB")
+        #expect(UnitGap.padding("running") == UI.Instrument.Step.s2)
+        #expect(UnitGap.joined(nil) == "")
+    }
+
+    /// VoiceOver says an estimate as "about", in the one form the rule writes.
+    @Test func anEstimateIsSpokenAsAbout() {
+        #expect(InstrumentSpeech.estimate(56.49) == "about $56")
+        #expect(InstrumentSpeech.estimate(4.584) == "about $4.58")
+        #expect(InstrumentSpeech.expand("Today, 12M tokens, " + UsageRules.estimate(1_204.4)) == "Today, 12M tokens, about $1,204")
     }
 
     @Test func pausedHoldsTheCells() {
@@ -152,7 +191,7 @@ import Testing
         i.paused = true
         i.lastReading = now
         let r = ReadoutRules.overview(i, now: now.addingTimeInterval(600), format: fmt)
-        #expect(lines(r) == ["Paused.", "Readings are on hold."])
+        #expect(lines(r) == ["Paused.", "Readings are on hold. Press ▶ to resume."])
         #expect(r.figure.value == "14:32" && r.figure.caption == "last reading")
         #expect(r.cells == ReadoutRules.overview(live, now: now.addingTimeInterval(600), format: fmt).cells)
         #expect(ReadoutRules.headerCounts(i).map(\.text) == ["Paused"])
@@ -238,7 +277,7 @@ import Testing
         var i = OverviewInput(asks: [permission("p1", session: "a", "billing-api", waited: 34, wait: 60, context: 12, port: 4000)], host: "Terminal")
         var r = ReadoutRules.windowOverview(i, now: now, format: fmt)
         #expect(lines(r) == ["billing-api wants to run a command.", "Answer here, or in Terminal."])
-        #expect(r.figure.caption == "left to answer" && r.figure.value == "0:26")
+        #expect(r.figure.caption == "left to answer here" && r.figure.value == "0:26")
 
         i.asks = [question("q", session: "a", "billing-api", waited: 21)]
         r = ReadoutRules.windowOverview(i, now: now, format: fmt)
@@ -251,7 +290,7 @@ import Testing
         r = ReadoutRules.windowOverview(three, now: now, format: fmt)
         #expect(lines(r) == ["Three agents need you.", "billing-api has waited longest."])
         #expect(r.figure.caption == "left on the oldest, in billing-api" && r.figure.emphasis == "billing-api")
-        #expect(cells(r) == ["Oldest=Claude · Opus", "Waiting=34 s", "Answer here=2 (of 3)", "Workspaces=2"])
+        #expect(cells(r) == ["Oldest=Claude · Opus", "Waiting=34s", "Answer here=2 (of 3)", "Workspaces=2"])
         #expect(ReadoutRules.headerCounts(three, showsIdle: false).map(\.text) == ["3 need you"])
 
         let working = OverviewInput(agents: workingAgents, subagentsRunning: 3, servers: 4, limits: limits)
@@ -262,8 +301,11 @@ import Testing
         let quiet = OverviewInput(agents: [agent("a", "docs-site", .idle, 600)], servers: 4, limits: limits, tokensToday: 162_000_000)
         r = ReadoutRules.windowOverview(quiet, now: now, format: fmt)
         #expect(lines(r) == ["All quiet.", "Every agent is idle."])
-        #expect(r.figure.value == "0" && r.figure.caption == "working")
-        #expect(cells(r) == ["Claude 5-hour=55 %", "Codex weekly=34 %", "Servers=4", "Tokens today=162 M"])
+        // As the panel's quiet figure: the time since the last agent finished, never a bare "0 working".
+        #expect(r.figure.value == "10:00" && r.figure.caption == "since docs-site finished" && r.figure.emphasis == "docs-site")
+        #expect(cells(r) == ["Claude 5-hour=55 %", "Codex Weekly=34 %", "Servers=4", "Tokens today=162 M"])
+        r = ReadoutRules.windowOverview(OverviewInput(tokensToday: 162_000_000), now: now, format: fmt)
+        #expect(lines(r) == ["No agents running.", "They show here when one starts."])
     }
 
     /// A permission prompt Dashbar can't answer (no hook): it asks for permission, answered in the session.
@@ -298,7 +340,7 @@ import Testing
         let r = usage([ok, ok, ok, ok])
         #expect(lines(r) == ["Every limit is on course.", "Claude did 92% of today's work."])
         #expect(r.figure.value == "167" && r.figure.unit == "M" && r.figure.caption == "tokens today")
-        #expect(cells(r) == ["Estimated cost=≈ $77.09", "Sessions=9", "Subagents=25 %", "Busiest hour=11:00"])
+        #expect(cells(r) == ["At API prices=≈ $77", "Sessions=9", "Subagents=25 %", "Busiest hour=11:00"])
 
         let out = usage([.runsOut(at: now.addingTimeInterval(3600), held: false), ok, ok, ok])
         #expect(lines(out) == ["Claude's 5-hour runs out early.", "Codex has room to spare."])
@@ -348,7 +390,7 @@ import Testing
         #expect(lines(week) == ["Every limit is on course.", "Claude did 92% of the work."])
         #expect(week.figure.value == "1.14" && week.figure.unit == "B" && week.figure.caption == "tokens, last 7 days")
         // Sessions and the busiest hour are only known for the last day: per day and the busiest day instead.
-        #expect(cells(week) == ["Estimated cost=≈ $411", "Per day=163 M", "Subagents=27 %", "Busiest day=Tue"])
+        #expect(cells(week) == ["At API prices=≈ $411", "Per day=163 M", "Subagents=27 %", "Busiest day=Tue"])
         let fortnight = range(.fortnight, tokens: 2_000_000_000, tools: [("Claude", 2_000_000_000)], busiest: now)
         #expect(lines(fortnight) == ["Every limit is on course.", "Claude did all of the work."])
         #expect(fortnight.figure.caption == "tokens, last 14 days")
@@ -387,7 +429,7 @@ import Testing
                        S(memory: mb(96), ports: 12, startedBy: nil, outsideProjects: true, barelyUsed: false, started: ago(5 * 3600))]
         let r = ReadoutRules.servers(.init(servers: servers, otherApps: 3), now: now)
         #expect(lines(r) == ["Five servers running.", "Two are barely used."])
-        #expect(r.figure.value == "1.05" && r.figure.unit == "GB" && r.figure.caption == "memory in all")
+        #expect(r.figure.value == "1.1" && r.figure.unit == "GB" && r.figure.caption == "memory in all")
         #expect(cells(r) == ["Started by Claude=2", "Outside projects=1", "Ports=16", "Oldest=1d 3h"])
 
         let one = ReadoutRules.servers(.init(servers: [servers[1]]), now: now)
@@ -398,6 +440,14 @@ import Testing
         let none = ReadoutRules.servers(.init(otherApps: 3), now: now)
         #expect(lines(none) == ["No dev servers running.", "They show here when one starts."])
         #expect(cells(none).last == "Other apps=3")
+        // No agent started any: never "Started by Claude 0".
+        #expect(cells(none).first == "Started by agents=0")
+        #expect(cells(ReadoutRules.servers(.init(servers: [servers[1]]), now: now)).first == "Started by agents=0")
+        // Codex alone started them: named as Codex.
+        var codex = servers[0]; codex.startedBy = "Codex"
+        #expect(cells(ReadoutRules.servers(.init(servers: [codex]), now: now)).first == "Started by Codex=1")
+        // Two agents: "agents".
+        #expect(cells(ReadoutRules.servers(.init(servers: [codex, servers[2]]), now: now)).first == "Started by agents=2")
     }
 
     // MARK: System
@@ -430,8 +480,9 @@ import Testing
     @Test func cleanupWordedAsTheMock() {
         let r = ReadoutRules.cleanup(.init(items: cleanupItems, lastScan: ago(120)), now: now)
         #expect(lines(r) == ["Six folders can be rebuilt.", "Tick the ones to move."])
-        #expect(r.figure.value == "7" && r.figure.unit == "GB" && r.figure.caption == "rebuildable")
-        #expect(cells(r) == ["Largest=2.3 GB", "Packages=2.94 GB", "Build output=1.76 GB", "Last scan=2m ago"])
+        // One decimal for every size in gigabytes (`Fmt.sized`), the figure and the cells alike.
+        #expect(r.figure.value == "7.0" && r.figure.unit == "GB" && r.figure.caption == "rebuildable")
+        #expect(cells(r) == ["Largest=2.3 GB", "Packages=2.9 GB", "Build output=1.8 GB", "Last scan=2m ago"])
     }
 
     @Test func cleanupSelectedAndEmpty() {
@@ -459,7 +510,7 @@ import Testing
         let r = ReadoutRules.workspace(w, now: now, format: fmt)
         #expect(lines(r) == ["Claude is working.", "Three subagents running, one done."])
         #expect(r.figure.value == "4:00" && r.figure.caption == "working · since 14:28" && r.figure.tone == .working)
-        #expect(cells(r) == ["Uptime=52m (since 13:40)", "CPU=12 % (peak 24%)", "Memory=1.11 GB (9 processes)", "Energy=3.1 W (moderate · avg 2.5 W)"])
+        #expect(cells(r) == ["Uptime=52m (since 13:40)", "CPU=12 % (peak 24%)", "Memory=1.1 GB (9 processes)", "Energy=3.1 W (moderate · avg 2.5 W)"])
 
         let waiting = ReadoutRules.WorkspaceInput(agents: [.init(tool: "Claude", state: .needsYou, since: ago(34))])
         let n = ReadoutRules.workspace(waiting, now: now, format: fmt)
@@ -505,14 +556,15 @@ import Testing
         let r = ReadoutRules.history(.init(rangeDays: 30, days: days(30)), format: fmt)
         #expect(lines(r) == ["2.49B tokens in the last 30 days.", "Claude Code did 87% of them."])
         #expect(r.figure.value == "2.49" && r.figure.unit == "B" && r.figure.caption == "tokens, last 30 days")
-        #expect(cells(r) == ["Estimated cost=≈ $990", "Busiest day=3 Dec (83M)", "Days with use=30 (of 30)", "Claude Code share=87 %"])
+        #expect(cells(r) == ["At API prices=≈ $990", "Busiest day=3 Dec (83M)", "Days with use=30 (of 30)", "Claude Code share=87 %"])
 
         let today = ReadoutRules.history(.init(rangeDays: 30, days: days(30), selected: 0), format: fmt)
         #expect(lines(today) == ["Today: 83M tokens.", "3% of the last 30 days. Esc shows them all."])
         #expect(today.figure.caption == "tokens so far today")
         let friday = ReadoutRules.history(.init(rangeDays: 30, days: days(30), selected: 6), format: fmt)
         #expect(friday.sentence.line1 == "Fri 27 Nov: 83M tokens." && friday.figure.caption == "tokens that day")
-        #expect(cells(friday) == ["Claude Code=72M (≈ $30.00)", "Codex=11M (≈ $3.00)", "Estimated cost=≈ $33.00", "Day=Fri 27 Nov"])
+        // One way of writing an estimated cost everywhere: whole dollars from $10, cents under it.
+        #expect(cells(friday) == ["Claude Code=72M (≈ $30)", "Codex=11M (≈ $3.00)", "At API prices=≈ $33", "Day=Fri 27 Nov"])
 
         let none = ReadoutRules.history(.init(rangeDays: 7, days: []), format: fmt)
         #expect(lines(none) == ["No tokens in the last 7 days.", ""])

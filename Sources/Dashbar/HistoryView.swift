@@ -180,7 +180,7 @@ struct HistoryPage: View {
         }
         return tokens.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(6).map { name, value in
             HistoryRankTable.Row(name: name, tool: lead[name]?.0 ?? .claude, tokens: value,
-                                 cost: cost[name].map { Fmt.usd($0) } ?? "—")
+                                 cost: cost[name].map(UsageRules.estimate) ?? "—")
         }
     }
 
@@ -188,7 +188,7 @@ struct HistoryPage: View {
         ledgers.flatMap { l in
             l.history.ranks(days: range).models.map { m in
                 HistoryRankTable.Row(name: m.name, tool: l.tool, tokens: m.value,
-                                     cost: m.cost.map { Fmt.usd($0) } ?? (l.priced ? "no price" : "by plan"))
+                                     cost: m.cost.map(UsageRules.estimate) ?? (l.priced ? "no price" : "by plan"))
             }
         }
         .sorted { $0.tokens > $1.tokens }.prefix(6).map { $0 }
@@ -295,7 +295,7 @@ private struct HistoryDayChart: View {
                 HStack {
                     Text("Estimated cost at API prices")
                     Spacer(minLength: T.Step.s8)
-                    Text("top \(Fmt.usd(topCost)) a day")
+                    Text("top " + UsageRules.estimate(topCost) + " a day")
                 }
                 .font(T.Font.l1).foregroundStyle(T.text3).lineLimit(1)
                 .frame(height: T.Size.l1Line + T.Step.s4, alignment: .bottom)
@@ -379,7 +379,7 @@ private struct HistoryDayChart: View {
     private func spoken(_ d: ReadoutRules.HistoryInput.Day, index: Int) -> String {
         let when = index == 0 ? "Today" : ReadoutFormat.current.weekdayDayMonth(d.date)
         let parts = d.tools.filter { $0.tokens > 0 }.map { "\($0.name) \(Fmt.tokens($0.tokens))" }
-        return InstrumentSpeech.expand(([when, "\(Fmt.tokens(d.total)) tokens"] + parts + ["about \(Fmt.usd(d.cost))"]).joined(separator: ", "))
+        return InstrumentSpeech.expand(([when, "\(Fmt.tokens(d.total)) tokens"] + parts + [UsageRules.estimate(d.cost)]).joined(separator: ", "))
     }
 }
 
@@ -424,7 +424,7 @@ private struct HistoryDaysTable: View {
                 Spacer(minLength: T.Step.s8)
                 Text(d.total > 0 ? Fmt.tokens(d.total) : "—").font(T.Font.f1).foregroundStyle(d.total > 0 ? T.text : T.text3)
                     .frame(width: UI.Instrument.Page.figureColumn, alignment: .trailing)
-                Text(d.cost > 0 ? "≈ " + Fmt.usd(d.cost) : "—").font(T.Font.f1).foregroundStyle(d.cost > 0 ? T.text2 : T.text3)
+                Text(d.cost > 0 ? UsageRules.estimate(d.cost) : "—").font(T.Font.f1).foregroundStyle(d.cost > 0 ? T.text2 : T.text3)
                     .frame(width: UI.Instrument.Page.figureColumn, alignment: .trailing)
                 HistoryShareLine(fraction: top > 0 ? Double(d.total) / Double(top) : 0)
                     .padding(.leading, T.Step.s12)
@@ -437,7 +437,7 @@ private struct HistoryDaysTable: View {
         }
         .buttonStyle(PressStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(InstrumentSpeech.expand("\(i == 0 ? "Today" : ReadoutFormat.current.weekdayDayMonth(d.date)), \(Fmt.tokens(d.total)) tokens, about \(Fmt.usd(d.cost))"))
+        .accessibilityLabel(InstrumentSpeech.expand("\(i == 0 ? "Today" : ReadoutFormat.current.weekdayDayMonth(d.date)), \(Fmt.tokens(d.total)) tokens, \(UsageRules.estimate(d.cost))"))
         .accessibilityAddTraits(selected == i ? [.isButton, .isSelected] : .isButton)
     }
 }
@@ -483,7 +483,7 @@ private struct HistoryRankTable: View {
                     HistoryShareLine(fraction: top > 0 ? Double(r.tokens) / Double(top) : 0)
                     Text(Fmt.tokens(r.tokens)).font(T.Font.f1).foregroundStyle(T.text)
                         .frame(width: UI.Instrument.Page.figureColumn, alignment: .trailing)
-                    Text(r.cost).font(r.cost.first == "$" ? T.Font.f1 : T.Font.l2).foregroundStyle(T.text2)
+                    Text(r.cost).font(r.cost.first == "\u{2248}" ? T.Font.f1 : T.Font.l2).foregroundStyle(T.text2)
                         .frame(width: UI.Instrument.Page.figureColumn, alignment: .trailing)
                 }
                 .lineLimit(1)

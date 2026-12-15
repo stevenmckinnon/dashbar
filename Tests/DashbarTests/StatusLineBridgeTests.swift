@@ -145,6 +145,44 @@ import Testing
         #expect(saved == #"{"a": 1}"#)
     }
 
+    @Test func theBackupFromBeforeDashbarIsNeverPruned() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let p = try paths(fx)
+        // A second account's settings, sharing the backup folder.
+        let work = StatusLineBridge.Paths(settings: try fx.dir("claude-work").appendingPathComponent("settings.json"),
+                                          support: p.support, readings: p.readings, account: "1a2b3c4d")
+        let mine = #"{"model": "opus"}"#, theirs = #"{"model": "sonnet"}"#
+        try mine.write(to: p.settings, atomically: true, encoding: .utf8)
+        try theirs.write(to: work.settings, atomically: true, encoding: .utf8)
+        // Add and Remove three times on each, all within one second.
+        for i in 0..<6 {
+            let at = now.addingTimeInterval(Double(i) * 0.01)
+            for paths in [p, work] {
+                try i.isMultiple(of: 2) ? StatusLineBridge.install(paths, now: at) : StatusLineBridge.uninstall(paths, now: at)
+            }
+        }
+        let first = StatusLineBridge.originalBackup(of: p.settings, in: p.backups, prefix: p.backupPrefix)
+        let second = StatusLineBridge.originalBackup(of: work.settings, in: p.backups, prefix: p.backupPrefix)
+        #expect(first != second)
+        #expect(try String(contentsOf: first, encoding: .utf8) == mine)
+        #expect(try String(contentsOf: second, encoding: .utf8) == theirs)
+        let names = try FileManager.default.contentsOfDirectory(atPath: p.backups.path)
+        #expect(names.count == 2 + StatusLineBridge.recentBackups)
+    }
+
+    @Test func backupsInTheSameMomentDontReplaceEachOther() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let folder = fx.root.appendingPathComponent("Backups")
+        let file = fx.root.appendingPathComponent("settings.json")
+        for i in 0..<4 {
+            try StatusLineBridge.keepBackup(Data("v\(i)".utf8), of: file, in: folder, prefix: "claude-settings-", now: now)
+        }
+        let original = StatusLineBridge.originalBackup(of: file, in: folder, prefix: "claude-settings-")
+        #expect(try String(contentsOf: original, encoding: .utf8) == "v0")   // never overwritten
+        let rest = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0 != original.lastPathComponent }
+        #expect(Set(try rest.map { try String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) }) == ["v1", "v2", "v3"])
+    }
+
     @Test func aSymlinkedSettingsFileStaysASymlink() throws {
         let fx = try Fixture(); defer { fx.remove() }
         let p = try paths(fx)
@@ -154,6 +192,183 @@ import Testing
         try StatusLineBridge.install(p, now: now)
         #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: p.settings.path)) != nil)
         #expect(try String(contentsOf: real, encoding: .utf8).contains("statusLine"))
+    }
+
+    /// The Backups folder made impossible to create (a file in its place does what a full disk or a locked folder does).
+    func blockBackups(_ support: URL) throws {
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: support.appendingPathComponent("Backups"))
+        try "not a folder".write(to: support.appendingPathComponent("Backups"), atomically: true, encoding: .utf8)
+    }
+
+    func unblockBackups(_ support: URL) throws {
+        try FileManager.default.removeItem(at: support.appendingPathComponent("Backups"))
+    }
+
+    @Test func withNoBackupAddAndRemoveChangeNothingAndSaySo() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let p = try paths(fx)
+        let mine = #"{"statusLine": {"type": "command", "command": "echo hi"}}"#
+        try mine.write(to: p.settings, atomically: true, encoding: .utf8)
+        try blockBackups(p.support)
+        #expect(throws: StatusLineBridge.Failure.self) { try StatusLineBridge.install(p, now: now) }
+        #expect(try String(contentsOf: p.settings, encoding: .utf8) == mine)
+        do { try StatusLineBridge.install(p, now: now) } catch {
+            #expect(error.localizedDescription.contains("Couldn't back up Claude Code's settings.json"))
+            #expect(error.localizedDescription.contains("didn't change it"))
+        }
+
+        try unblockBackups(p.support)
+        try StatusLineBridge.install(p, now: now)
+        let installed = try String(contentsOf: p.settings, encoding: .utf8)
+        try blockBackups(p.support)
+        #expect(throws: StatusLineBridge.Failure.self) { try StatusLineBridge.uninstall(p, now: now) }
+        #expect(try String(contentsOf: p.settings, encoding: .utf8) == installed)
+        #expect(FileManager.default.fileExists(atPath: p.script.path))   // Remove stopped before taking anything away
+    }
+
+    @Test func aNewSettingsFileNeedsNoBackup() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let p = try paths(fx)
+        try blockBackups(p.support)
+        try StatusLineBridge.install(p, now: now)
+        #expect(StatusLineBridge.status(p) == .installed(previous: nil))
+    }
+
+    @Test func withNoBackupTheAntigravityCLIsSettingsAreLeftAlone() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let p = AntigravityBridge.Paths(settings: try fx.dir("agy").appendingPathComponent("settings.json"),
+                                        support: fx.root.appendingPathComponent("support"), readings: try fx.dir("caches"))
+        let mine = #"{"theme": "dark"}"#
+        try mine.write(to: p.settings, atomically: true, encoding: .utf8)
+        try blockBackups(p.support)
+        #expect(throws: AntigravityBridge.Failure.self) { try AntigravityBridge.install(p, now: now) }
+        #expect(try String(contentsOf: p.settings, encoding: .utf8) == mine)
+        do { try AntigravityBridge.install(p, now: now) } catch {
+            #expect(error.localizedDescription.contains("Couldn't back up the Antigravity CLI's settings.json"))
+        }
+        try unblockBackups(p.support)
+        try AntigravityBridge.install(p, now: now)
+        let installed = try String(contentsOf: p.settings, encoding: .utf8)
+        try blockBackups(p.support)
+        #expect(throws: AntigravityBridge.Failure.self) { try AntigravityBridge.uninstall(p, now: now) }
+        #expect(try String(contentsOf: p.settings, encoding: .utf8) == installed)
+    }
+
+    func mode(_ url: URL) throws -> Int {
+        try #require(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int)
+    }
+
+    @Test func backupsAreReadableOnlyByTheUser() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let p = try paths(fx)
+        try #"{"env": {"TOKEN": "secret"}}"#.write(to: p.settings, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p.settings.path)
+        for i in 0..<4 {
+            let at = now.addingTimeInterval(Double(i))
+            try i.isMultiple(of: 2) ? StatusLineBridge.install(p, now: at) : StatusLineBridge.uninstall(p, now: at)
+        }
+        #expect(try mode(p.backups) == 0o700)
+        let names = try FileManager.default.contentsOfDirectory(atPath: p.backups.path)
+        #expect(names.count == 4)
+        for name in names { #expect(try mode(p.backups.appendingPathComponent(name)) == 0o600, "\(name)") }
+        // A world-readable settings file's backups are still the user's alone.
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: p.settings.path)
+        try StatusLineBridge.install(p, now: now.addingTimeInterval(10))
+        for name in try FileManager.default.contentsOfDirectory(atPath: p.backups.path) {
+            #expect(try mode(p.backups.appendingPathComponent(name)) == 0o600, "\(name)")
+        }
+        #expect(try mode(p.settings) == 0o644)   // the settings file keeps its own permissions
+    }
+
+    @Test func aSymlinkLoopIsRefusedAndNothingIsWritten() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let p = try paths(fx)
+        let fm = FileManager.default
+        let loop = p.settings.deletingLastPathComponent().appendingPathComponent("loop.json")
+        try fm.createSymbolicLink(atPath: p.settings.path, withDestinationPath: "loop.json")
+        try fm.createSymbolicLink(atPath: loop.path, withDestinationPath: "settings.json")
+        #expect(throws: StatusLineBridge.Failure.self) { try StatusLineBridge.install(p, now: now) }
+        do { try StatusLineBridge.install(p, now: now) } catch {
+            #expect(error.localizedDescription.contains("symlink"))
+        }
+        #expect(try fm.destinationOfSymbolicLink(atPath: p.settings.path) == "loop.json")
+        #expect(try fm.destinationOfSymbolicLink(atPath: loop.path) == "settings.json")
+    }
+
+    @Test func aDanglingSymlinkedSettingsFileKeepsItsLink() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let fm = FileManager.default
+        // Relative, to a file that doesn't exist yet (a fresh dotfiles checkout), from a linked folder.
+        let p = try paths(fx)
+        _ = try fx.dir("dotfiles")
+        try fm.createSymbolicLink(atPath: p.settings.path, withDestinationPath: "../dotfiles/claude-settings.json")
+        try StatusLineBridge.install(p, now: now)
+        #expect(try fm.destinationOfSymbolicLink(atPath: p.settings.path) == "../dotfiles/claude-settings.json")
+        let real = fx.root.appendingPathComponent("dotfiles/claude-settings.json")
+        #expect(try String(contentsOf: real, encoding: .utf8).contains("statusLine"))
+        try StatusLineBridge.uninstall(p, now: now)
+        #expect(try fm.destinationOfSymbolicLink(atPath: p.settings.path) == "../dotfiles/claude-settings.json")
+        #expect(try !String(contentsOf: real, encoding: .utf8).contains("statusLine"))
+
+        // Absolute and dangling.
+        let other = StatusLineBridge.Paths(settings: try fx.dir("claude2").appendingPathComponent("settings.json"),
+                                           support: p.support, readings: p.readings, account: "5e6f7a8b")
+        let target = fx.root.appendingPathComponent("dotfiles/absolute.json")
+        try fm.createSymbolicLink(atPath: other.settings.path, withDestinationPath: target.path)
+        try StatusLineBridge.install(other, now: now)
+        #expect(try fm.destinationOfSymbolicLink(atPath: other.settings.path) == target.path)
+        #expect(try String(contentsOf: target, encoding: .utf8).contains("statusLine"))
+    }
+
+    @Test func backupsFromThePreviousReleaseAreNeverPruned() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let p = try paths(fx)
+        let fm = FileManager.default
+        try fm.createDirectory(at: p.backups, withIntermediateDirectories: true)
+        let old = ["claude-settings-20261101-090000.json", "claude-settings-20261102-090000.json",
+                   "codex-hooks-20261101-090000.json"]
+        for name in old { try "old".write(to: p.backups.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+        try #"{"a": 1}"#.write(to: p.settings, atomically: true, encoding: .utf8)
+        for i in 0..<12 {
+            let at = now.addingTimeInterval(Double(i))
+            try i.isMultiple(of: 2) ? StatusLineBridge.install(p, now: at) : StatusLineBridge.uninstall(p, now: at)
+        }
+        let names = try fm.contentsOfDirectory(atPath: p.backups.path)
+        for name in old { #expect(names.contains(name), "\(name) was deleted") }
+        #expect(names.count == old.count + 1 + StatusLineBridge.recentBackups)
+    }
+
+    @Test func aFileThatAlreadyHasDashbarsEntriesIsNeverTheOriginal() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let p = try paths(fx)
+        let original = StatusLineBridge.originalBackup(of: p.settings, in: p.backups, prefix: p.backupPrefix)
+        // Added by an earlier release, which kept no original.
+        let earlier = "{\"statusLine\": {\"type\": \"command\", \"command\": \(StatusLineBridge.jsonString(StatusLineBridge.bridgeCommand(script: p.script, previous: "echo mine")))}}"
+        try earlier.write(to: p.settings, atomically: true, encoding: .utf8)
+        try StatusLineBridge.uninstall(p, now: now)
+        #expect(!FileManager.default.fileExists(atPath: original.path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: p.backups.path).count == 1)   // still backed up
+
+        // A file Dashbar created itself: its own output is no original either.
+        let fresh = StatusLineBridge.Paths(settings: try fx.dir("claude3").appendingPathComponent("settings.json"),
+                                           support: p.support, readings: p.readings, account: "9c9c9c9c")
+        try StatusLineBridge.install(fresh, now: now)
+        try StatusLineBridge.uninstall(fresh, now: now.addingTimeInterval(1))
+        #expect(!FileManager.default.fileExists(atPath:
+            StatusLineBridge.originalBackup(of: fresh.settings, in: p.backups, prefix: p.backupPrefix).path))
+    }
+
+    @Test func aLeftoverTemporaryFileNeverBlocksTheOriginal() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let p = try paths(fx)
+        let original = StatusLineBridge.originalBackup(of: p.settings, in: p.backups, prefix: p.backupPrefix)
+        try FileManager.default.createDirectory(at: p.backups, withIntermediateDirectories: true)
+        // What an interrupted write of the original would have left: only ever a hidden temporary file.
+        try "{\"a\"".write(to: p.backups.appendingPathComponent(".\(original.lastPathComponent).tmp"), atomically: false, encoding: .utf8)
+        try #"{"a": 1}"#.write(to: p.settings, atomically: true, encoding: .utf8)
+        try StatusLineBridge.install(p, now: now)
+        #expect(try String(contentsOf: original, encoding: .utf8) == #"{"a": 1}"#)
     }
 
     @Test func noClaudeFolderIsExplained() throws {

@@ -562,7 +562,7 @@ private struct WorkspaceSessionRow: View {
             let level = ContextRing.level(c.fraction)
             let color: Color = level == .nearlyFull ? T.red : level == .filling ? T.amber : T.text
             VStack(alignment: .trailing, spacing: T.Step.s2) {
-                (Text("\(Int((c.fraction * 100).rounded()))").foregroundStyle(color) + Text("\u{2009}%").font(T.Font.l2).foregroundStyle(T.text3))
+                (Text("\(Int((c.fraction * 100).rounded()))").foregroundStyle(color) + Text(UnitGap.joined("%")).font(T.Font.l2).foregroundStyle(T.text3))
                     .font(T.Font.f1).frame(height: T.Size.l3Line)
                 ZStack(alignment: .leading) {
                     Capsule().fill(T.hairStrong)
@@ -734,7 +734,8 @@ private struct WorkspaceCleanupTable: View {
             let total = items.reduce(0) { $0 + $1.size }
             VStack(alignment: .leading, spacing: 0) {
                 GroupHeading(title: "Clean-up", count: items.count, column: Fmt.diskBytes(total), rule: true)
-                ForEach(items) { WorkspaceCleanupRow(item: $0) }
+                let inUse = store.cleanupInUse
+                ForEach(items) { WorkspaceCleanupRow(item: $0, inUse: inUse.contains($0.id)) }
                 HStack(alignment: .firstTextBaseline, spacing: T.Step.s8) {
                     Text(CleanupNote.text).font(T.Font.l2).foregroundStyle(T.text3).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
@@ -759,14 +760,18 @@ private struct WorkspaceCleanupTable: View {
 private struct WorkspaceCleanupRow: View {
     @EnvironmentObject var store: Store
     let item: CleanupItem
+    /// In a project with an agent working or waiting, or a dev server running (`Cleanup.inUse`).
+    let inUse: Bool
     @State private var confirm = false
 
     var body: some View {
         let folder = URL(fileURLWithPath: item.path).deletingLastPathComponent().lastPathComponent
-        InstrumentRow(glyph: .symbol("folder"), title: item.kind, inline: folder == item.project ? nil : "in " + folder,
+        // Marked as the Clean-up tab marks it: "node_modules · In use" while an agent works or waits here or a server runs.
+        let inline = [folder == item.project ? nil : "in " + folder, inUse ? ReadoutRules.CleanupWords.inUse : nil].compactMap { $0 }
+        InstrumentRow(glyph: .symbol("folder"), title: item.kind, inline: inline.isEmpty ? nil : inline.joined(separator: " "),
                       value: Fmt.diskBytes(item.size), isSelected: confirm, compact: true,
                       actions: AnyView(actions),
-                      accessibilityText: "\(item.kind), \(Fmt.diskBytes(item.size))")
+                      accessibilityText: "\(item.kind)\(inUse ? ", in use" : ""), \(Fmt.diskBytes(item.size))")
             .help(item.path)
             .accessibilityAction(named: "Move to Trash") { confirm = true }
     }

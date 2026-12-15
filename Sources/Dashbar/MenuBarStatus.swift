@@ -139,6 +139,16 @@ struct MenuBarStatus: Equatable {
         let eased = 1 - pow(1 - t, 3)   // ease out: quick start, gentle arrival
         return CGFloat(0.3 + 0.7 * eased)
     }
+
+    /// Ticks from `tick` to the next one whose fill differs: 1 during the sweep, and from its last frame (already full)
+    /// across the whole hold to the next sweep's first. The animation timer sleeps that long, so it never wakes during
+    /// the hold to draw the same image again.
+    static func ticksToNextChange(after tick: Int) -> Int {
+        let cycle = sweepFrames + holdFrames
+        let fill = sweep(tick: tick)
+        for k in 1...cycle where sweep(tick: tick + k) != fill { return k }
+        return cycle
+    }
 }
 
 // MARK: - Drawing
@@ -258,8 +268,9 @@ enum MenuBarStatusImage {
 
 // MARK: - Live label
 
-/// Drives the working animation and the transient "Done". The animation timer runs only while agents are working with
-/// animation on and Reduce Motion off, and publishes only when the bar's fill changes (8 times in each 5-second cycle);
+/// Drives the working animation and the transient "Done". The animation runs only while agents are working with
+/// animation on and Reduce Motion off. It wakes only when the bar's fill changes: 8 times a second through the 1-second
+/// sweep, then once more after the 4-second hold (`MenuBarStatus.ticksToNextChange`), with a one-shot timer each time;
 /// otherwise nothing ticks, except a 30-second clock while the text shows the elapsed time.
 @MainActor
 final class MenuBarAnimator: ObservableObject {
@@ -307,19 +318,33 @@ final class MenuBarAnimator: ObservableObject {
         timer = nil
         timerInterval = interval
         guard interval > 0 else { return }
+        if animating { scheduleFrame(); return }
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if animating {
-                    self.tick += 1
-                    let fill = MenuBarStatus.sweep(tick: self.tick)
-                    if fill != self.fill { self.fill = fill }
-                } else {
-                    self.objectWillChange.send()   // the elapsed time moved on
-                }
-            }
+            MainActor.assumeIsolated { self?.objectWillChange.send() }   // the elapsed time moved on
         }
         t.tolerance = interval * 0.2
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    /// Ticks the last scheduled frame advances (for tests): 1 in the sweep, the whole hold after it.
+    private(set) var scheduledTicks = 0
+
+    /// One one-shot timer to the next frame whose fill changes, which then schedules the one after.
+    private func scheduleFrame() {
+        let ticks = MenuBarStatus.ticksToNextChange(after: tick)
+        scheduledTicks = ticks
+        let frame = 1 / MenuBarStatus.fps
+        let t = Timer(timeInterval: Double(ticks) * frame, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.timerInterval == frame else { return }
+                self.tick += ticks
+                let fill = MenuBarStatus.sweep(tick: self.tick)
+                if fill != self.fill { self.fill = fill }
+                self.scheduleFrame()
+            }
+        }
+        t.tolerance = frame * 0.2   // as before: a frame late at most a fifth of a frame, the long wait included
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }

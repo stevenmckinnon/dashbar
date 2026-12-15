@@ -101,6 +101,8 @@ enum CodexBridge {
         case invalid(String)
         case changed
         case writeFailed(String)
+        /// No backup could be written in this folder, for this reason, so nothing was changed.
+        case backupFailed(folder: String, why: String)
 
         var errorDescription: String? {
             switch self {
@@ -110,6 +112,8 @@ enum CodexBridge {
                 return "Codex's hooks.json changed while Dashbar was editing it. Nothing was changed; try again."
             case .writeFailed(let why):
                 return "Couldn't save Codex's hooks.json (\(why)). Nothing was changed."
+            case .backupFailed(let folder, let why):
+                return StatusLineBridge.Failure.backupMessage(file: "Codex's hooks.json", folder: folder, why: why)
             }
         }
     }
@@ -192,7 +196,8 @@ enum CodexBridge {
     }
 
     static func status(_ paths: Paths) -> Status {
-        let data = try? Data(contentsOf: paths.hooksFile)
+        let data: Data?
+        do { data = try read(try target(paths.hooksFile)) } catch { return .invalid }
         guard let object = try? parse(data) else { return .invalid }
         if ourHandlerCount(object) > 0 { return .installed }
         return FileManager.default.fileExists(atPath: paths.home.path) ? .notInstalled : .absent
@@ -213,41 +218,86 @@ enum CodexBridge {
         try? FileManager.default.removeItem(at: paths.states)
     }
 
+    /// The file a path names, following symlinks (a `hooks.json` linked from a dotfiles repo) to the real file, even one
+    /// that doesn't exist yet. Writing there keeps the link. A symlink loop is refused: nothing is read or written.
+    static func target(_ url: URL) throws -> URL {
+        guard let file = StatusLineBridge.linkTarget(url) else { throw Failure.invalid("is a symlink that leads back to itself") }
+        return file
+    }
+
+    /// The file's bytes, nil when there is none. A file that is there but can't be read is an error, so it is left alone.
+    static func read(_ url: URL) throws -> Data? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        do { return try Data(contentsOf: url) } catch { throw Failure.invalid("can't be read") }
+    }
+
+    /// The new text of the file: only the hook events that changed are rewritten, in place, so the user's key order,
+    /// spacing and other settings stay as they were. A new file, or one this can't follow, is written whole.
+    static func text(_ changed: [String: Any], from before: Data?, object: [String: Any]) -> Data {
+        guard let before, let text = String(data: before, encoding: .utf8),
+              let doc = try? StatusLineBridge.Document(text) else { return encode(changed) }
+        func value(_ v: Any) -> String? {
+            (try? JSONSerialization.data(withJSONObject: v, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]))
+                .map { String(decoding: $0, as: UTF8.self) }
+        }
+        let newEvents = changed["hooks"] as? [String: Any] ?? [:]
+        var out: String?
+        if let member = doc.member("hooks"), let oldEvents = object["hooks"] as? [String: Any],
+           var hooksDoc = try? StatusLineBridge.Document(member.raw) {
+            var hooksText = member.raw
+            var ok = true
+            for name in Set(oldEvents.keys).union(newEvents.keys).sorted() {
+                let old = oldEvents[name], new = newEvents[name]
+                if let old, let new, NSArray(array: old as? [Any] ?? []).isEqual(to: new as? [Any] ?? []) { continue }
+                if new == nil {
+                    hooksText = hooksDoc.removing(name)
+                } else if let v = value(new!) {
+                    hooksText = hooksDoc.setting(name, to: v)
+                } else { ok = false; break }
+                guard let next = try? StatusLineBridge.Document(hooksText) else { ok = false; break }
+                hooksDoc = next
+            }
+            if ok { out = doc.setting("hooks", to: hooksText, verbatim: true) }
+        } else if doc.member("hooks") == nil, let v = value(newEvents) {
+            out = doc.setting("hooks", to: v)
+        }
+        // Only if it says exactly what was meant; otherwise the whole file, which is always right.
+        guard let out, let parsed = try? parse(Data(out.utf8)), NSDictionary(dictionary: parsed).isEqual(to: changed)
+        else { return encode(changed) }
+        return Data(out.utf8)
+    }
+
     /// Reads hooks.json, changes it, backs up the old copy and writes the new one, re-reading just before the write.
+    /// A symlinked hooks.json stays a link: its target is read and written.
     private static func edit(_ paths: Paths, now: Date, _ change: ([String: Any]) -> [String: Any]) throws {
         let fm = FileManager.default
-        let before = try? Data(contentsOf: paths.hooksFile)
+        let file = try target(paths.hooksFile)
+        let linked = file.path != paths.hooksFile.standardizedFileURL.path
+        let before = try read(file)
         let object = try parse(before)
         let changed = change(object)
         let emptied = (changed["hooks"] as? [String: Any])?.isEmpty == true && changed.count == 1
         if NSDictionary(dictionary: changed).isEqual(to: object) { return }
         do {
-            if let before { backup(before, paths: paths, now: now) }
-            guard (try? Data(contentsOf: paths.hooksFile)) == before else { throw Failure.changed }
-            if emptied, before != nil {
-                try fm.removeItem(at: paths.hooksFile)
-            } else if !emptied {
-                try fm.createDirectory(at: paths.home, withIntermediateDirectories: true)
-                try encode(changed).write(to: paths.hooksFile, options: .atomic)
+            guard try read(file) == before else { throw Failure.changed }
+            if let before {   // a file that isn't there yet has nothing to back up
+                try StatusLineBridge.keepBackup(before, of: file, in: paths.backups, prefix: "codex-hooks-", now: now)
+            }
+            if emptied, before != nil, !linked {
+                try fm.removeItem(at: file)   // Dashbar's were all it held
+            } else if !emptied || before != nil {
+                try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try StatusLineBridge.write(String(decoding: text(changed, from: before, object: object), as: UTF8.self), to: file)
             }
         } catch let f as Failure {
             throw f
+        } catch StatusLineBridge.Failure.backupFailed(let folder, let why) {
+            throw Failure.backupFailed(folder: folder, why: why)
+        } catch StatusLineBridge.Failure.writeFailed(let why) {
+            throw Failure.writeFailed(why)
         } catch {
             throw Failure.writeFailed(error.localizedDescription)
         }
-    }
-
-    /// Keeps the five most recent copies of hooks.json from before Dashbar changed it.
-    private static func backup(_ data: Data, paths: Paths, now: Date) {
-        let fm = FileManager.default
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyyMMdd-HHmmss"
-        try? fm.createDirectory(at: paths.backups, withIntermediateDirectories: true)
-        try? data.write(to: paths.backups.appendingPathComponent("codex-hooks-\(f.string(from: now)).json"))
-        let old = ((try? fm.contentsOfDirectory(atPath: paths.backups.path)) ?? [])
-            .filter { $0.hasPrefix("codex-hooks-") }.sorted().dropLast(5)
-        for name in old { try? fm.removeItem(at: paths.backups.appendingPathComponent(name)) }
     }
 
     /// Writes the script if it is missing or from another version of Dashbar. Called at launch while the hook is in.

@@ -328,10 +328,11 @@ extension MCPServer {
         } catch { return .error((error as! Arguments.Problem).message) }
 
         switch read() {
-        case .failure(let failure): return .error(Self.words(DashbarCLI.failure(failure, format: format).stderr))
+        // No status, Dashbar not running or an unreadable file: still one of the declared answers, as the schema says.
+        case .failure(let failure): return .answer("cant-tell", Self.words(DashbarCLI.failure(failure, format: format).stderr))
         case .success(let snapshot):
             let out = DashbarCLI.check(snapshot, selector: limit.map(DashbarCLI.LimitSelector.init), account: account,
-                                       needs: needs ?? 10, format: format)
+                                       needs: needs, format: format)
             switch out.code {
             case DashbarCLI.Exit.ok.rawValue: return .answer("room", Self.words(out.stdout))
             case DashbarCLI.Exit.notYet.rawValue: return .answer("not-enough", Self.words(out.stdout))
@@ -388,7 +389,10 @@ extension MCPServer {
         case DashbarCLI.Exit.ok.rawValue: return .answer("done", Self.words(out.stdout))
         case DashbarCLI.Exit.notYet.rawValue:
             return .answer("timed-out", Self.words(out.stderr) + " Call wait again with the same arguments to keep waiting.")
-        case DashbarCLI.Exit.cantTell.rawValue: return .answer("cant-tell", Self.words(out.stderr))
+        case DashbarCLI.Exit.cantTell.rawValue, DashbarCLI.Exit.missing.rawValue, DashbarCLI.Exit.notRunning.rawValue,
+             DashbarCLI.Exit.unreadable.rawValue:
+            // Dashbar not there (or quitting mid-wait) is can't tell too, so the answer always fits the schema.
+            return .answer("cant-tell", Self.words(out.stderr))
         default: return .error(Self.words(out.stderr + out.stdout))
         }
     }
@@ -468,7 +472,7 @@ extension MCPServer {
         ]
         let account: [String: Any] = [
             "type": "string",
-            "description": "Read this account's limits instead of the main account's. Leave it out for the main account.",
+            "description": "Read only this account's limits. Leave it out to read every account's; the answer names the accounts it read.",
         ]
         var list: [[String: Any]] = [
             [
@@ -492,7 +496,8 @@ extension MCPServer {
                 like spawning several agents, a long refactor or a big test run. The result is room, not-enough or \
                 cant-tell. On not-enough, tell the person which limit is short (the text says) and offer a lighter plan \
                 or waiting for the reset (the wait tool can wait); never refuse the work. On cant-tell, say you couldn't \
-                check the limits and don't treat it as room. With no limit, every limit counts.
+                check the limits and don't treat it as room (the text says why, and what the person can set up). With no limit, \
+                every limit counts; every account counts unless account names one.
                 """,
                 "inputSchema": [
                     "type": "object",

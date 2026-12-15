@@ -69,10 +69,9 @@ extension DashbarCLI {
         var message: String
     }
 
-    /// The groups and limits `selector` names. With no selector, every limit of every group (or of `account`'s); with a
-    /// provider alone, all of that provider's; with a window, the limits whose label it names, else those whose window it
-    /// names. Only the main account's groups unless `account` names another: the group with no account name, or when
-    /// every group of the provider has one (the app names the main account once there are others), its first.
+    /// The groups and limits `selector` names. With no selector, every limit of every group; with a provider alone, all
+    /// of that provider's; with a window, the limits whose label it names, else those whose window it names. Every
+    /// account's groups, unless `account` names one (`scope`).
     static func select(_ selector: LimitSelector?, account: String?, in snapshot: StatusSnapshot,
                        now: Date) -> Result<Selection, SelectionFailure> {
         if let selector, snapshot.hides(selector.provider) {
@@ -87,10 +86,13 @@ extension DashbarCLI {
                 return .failure(.init(message: "Dashbar has no plan limits for an account named \(account)."
                                       + (named.isEmpty ? "" : " Accounts with limits: \(named.joined(separator: ", ")).")))
             }
-            guard let selector else { return .failure(.init(message: "Dashbar has no plan limits to check.")) }
+            guard let selector else {
+                return .failure(.init(message: "Dashbar has no plan limits to check." + setUpHint(nil, in: snapshot)))
+            }
             let known = LimitSelector.providers.contains(selector.provider)
             let what = known ? "Dashbar has no plan limits for \(StatusFormat.toolName(selector.provider))."
-                             : "\(selector.provider) isn't a provider with plan limits: use claude, codex or antigravity."
+                                 + setUpHint(selector.provider, in: snapshot)
+                             : "There's no provider called \(selector.provider): use claude, codex or antigravity."
             return .failure(.init(message: what + existing(account: nil, in: snapshot)))
         }
 
@@ -115,25 +117,57 @@ extension DashbarCLI {
         return .success(Selection(groups: groups, limits: picked))
     }
 
-    /// The groups of `provider` (every provider when nil) for `account`, or else the main account's. With neither, every
-    /// group.
+    /// The groups of `provider` (every provider when nil): every account's, or only `account`'s when it names one. One
+    /// rule for every form of `check` and `wait`: an agent can't know which account it runs under, so none is picked
+    /// for it, and the answer names the accounts it read (`accountsNote`).
     static func scope(_ provider: String?, account: String?, in snapshot: StatusSnapshot) -> [StatusSnapshot.LimitGroup] {
         snapshot.limits.filter { group in
             if let provider, group.provider != provider { return false }
             if let account { return group.account?.lowercased() == account.lowercased() }
-            if provider == nil { return true }
-            let mine = snapshot.limits.filter { $0.provider == group.provider }
-            return group.account == nil || (!mine.contains { $0.account == nil } && mine.first == group)
+            return true
         }
     }
 
-    /// " These exist: claude/5-hour, claude/weekly, codex/weekly." for the account asked about (or the main one).
+    /// " Both Claude accounts were read (Personal and Work)." when the answer covers more than one account of a
+    /// provider, " Only the Work account was read." when `account` chose one, else nothing.
+    static func accountsNote(_ groups: [StatusSnapshot.LimitGroup], account: String?, in snapshot: StatusSnapshot) -> String {
+        if let account {
+            let name = groups.first?.account ?? account
+            return " Only the \(name) account was read."
+        }
+        var notes: [String] = []
+        for p in LimitSelector.providers {
+            let names = accountNames(groups.filter { $0.provider == p })
+            guard names.count > 1 else { continue }
+            let tool = StatusFormat.toolName(p)
+            let lead = names.count == 2 ? "Both \(tool) accounts were" : "All \(names.count) \(tool) accounts were"
+            notes.append(" \(lead) read (\(StatusFormat.list(names))).")
+        }
+        return notes.joined()
+    }
+
+    /// The accounts of `groups`, each once, in order: their names, and "the main one" for a group without a name (the
+    /// app names every account once there's more than one, so that's only in older snapshots).
+    static func accountNames(_ groups: [StatusSnapshot.LimitGroup]) -> [String] {
+        var out: [String] = []
+        for name in groups.map({ $0.account ?? "the main one" }) where !out.contains(name) { out.append(name) }
+        return out
+    }
+
+    /// What to set up for `provider`'s plan limits (any provider when nil) when Dashbar says it isn't (`notSetUp`), in
+    /// the app's own names; else nothing.
+    static func setUpHint(_ provider: String?, in snapshot: StatusSnapshot) -> String {
+        guard provider == nil || provider == "claude", snapshot.needsSetUp("claude") else { return "" }
+        return " " + StatusFormat.claudeSetUp
+    }
+
+    /// " These exist: claude/5-hour, claude/weekly, codex/weekly." for the account asked about (or every one).
     static func existing(account: String?, in snapshot: StatusSnapshot) -> String {
         let names = selectors(account: account, in: snapshot)
         return names.isEmpty ? "" : " These exist: \(names.joined(separator: ", "))."
     }
 
-    /// Every selector that names one limit in `snapshot`, for the main account or `account`.
+    /// Every selector that names one limit in `snapshot`, for every account or only `account`.
     public static func selectors(account: String?, in snapshot: StatusSnapshot) -> [String] {
         var out: [String] = []
         for p in LimitSelector.providers where !snapshot.hides(p) {
@@ -154,10 +188,18 @@ extension DashbarCLI {
 // MARK: - dashbar check
 
 extension DashbarCLI {
+    /// How much must be left on each limit when `--needs` isn't given.
+    public static let defaultNeeds = 10.0
+
+    /// A projection at reset (`atReset`) this high or higher is mentioned with a "There's room" answer.
+    static let highAtReset = 90.0
+
     /// `dashbar check`: 0 when no chosen limit is at risk, 1 with a line for each that is, 5 when Dashbar can't tell.
-    static func check(_ snapshot: StatusSnapshot, selector: LimitSelector?, account: String?, needs: Double,
+    /// `needs` nil is the default (`defaultNeeds`); given, a limit short of it says so.
+    static func check(_ snapshot: StatusSnapshot, selector: LimitSelector?, account: String?, needs asked: Double?,
                       format: StatusFormat) -> Output {
         let now = format.now
+        let needs = asked ?? defaultNeeds
         if snapshot.app.paused {
             return cantTell("Updates are paused in \(snapshot.app.name), so its plan limits may be out of date. Resume them and try again.")
         }
@@ -178,24 +220,44 @@ extension DashbarCLI {
         let current = selection.limits.filter { !$0.limit.hasReset(now: now) }
         let atRisk = current.filter { isAtRisk($0.limit, needs: needs) }
         if atRisk.isEmpty {
+            let accounts = accountsNote(selection.groups, account: account, in: snapshot)
+            // A tool whose limits aren't read at all can't have room; with no limit asked for, say so beside the rest.
+            let unread = selector == nil && account == nil && snapshot.needsSetUp("claude")
+                && !selection.groups.contains { $0.provider == "claude" } ? " " + StatusFormat.claudeNotRead : ""
             guard let tightest = current.max(by: { $0.limit.usedPercent < $1.limit.usedPercent }) else {
-                return Output(code: Exit.ok.rawValue, stdout: "There's room: the chosen limits have reset since the last reading.\n", stderr: "")
+                return Output(code: Exit.ok.rawValue,
+                              stdout: "There's room: the chosen limits have reset since the last reading.\(accounts)\(unread)\n", stderr: "")
             }
-            return Output(code: Exit.ok.rawValue,
-                          stdout: "There's room: the tightest limit is \(name(tightest, in: snapshot)) at \(StatusFormat.percent(tightest.limit.usedPercent)).\n",
-                          stderr: "")
+            var text = "There's room: the tightest limit is \(name(tightest, in: snapshot)) at \(StatusFormat.percent(tightest.limit.usedPercent))."
+            // On course but close: say how close, so 98% at reset doesn't read like 60%.
+            if let high = current.filter({ ($0.limit.atReset ?? 0) >= highAtReset })
+                .max(by: { ($0.limit.atReset ?? 0) < ($1.limit.atReset ?? 0) }), let at = high.limit.atReset {
+                let which = high == tightest ? "It's" : name(high, in: snapshot) + " is"
+                text += " \(which) on course to be about \(StatusFormat.percent(at)) used at reset, so there's little to spare."
+            }
+            return Output(code: Exit.ok.rawValue, stdout: text + accounts + unread + "\n", stderr: "")
         }
         let lines = atRisk.sorted { $0.limit.usedPercent > $1.limit.usedPercent }.map { ranked -> String in
             let l = ranked.limit
+            let leftNow = 100 - l.usedPercent
+            /// "45% left", and when --needs asked for more: ", less than the 50% asked for".
+            func left() -> String {
+                var text = "\(StatusFormat.percent(leftNow)) left"
+                if let asked, leftNow <= asked {
+                    text += leftNow < asked ? ", less than the \(StatusFormat.percent(asked)) asked for"
+                                            : ", no more than the \(StatusFormat.percent(asked)) asked for"
+                }
+                return text
+            }
             var why: [String] = []
             switch l.pace {
             case .usedUp?: why.append("used up")
             case .runsOut?:
-                if 100 - l.usedPercent <= needs { why.append("\(StatusFormat.percent(100 - l.usedPercent)) left") }
+                if leftNow <= needs { why.append(left()) }
                 if let at = l.runsOutAt { why.append("on course to run out " + format.at(at)) }
                 else { why.append("on course to run out before it resets") }
             default:
-                why.append("\(StatusFormat.percent(100 - l.usedPercent)) left")
+                why.append(left())
             }
             if let resets = l.resetsAt { why.append("resets " + format.reset(resets)) }
             return "\(name(ranked, in: snapshot)) at \(StatusFormat.percent(l.usedPercent)): \(why.joined(separator: ", "))."
@@ -333,8 +395,12 @@ extension DashbarCLI {
                     return .fail(cantTell("Dashbar can't read \(owner(group, in: snapshot))'s plan limits: \(group.problem ?? "")"))
                 }
                 guard selection.limits.count == 1, let only = selection.limits.first else {
+                    let accounts = accountNames(selection.limits.map(\.group))
+                    if account == nil, accounts.count > 1, let named = selection.limits.lazy.compactMap(\.group.account).first {
+                        return .fail(usage("The limit \(selector.description) is on more than one account (\(StatusFormat.list(accounts))), and wait reset waits for one: name its account, like --account \(named).", command: "wait"))
+                    }
                     let names = selection.limits.map { name($0, in: snapshot) }.joined(separator: ", ")
-                    return .fail(usage("\(selector.description) names more than one limit (\(names)), and wait reset needs one."))
+                    return .fail(usage("The limit \(selector.description) names more than one (\(names)), and wait reset waits for one.", command: "wait"))
                 }
                 progress.label = name(only, in: snapshot)
                 guard let resets = only.limit.resetsAt else {
@@ -387,8 +453,25 @@ extension DashbarCLI {
             }
             let place = folder.map { " in \($0)" } ?? ""
             if working.isEmpty { return .done("No agents are working\(place).") }
-            return .waiting("\(working.count) agent\(working.count == 1 ? " is" : "s are") still working\(place).")
+            return .waiting("\(working.count) agent\(working.count == 1 ? " is" : "s are") still working\(place): \(toolCounts(working)).")
         }
+    }
+
+    /// "Claude", or "2 Claude, 1 Codex": how many sessions of each tool, most first. Only tool names, never a
+    /// workspace, title or id.
+    static func toolCounts(_ sessions: [StatusSnapshot.Session]) -> String {
+        var order: [String] = []
+        var counts: [String: Int] = [:]
+        for s in sessions {
+            let tool = StatusFormat.toolName(s.tool)
+            if counts[tool] == nil { order.append(tool) }
+            counts[tool, default: 0] += 1
+        }
+        if order.count == 1, counts[order[0]] == 1 { return order[0] }
+        let sorted = order.enumerated().sorted { a, b in
+            counts[a.element]! != counts[b.element]! ? counts[a.element]! > counts[b.element]! : a.offset < b.offset
+        }.map(\.element)
+        return sorted.map { "\(counts[$0]!) \($0)" }.joined(separator: ", ")
     }
 
     /// A folder as a comparable path: absolute, `.` and `..` resolved, no trailing slash.

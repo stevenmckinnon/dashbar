@@ -474,7 +474,7 @@ private func session(id: String, root: String = "/dev/app", busy: Bool = false, 
     }
 
     @Test func aRateLimitKeepsTheLastGoodLimits() {
-        let good = ClaudePlanLimits.Result(limits: [RateLimit(label: "5-hour", usedPercent: 40, resetsAt: now, window: 5 * 3600)],
+        let good = ClaudePlanLimits.Result(limits: [RateLimit(label: "5-hour", usedPercent: 40, resetsAt: now.addingTimeInterval(3600), window: 5 * 3600)],
                                            plan: "Pro", fetchedAt: now.addingTimeInterval(-180))
         let limited = ClaudePlanLimits.Result(plan: "Pro", problem: ClaudePlanLimits.rateLimitedMessage, transient: true)
         let shown = ClaudePlanLimits.keepingLastGood(good, limited, now: now)
@@ -483,9 +483,29 @@ private func session(id: String, root: String = "/dev/app", busy: Bool = false, 
         #expect(shown.stale == .rateLimited)
     }
 
+    @Test func keptLimitsWhoseWindowHasResetAreDropped() {
+        let good = ClaudePlanLimits.Result(limits: [
+            RateLimit(label: "5-hour", usedPercent: 100, resetsAt: now.addingTimeInterval(-60), window: 5 * 3600),
+            RateLimit(label: "Weekly", usedPercent: 30, resetsAt: now.addingTimeInterval(86400), window: 7 * 86400),
+        ], plan: "Max 5x", fetchedAt: now.addingTimeInterval(-3000))
+        let limited = ClaudePlanLimits.Result(plan: "Max 5x", problem: ClaudePlanLimits.rateLimitedMessage, transient: true)
+        let shown = ClaudePlanLimits.keepingLastGood(good, limited, now: now)
+        #expect(shown.limits.map(\.label) == ["Weekly"])
+        #expect(shown.stale == .rateLimited)
+        // Every window over: nothing left worth keeping, so the problem shows.
+        let allOver = ClaudePlanLimits.Result(limits: [good.limits[0]], plan: "Max 5x")
+        #expect(ClaudePlanLimits.keepingLastGood(allOver, limited, now: now).problem == ClaudePlanLimits.rateLimitedMessage)
+    }
+
     @Test func withNothingToKeepTheProblemShows() {
         let limited = ClaudePlanLimits.Result(problem: ClaudePlanLimits.rateLimitedMessage, transient: true)
         #expect(ClaudePlanLimits.keepingLastGood(nil, limited, now: now).problem == ClaudePlanLimits.rateLimitedMessage)
+    }
+
+    @Test @MainActor func theWaitingNoteKeepsItsFirstSentence() {
+        #expect(OverviewLimitView.firstSentence(ClaudePlanLimits.rateLimitedMessage)
+                == "Claude is limiting how often plan usage can be read.")
+        #expect(OverviewLimitView.firstSentence("One sentence.") == "One sentence.")
     }
 
     typealias Shared = ClaudePlanLimits.Shared
@@ -527,6 +547,45 @@ private func session(id: String, root: String = "/dev/app", busy: Bool = false, 
 }
 
 // MARK: - Waiting for you
+
+/// The sign-in refresh's timeout, with a stand-in for `zsh -ilc "claude …"`: a shell whose child outlives it unless the
+/// whole group is stopped. An interactive zsh ignores SIGTERM, so the stand-ins can ignore it too. Never runs `claude`.
+@Suite struct SignInRefreshTimeoutTests {
+    func isGone(_ pid: pid_t) -> Bool {
+        // An orphan is reaped by launchd soon after it dies; give it a moment.
+        for _ in 0..<40 {
+            if kill(pid, 0) != 0 { return true }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return false
+    }
+
+    @Test(arguments: ["", "trap '' TERM; "])
+    func theTimeoutStopsTheShellAndItsChild(_ setup: String) throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let pids = fx.root.appendingPathComponent("pids")
+        let started = Date()
+        let outcome = ClaudePlanLimits.runInOwnGroup(
+            "/bin/sh", ["-c", "\(setup)/bin/sleep 600 & echo $$ $! > '\(pids.path)'; wait; /bin/sleep 600"],
+            directory: fx.root.path, timeout: 1, grace: 0.3)
+        #expect(outcome == .timedOut)
+        #expect(Date().timeIntervalSince(started) < 10)
+        let both = try String(contentsOf: pids, encoding: .utf8).split(separator: " ")
+            .compactMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        try #require(both.count == 2)
+        for pid in both {
+            let gone = isGone(pid)
+            #expect(gone, "process \(pid) kept running after the timeout")
+            if !gone { kill(pid, SIGKILL) }
+        }
+    }
+
+    @Test func anExitBeforeTheTimeoutReportsItsStatus() {
+        #expect(ClaudePlanLimits.runInOwnGroup("/bin/sh", ["-c", "exit 0"], directory: "/", timeout: 10) == .exited(0))
+        #expect(ClaudePlanLimits.runInOwnGroup("/bin/sh", ["-c", "exit 3"], directory: "/", timeout: 10) == .exited(3))
+        #expect(ClaudePlanLimits.runInOwnGroup("/nonexistent/zsh", [], directory: "/", timeout: 10) == .couldNotStart)
+    }
+}
 
 @Suite struct WaitingTests {
     func live(_ id: String, _ status: String, waitingFor: String? = nil) -> LiveSession {
@@ -1150,6 +1209,15 @@ struct MenuBarReadingTests {
     @Test func warnsWhenNearlyUsedUpEvenWithoutPace() {
         let unknown = RateLimit(label: "Weekly", usedPercent: 93, resetsAt: nil)
         #expect(ClaudePlanLimits.menuBarReadings([unknown], now: now).first?.atRisk == true)
+    }
+
+    @Test func aWindowThatHasResetSinceItsReadingIsLeftOut() {
+        // Codex's 5-hour used up, then reset with no Codex use since: its reading no longer applies.
+        let over = RateLimit(label: "5h window", usedPercent: 100, resetsAt: now.addingTimeInterval(-60), window: 5 * 3600)
+        #expect(ClaudePlanLimits.menuBarReadings([over], now: now).isEmpty)
+        let week = limit("7d window", used: 20, hoursLeft: 100, window: 168)
+        #expect(ClaudePlanLimits.menuBarReadings([over, week], window: .fiveHour, now: now) == [.init(name: "week", leftPercent: 80, atRisk: false)])
+        #expect(ClaudePlanLimits.menuBarReadings([over, week], window: .both, now: now).map(\.name) == ["week"])
     }
 
     @Test func ignoresOtherWindowsAndEmptyInput() {

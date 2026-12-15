@@ -194,6 +194,9 @@ enum CopilotCLI {
         var eventsModified: Date?
         /// From `inuse.<pid>.lock` names.
         var lockPIDs: [Int32] = []
+        /// Each lock's modification date, where known. A lock left by a process that died names a pid that may since
+        /// belong to a process started after the lock was written: that process isn't the session's.
+        var lockDates: [Int32: Date] = [:]
         var activity: Activity = .unknown
     }
 
@@ -201,7 +204,7 @@ enum CopilotCLI {
     static func lockPIDs(_ names: [String]) -> [Int32] {
         names.compactMap { name in
             guard name.hasPrefix("inuse."), name.hasSuffix(".lock") else { return nil }
-            return Int32(name.dropFirst(6).dropLast(5))
+            return Int32(name.dropFirst(6).dropLast(5)).flatMap { $0 > 0 ? $0 : nil }
         }
     }
 
@@ -214,13 +217,24 @@ enum CopilotCLI {
     static func live(folders: [SessionFolder], bridged: [CopilotBridge.SessionState],
                      processes: [(pid: Int32, cwd: String, started: Date?)], aliases: [Int32: Int32] = [:],
                      alive: (Int32) -> Bool = ClaudeSessions.isAlive,
+                     started: (Int32) -> Date? = { Proc.bsdInfo($0)?.started },
                      now: Date = Date(), root: (String) -> String = Fmt.root(fromCwd:)) -> [LiveSession] {
         let usable = folders.filter { f in f.hasWorkspace && !(f.cwd.map { isChatFolder($0, home: homeURL()) } ?? false) }
             .sorted { ($0.eventsModified ?? .distantPast) > ($1.eventsModified ?? .distantPast) }
         let byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
-        /// The process holding a folder's lock: a known Copilot process, or any live pid.
+        /// The process holding a folder's lock: a known Copilot process, or any live pid of this user's, that started
+        /// before the lock was written. (A lock naming a child maps to its outermost process, which started earlier.)
         func owner(_ f: SessionFolder) -> Int32? {
-            f.lockPIDs.lazy.map { aliases[$0] ?? $0 }.first { byPID[$0] != nil || alive($0) }
+            for pid in f.lockPIDs {
+                let target = aliases[pid] ?? pid
+                let lockDate = f.lockDates[pid]
+                if let p = byPID[target] {
+                    if SessionPID.startedInTime(p.started, written: lockDate) { return target }
+                } else if alive(target), lockDate == nil || SessionPID.startedInTime(started(target), written: lockDate) {
+                    return target
+                }
+            }
+            return nil
         }
         let locked = usable.compactMap { f in owner(f).map { (f, $0) } }
         guard !processes.isEmpty || !locked.isEmpty else { return [] }
@@ -316,26 +330,25 @@ final class CopilotProcesses {
 
     /// The outermost CLI processes, every matched child mapped to its outermost (a lock may name either), and when the
     /// oldest host runtime started (VS Code's `copilot-runtime`), so sessions it has held open since then are looked at.
-    func scan() -> (processes: [(pid: Int32, cwd: String, started: Date?)], aliases: [Int32: Int32], oldestHost: Date?) {
+    func scan(_ snapshot: ProcessSnapshot = .take()) -> (processes: [(pid: Int32, cwd: String, started: Date?)], aliases: [Int32: Int32], oldestHost: Date?) {
         var seen = Set<Int32>()
         var found: [Int32: (cwd: String, started: Date?, parent: Int32)] = [:]
         var oldestHost: Date?
-        for pid in Proc.allPIDs() {
-            let name = Proc.name(pid)
+        for e in snapshot.entries {
+            let pid = e.pid, name = e.name
             if name == "copilot-runtime" {
-                if let s = Proc.bsdInfo(pid)?.started { oldestHost = min(oldestHost ?? s, s) }
+                if let s = e.started { oldestHost = min(oldestHost ?? s, s) }
                 continue
             }
             guard ["copilot", "node", "bun"].contains(name) else { continue }
             seen.insert(pid)
-            let info = Proc.bsdInfo(pid)
             let match: Bool
-            if let hit = known[pid], hit.started == info?.started { match = hit.match }
+            if let hit = known[pid], hit.started == e.started { match = hit.match }
             else {
                 match = CopilotCLI.isCopilot(name: name, commandLine: name == "copilot" ? nil : Proc.commandLine(pid))
-                known[pid] = (info?.started, match)
+                known[pid] = (e.started, match)
             }
-            if match { found[pid] = (Proc.cwd(pid) ?? "", info?.started, info?.parent ?? 0) }
+            if match { found[pid] = (Proc.cwd(pid) ?? "", e.started, e.parent ?? 0) }
         }
         known = known.filter { seen.contains($0.key) }
         var aliases: [Int32: Int32] = [:]
@@ -365,8 +378,8 @@ final class CopilotCollector {
         self.bridgeDir = bridgeDir
     }
 
-    func read(now: Date = Date()) -> [LiveSession] {
-        let found = processes.scan()
+    func read(now: Date = Date(), snapshot: ProcessSnapshot? = nil) -> [LiveSession] {
+        let found = processes.scan(snapshot ?? .take())
         guard FileManager.default.fileExists(atPath: sessionState.path) else { open = []; return [] }
         // A session's folder changes when its lock is made, as it opens: anything open since the oldest process started.
         let oldest = (found.processes.compactMap(\.started) + [found.oldestHost, now.addingTimeInterval(-86400)].compactMap { $0 }).min()!
@@ -393,6 +406,11 @@ final class CopilotCollector {
             let eventsModified = names.contains("events.jsonl")
                 ? (try? events.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate : nil
             var f = CopilotCLI.SessionFolder(id: id, eventsModified: eventsModified, lockPIDs: CopilotCLI.lockPIDs(names))
+            for name in names {
+                guard let pid = CopilotCLI.lockPIDs([name]).first else { continue }
+                let lock = dir.appendingPathComponent(name)
+                f.lockDates[pid] = (try? lock.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            }
             guard !f.lockPIDs.isEmpty || (eventsModified ?? .distantPast) >= cutoff else { continue }
             let ws = workspace(dir, id: id, present: names.contains("workspace.yaml"))
             f.cwd = ws.cwd

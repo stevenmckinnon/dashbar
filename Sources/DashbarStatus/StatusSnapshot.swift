@@ -25,10 +25,15 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
     public var hidden: [String]?
     /// Today's totals for each tool, only in the widget's copy (`forWidget()`), in place of `usageToday`.
     public var usageTotals: UsageTotals?
+    /// Providers whose plan limits Dashbar could read but isn't set up to: "claude" while Claude Code is in use and
+    /// neither way of reading its limits is on (Settings → Integrations → Add to Status Line). Only fixed provider ids.
+    /// Nil when there's nothing to set up, and in the widget's copy.
+    public var notSetUp: [String]?
 
     public init(schema: Int = StatusSnapshot.currentSchema, generatedAt: Date, app: App, warning: String? = nil,
                 sessions: [Session] = [], limits: [LimitGroup] = [], usageToday: UsageToday? = nil, servers: [Server] = [],
-                agents: AgentCounts? = nil, hidden: [String]? = nil, usageTotals: UsageTotals? = nil) {
+                agents: AgentCounts? = nil, hidden: [String]? = nil, usageTotals: UsageTotals? = nil,
+                notSetUp: [String]? = nil) {
         self.schema = schema
         self.generatedAt = generatedAt
         self.app = app
@@ -40,7 +45,11 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
         self.agents = agents
         self.hidden = hidden
         self.usageTotals = usageTotals
+        self.notSetUp = notSetUp
     }
+
+    /// Whether `provider`'s plan limits aren't set up in Dashbar (`notSetUp`).
+    public func needsSetUp(_ provider: String) -> Bool { notSetUp?.contains(provider) ?? false }
 
     /// Whether `tool` is switched off in Dashbar. `tool` is a switch's id ("codex", "google", "opencode", "copilot"),
     /// or a provider or tool id that one of them covers ("antigravity", "gemini-cli", "antigravity-cli").
@@ -154,6 +163,10 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
         /// As of `generatedAt`. The tool works it out again when it prints, since the pace moves with the clock.
         public var pace: Pace?
         public var runsOutAt: Date?
+        /// While `pace` is `under` or `on-pace`: about how much (%) will be used when it resets if use goes on at the
+        /// rate so far, a whole number up to 100. Nil until a quarter of the window has passed, and when it runs out or
+        /// is used up (`runsOutAt` says when instead). Worked out again when the tool prints, as `pace` is.
+        public var atReset: Double?
         /// Weekly or longer limits only: how much can be used today (%) and still last until the reset, worked out
         /// from what was left at local midnight on the day of `generatedAt`. Fixed for that day.
         public var todayShare: Double?
@@ -161,7 +174,7 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
         public var usedToday: Double?
 
         public init(label: String, window: String? = nil, windowSeconds: Double? = nil, usedPercent: Double,
-                    resetsAt: Date? = nil, pace: Pace? = nil, runsOutAt: Date? = nil,
+                    resetsAt: Date? = nil, pace: Pace? = nil, runsOutAt: Date? = nil, atReset: Double? = nil,
                     todayShare: Double? = nil, usedToday: Double? = nil) {
             self.label = label
             self.window = window
@@ -170,6 +183,7 @@ public struct StatusSnapshot: Codable, Equatable, Sendable {
             self.resetsAt = resetsAt
             self.pace = pace
             self.runsOutAt = runsOutAt
+            self.atReset = atReset
             self.todayShare = todayShare
             self.usedToday = usedToday
         }
@@ -346,6 +360,7 @@ extension StatusSnapshot.Limit {
     /// The same rule as the app's `RateLimit.pace(now:)` (a test keeps them in step): nil when too little of the
     /// window has passed to tell.
     public func pace(now: Date) -> (pace: StatusSnapshot.Pace, runsOutAt: Date?)? {
+        if hasReset(now: now) { return nil }
         if usedPercent >= 100 { return (.usedUp, nil) }
         guard let window = windowSeconds, window > 0, let resetsAt else { return nil }
         let remaining = resetsAt.timeIntervalSince(now)
@@ -363,12 +378,27 @@ extension StatusSnapshot.Limit {
         return (usedPercent < expected - 10 ? .under : .onPace, nil)
     }
 
-    /// This limit with its pace worked out at `now`.
+    /// Before this much of the window (%) has passed there's no forecast: the app's runway says "Too early to forecast"
+    /// (`RunwayModel.forecastFrom`), and a pace can't run out.
+    public static let forecastFrom = 25.0
+
+    /// About how much (%) will be used at the reset at the rate so far, as the app's runway says "about 98% used at
+    /// reset": only while the pace is `under` or `on-pace` and a quarter of the window has passed. Whole percents.
+    public func projectedAtReset(now: Date) -> Double? {
+        guard let p = pace(now: now), p.pace == .under || p.pace == .onPace,
+              let window = windowSeconds, window > 0, let resetsAt else { return nil }
+        let expected = min(100, max(0, (1 - resetsAt.timeIntervalSince(now) / window) * 100))
+        guard expected >= Self.forecastFrom else { return nil }
+        return min(100, max(0, usedPercent) * 100 / expected).rounded()
+    }
+
+    /// This limit with its pace (and the projection at reset) worked out at `now`.
     public func withPace(now: Date) -> Self {
         var copy = self
         let p = pace(now: now)
         copy.pace = p?.pace
         copy.runsOutAt = p?.runsOutAt
+        copy.atReset = projectedAtReset(now: now)
         return copy
     }
 }

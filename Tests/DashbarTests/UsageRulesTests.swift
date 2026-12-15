@@ -103,10 +103,12 @@ import Testing
     // MARK: The panel's words (Instrument)
 
     @Test func todayRowWords() {
-        #expect(UsageRules.about(56.2) == "about $56")
-        #expect(UsageRules.about(2.6) == "about $2.60")
-        #expect(UsageRules.about(1_204.4) == "about $1,204")
-        #expect(UsageRules.todayTail(cost: 56.2, showCost: true, planBilled: false, premium: nil) == "about $56")
+        // One way of writing an estimated cost everywhere: "≈", cents under $10, whole dollars from there.
+        #expect(UsageRules.estimate(56.2) == "≈ $56")
+        #expect(UsageRules.estimate(2.6) == "≈ $2.60")
+        #expect(UsageRules.estimate(1_204.4) == "≈ $1,204")
+        #expect(UsageRules.costLabel == "At API prices")
+        #expect(UsageRules.todayTail(cost: 56.2, showCost: true, planBilled: false, premium: nil) == "≈ $56")
         // Cost switched off in Settings, or nothing priced: nothing after the tokens.
         #expect(UsageRules.todayTail(cost: 56.2, showCost: false, planBilled: false, premium: nil) == nil)
         #expect(UsageRules.todayTail(cost: 0, showCost: true, planBilled: false, premium: nil) == nil)
@@ -188,9 +190,9 @@ import Testing
         let fetched = now.addingTimeInterval(-125)
         let asOf = fmt.time(fetched)
         #expect(UsageRules.staleLine(fetched: fetched, stale: .rateLimited, retryAt: now.addingTimeInterval(190), now: now, format: fmt)
-                == "As of \(asOf) · Claude is rate limiting the check · trying again in 3m")
+                == "As of \(asOf) · Claude asked Dashbar to wait before checking again · trying again in 3m")
         #expect(UsageRules.staleLine(fetched: fetched, stale: .failed, retryAt: nil, now: now, format: fmt)
-                == "As of \(asOf) · The last check didn't work")
+                == "As of \(asOf) · The last check failed (no connection, or a problem at Anthropic)")
         #expect(UsageRules.staleLine(fetched: fetched, stale: .rateLimited, retryAt: now.addingTimeInterval(-1), now: now, format: fmt)
                 .hasSuffix(" · refreshing…"))
     }

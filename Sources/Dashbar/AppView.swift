@@ -670,7 +670,8 @@ private extension View {
     }
 }
 
-/// One of the panel's tabs on a page: its readout across the top, then its table in one column.
+/// One of the panel's tabs on a page: its readout across the top, then its table under it, the two sharing one right
+/// edge (as Overview's table does), so a row's trailing value lines up with the figure and the cells above.
 private struct InstrumentPage<Top: View, Content: View>: View {
     @ViewBuilder var top: Top
     @ViewBuilder var content: Content
@@ -679,7 +680,7 @@ private struct InstrumentPage<Top: View, Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             top.windowReadout()
             content
-                .frame(maxWidth: W.column, alignment: .topLeading)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
                 .padding(.horizontal, W.margin)
                 .padding(.top, T.Readout.below)
         }
@@ -740,7 +741,7 @@ private struct WindowOverviewPage: View {
         .onChange(of: signature, initial: true) { _, _ in keys.focus.update(prompts: prompts.map(\.focusPrompt), now: Date()) }
     }
 
-    /// "#  Workspace · 6 · 7 sessions  Agent  For  Context  Subagents  Server  CPU  Memory  Energy", 22 tall between
+    /// "#  6 workspaces · 7 sessions  Agent  For  Context  Subagents  Server  CPU  Memory  Energy", 22 tall between
     /// hairlines.
     private func columnHeader(_ cols: WindowColumns, table: OverviewRules.Table) -> some View {
         HStack(spacing: 0) {
@@ -1168,10 +1169,10 @@ private struct WindowOverviewRow: View {
         return AnyView(figureText(value, unit: unit))
     }
 
-    /// A measured value with its unit small and tertiary after it: "12 %", "1.11 GB".
+    /// A measured value with its unit small and tertiary after it: "12%", "1.11 GB".
     private func figureText(_ value: String, unit: String?) -> some View {
         (Text(value).font(T.Font.f1).foregroundStyle(T.text)
-         + Text(unit.map { "\u{2009}" + $0.trimmingCharacters(in: .whitespaces) } ?? "").font(T.Font.l2).foregroundStyle(T.text3))
+         + Text(UnitGap.joined(unit)).font(T.Font.l2).foregroundStyle(T.text3))
             .lineLimit(1)
             .frame(height: T.Size.l3Line)
     }
@@ -1310,7 +1311,7 @@ private struct TodayLineView: View {
                 Text(cell.label).font(T.Font.l2).foregroundStyle(hover ? T.text : T.text2).lineLimit(1)
                 Spacer(minLength: T.Step.s4)
                 (Text(cell.value).font(T.Font.f1).foregroundStyle(T.text)
-                 + Text(cell.unit.map { "\u{2009}" + $0 } ?? "").font(T.Font.l2).foregroundStyle(T.text3)
+                 + Text(UnitGap.joined(cell.unit)).font(T.Font.l2).foregroundStyle(T.text3)
                  + Text(cell.note.map { "  " + $0 } ?? "").font(T.Font.l2).foregroundStyle(T.text3))
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -1361,7 +1362,11 @@ private struct WindowUsagePage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            UsageReadout().padding(.horizontal, W.margin - T.gutter)
+            // Its range row is the page's one range control: "Where it went" follows it too. Its hairline is cut to the
+            // content's edges, as `windowReadout()` cuts a readout's, keeping the range's underline that hangs below it.
+            UsageReadout()
+                .mask(Rectangle().padding(.horizontal, T.gutter).padding(.bottom, -T.underlineHeight))
+                .padding(.horizontal, W.margin - T.gutter)
             if let warning = store.formatWarning { WarningLine(text: warning).padding(.horizontal, W.margin - T.gutter) }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: W.lowerGap) {
@@ -1385,8 +1390,8 @@ private struct WindowUsagePage: View {
     }
 }
 
-/// "Where it went": the range control (Today, 7d, 14d, as the Usage card's picker was), then per tool its tokens and
-/// estimated cost in the range, the split, a line per day (7 and 14 days), and its workspaces, models and accounts.
+/// "Where it went": per tool its tokens and estimated cost in the range the readout's range row chose (Today, 7d, 14d),
+/// the split, a line per day (7 and 14 days), and its workspaces, models and accounts.
 private struct WindowUsageBreakdown: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var settings = AppSettings.shared
@@ -1395,14 +1400,13 @@ private struct WindowUsageBreakdown: View {
     @AppStorage(CostLine.showKey) private var showCost = true
 
     var body: some View {
-        let period = UsagePeriod(rawValue: periodRaw) ?? .today
+        let period = UsagePeriod.shown(periodRaw)
         let services = store.usageServices(settings: settings, antigravityInstalled: antigravity.status.isInstalled)
             .filter { $0.summary.found || $0.summary.warning != nil || $0.loading }
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: T.Step.s8) {
                 Text(WW.whereItWent).font(T.Font.l2Bold).foregroundStyle(T.text2).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: T.Step.s8)
-                RangeControl(selection: $periodRaw)
             }
             .frame(height: T.Usage.headingHeight)
             .headingRule()
@@ -1411,32 +1415,6 @@ private struct WindowUsageBreakdown: View {
             }
             ForEach(services) { s in ToolBreakdown(service: s, period: period, showCost: showCost) }
         }
-    }
-}
-
-/// Today, 7d, 14d: 22 tall in a strong hairline, the chosen one on the press fill.
-private struct RangeControl: View {
-    @Binding var selection: Int
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(UsagePeriod.allCases) { p in
-                let on = selection == p.rawValue
-                Button { selection = p.rawValue } label: {
-                    Text(p.short).font(on ? T.Font.l2Medium : T.Font.l2).foregroundStyle(on ? T.text : T.text2)
-                        .frame(width: W.rangeSegment, height: W.rangeHeight)
-                        .background(on ? T.fillPress : Color.clear)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: T.IconButton.radius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: T.IconButton.radius, style: .continuous).strokeBorder(T.hairStrong, lineWidth: T.hairline))
-        .help("The span the lists below show: today, the last 7 days or the last 14")
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Period")
     }
 }
 
@@ -1456,8 +1434,8 @@ private struct ToolBreakdown: View {
                 if service.summary.found && service.summary.warning == nil && !service.loading {
                     let (v, u) = Words.splitUnit(Fmt.tokens(usage.totals.total))
                     (Text(v).font(T.Font.f1).foregroundStyle(T.text)
-                     + Text(u.map { "\u{2009}" + $0 } ?? "").font(T.Font.l2).foregroundStyle(T.text3)
-                     + Text(showCost && !service.planBilled && usage.cost > 0 ? "  ≈ " + Fmt.usd(usage.cost) : "")
+                     + Text(UnitGap.joined(u)).font(T.Font.l2).foregroundStyle(T.text3)
+                     + Text(showCost && !service.planBilled && usage.cost > 0 ? "  " + UsageRules.estimate(usage.cost) : "")
                         .font(T.Font.l2).foregroundStyle(T.text2))
                         .lineLimit(1).fixedSize()
                         .help(service.planBilled ? service.costNote ?? "" : CostLine.help(note: service.costNote, missing: usage.unpriced))
@@ -1479,7 +1457,7 @@ private struct ToolBreakdown: View {
             HStack(alignment: .firstTextBaseline, spacing: T.Step.s6) {
                 Image(systemName: "exclamationmark.triangle.fill").font(.system(size: T.Size.l1)).foregroundStyle(T.red)
                     .accessibilityHidden(true)
-                Text("Usage unknown: Dashbar can't read these logs.").font(T.Font.l2).foregroundStyle(T.red)
+                Text("Usage unknown: Dashbar can't read this tool's logs. Check for a Dashbar update.").font(T.Font.l2).foregroundStyle(T.red)
             }
             .frame(minHeight: T.Row.oneLine)
             .help(warning)
@@ -1535,14 +1513,14 @@ private struct ToolBreakdown: View {
                     Text(Fmt.tokens(item.value)).font(T.Font.f1).foregroundStyle(T.text)
                         .frame(minWidth: T.Row.trailingMin, alignment: .trailing)
                     if showCost && !service.planBilled {
-                        Text(item.cost.map { "≈ " + Fmt.usd($0) } ?? "—").font(T.Font.l2).monospacedDigit().foregroundStyle(T.text3)
+                        Text(item.cost.map(UsageRules.estimate) ?? "—").font(T.Font.l2).monospacedDigit().foregroundStyle(T.text3)
                             .frame(minWidth: T.Row.trailingMin, alignment: .trailing)
                     }
                 }
                 .frame(height: T.Row.oneLine)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(item.name), \(Fmt.tokens(item.value)) tokens"
-                                    + (showCost && !service.planBilled ? item.cost.map { ", about \(Fmt.usd($0))" } ?? "" : ""))
+                                    + (showCost && !service.planBilled ? item.cost.map { ", " + InstrumentSpeech.estimate($0) } ?? "" : ""))
             }
         }
     }

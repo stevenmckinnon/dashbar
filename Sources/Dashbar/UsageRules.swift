@@ -79,12 +79,16 @@ enum UsageRules {
     // In the panel each tool is a heading, a runway per plan limit, and one "Today" row that folds everything about
     // today. The words those rows say are here, so they are tested.
 
-    /// An estimated cost as the Today row says it: "about $2.60" under $10, whole dollars from there ("about $56",
-    /// "about $1,204").
-    static func about(_ cost: Double) -> String {
-        if cost >= 10 && cost < 100 { return "about $\(Int(cost.rounded()))" }
-        return "about " + Fmt.usd(cost)
+    /// What the tokens would cost at API prices, written one way everywhere (the Usage readout, each tool's row, the
+    /// window's Today column and History): "≈ $2.60" under $10, whole dollars from there ("≈ $56", "≈ $1,204"). The
+    /// readout's cell says once, in words, that it is at API prices (`costLabel`).
+    static func estimate(_ cost: Double) -> String {
+        if cost >= 10 && cost < 100 { return "≈ $\(Int(cost.rounded()))" }
+        return "≈ " + Fmt.usd(cost)
     }
+
+    /// The label over an estimated cost: it is what the tokens would cost at API prices, not what a plan bills.
+    static let costLabel = "At API prices"
 
     /// "14 premium requests", "1 premium request", "2.5 premium requests". Nil for none: Copilot saves the count when a
     /// session ends, so mid-session a zero means "not known yet", never "none used".
@@ -140,12 +144,12 @@ enum UsageRules {
         return top.key
     }
 
-    /// What a tool's row says after "Today · 153M tokens": the estimated cost ("about $56"), or for a tool billed by
+    /// What a tool's row says after "Today · 153M tokens": the estimated cost ("≈ $56"), or for a tool billed by
     /// plan its premium requests. Nil when there is nothing to add (cost hidden in Settings, nothing priced, no count).
-    /// The same for a longer range ("Last 7 days · 1.1B tokens · about $410"), with that range's figures.
+    /// The same for a longer range ("Last 7 days · 1.1B tokens · ≈ $410"), with that range's figures.
     static func todayTail(cost: Double, showCost: Bool, planBilled: Bool, premium requests: Double?) -> String? {
         if planBilled { return requests.flatMap(premium) }
-        return showCost && cost > 0 ? about(cost) : nil
+        return showCost && cost > 0 ? estimate(cost) : nil
     }
 
     /// The hour of today (0...23) with the most tokens across tools, from each tool's last 24 hours. Nil before any.
@@ -171,8 +175,8 @@ enum UsageRules {
     /// Why Claude's limits are an earlier reading, after "As of 14:02 · ".
     static func staleReason(_ stale: ClaudePlanLimits.Stale) -> String {
         switch stale {
-        case .rateLimited: return "Claude is rate limiting the check"
-        case .failed: return "The last check didn't work"
+        case .rateLimited: return "Claude asked Dashbar to wait before checking again"
+        case .failed: return "The last check failed (no connection, or a problem at Anthropic)"
         }
     }
 

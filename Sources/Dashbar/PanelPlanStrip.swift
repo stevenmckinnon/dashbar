@@ -195,6 +195,12 @@ struct OverviewLimitView: View {
         }
     }
 
+    /// A note's first sentence, with its full stop.
+    static func firstSentence(_ text: String) -> String {
+        guard let end = text.range(of: ". ") else { return text }
+        return String(text[..<end.lowerBound]) + "."
+    }
+
     @ViewBuilder private func noteView(_ note: OverviewLimitRow.Note) -> some View {
         VStack(alignment: .leading, spacing: T.Runway.gap) {
             HStack(spacing: T.Step.s6) {
@@ -204,12 +210,16 @@ struct OverviewLimitView: View {
             .frame(height: T.Runway.titleHeight)
             switch note {
             case .waiting(let message, let retryAt):
+                // Two lines at most, where the runway would be: what's happening and when it tries again. The rest of
+                // the explanation is in the tooltip.
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    let retry = retryAt.map { $0 > ctx.date ? "Trying again in \(PlanLimitsText.countdown($0.timeIntervalSince(ctx.date)))" : "Trying again…" }
-                    Text([message, retry].compactMap { $0 }.joined(separator: " "))
+                    let retry = retryAt.map { $0 > ctx.date ? "Trying again in \(PlanLimitsText.countdown($0.timeIntervalSince(ctx.date)))." : "Trying again…" }
+                    Text([Self.firstSentence(message), retry].compactMap { $0 }.joined(separator: " "))
                         .font(T.Font.l2).monospacedDigit().foregroundStyle(T.text2)
+                        .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .help(message)
             case .problem(let message):
                 HStack(alignment: .firstTextBaseline, spacing: T.Step.s6) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.system(size: T.Size.l1)).foregroundStyle(T.red)

@@ -47,7 +47,7 @@ enum ClaudePlanLimits {
         var explanation: String {
             switch self {
             case .rateLimited: return ClaudePlanLimits.rateLimitedMessage
-            case .failed: return "The last refresh didn't work (a server problem or no connection)."
+            case .failed: return "The last check failed (no connection, or a problem at Anthropic). Dashbar will try again."
             }
         }
     }
@@ -80,22 +80,68 @@ enum ClaudePlanLimits {
     static func refreshSignIn() async -> String? {
         await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .utility).async {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/bin/zsh")
                 // A login and interactive shell, so `claude` is found when only `.zshrc` adds its folder to the PATH.
-                p.arguments = ["-ilc", "claude -p ok --model haiku --no-session-persistence --safe-mode --tools \"\""]
-                p.currentDirectoryURL = FileManager.default.temporaryDirectory
-                p.standardOutput = FileHandle.nullDevice
-                p.standardError = FileHandle.nullDevice
-                p.standardInput = FileHandle.nullDevice
-                do { try p.run() } catch { cont.resume(returning: "Couldn't start Claude Code. Run `claude` in a terminal once, then retry."); return }
-                let deadline = Date().addingTimeInterval(60)
-                while p.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
-                if p.isRunning { p.terminate(); cont.resume(returning: "Claude Code took too long to answer. Run `claude` in a terminal once, then retry."); return }
-                cont.resume(returning: p.terminationStatus == 0 ? nil
-                    : "Claude Code couldn't refresh the sign-in (it may need you to sign in again). Run `claude` in a terminal, then retry.")
+                let outcome = runInOwnGroup("/bin/zsh", ["-ilc", "claude -p ok --model haiku --no-session-persistence --safe-mode --tools \"\""],
+                                            directory: FileManager.default.temporaryDirectory.path, timeout: 60)
+                switch outcome {
+                case .couldNotStart:
+                    cont.resume(returning: "Couldn't start Claude Code. Run `claude` in a terminal once, then retry.")
+                case .timedOut:
+                    cont.resume(returning: "Claude Code took too long to answer. Run `claude` in a terminal once, then retry.")
+                case .exited(let status):
+                    cont.resume(returning: status == 0 ? nil
+                        : "Claude Code couldn't refresh the sign-in (it may need you to sign in again). Run `claude` in a terminal, then retry.")
+                }
             }
         }
+    }
+
+    enum RunOutcome: Equatable { case exited(Int32), timedOut, couldNotStart }
+
+    /// Runs a program with no input or output, in a process group of its own, and waits up to `timeout` seconds. On the
+    /// timeout the whole group is stopped (SIGTERM, then SIGKILL after `grace`), so `claude`, started by the shell, and
+    /// anything `.zshrc` started go with the shell instead of running on without it. Blocks: call it off the main thread.
+    static func runInOwnGroup(_ path: String, _ arguments: [String], directory: String, timeout: TimeInterval,
+                              grace: TimeInterval = 2) -> RunOutcome {
+        var actions: posix_spawn_file_actions_t?
+        var attr: posix_spawnattr_t?
+        posix_spawn_file_actions_init(&actions)
+        posix_spawnattr_init(&attr)
+        defer { posix_spawn_file_actions_destroy(&actions); posix_spawnattr_destroy(&attr) }
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+        posix_spawn_file_actions_addchdir_np(&actions, directory)
+        // Its own group (pgid = its pid); only the three descriptors above; default signal handling and an empty mask.
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT
+                                              | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+        posix_spawnattr_setpgroup(&attr, 0)
+        var all = sigset_t(), none = sigset_t()
+        sigfillset(&all)
+        sigemptyset(&none)
+        posix_spawnattr_setsigdefault(&attr, &all)
+        posix_spawnattr_setsigmask(&attr, &none)
+
+        let argv: [UnsafeMutablePointer<CChar>?] = ([path] + arguments).map { strdup($0) } + [nil]
+        defer { argv.forEach { free($0) } }
+        var pid: pid_t = 0
+        guard posix_spawn(&pid, path, &actions, &attr, argv, environ) == 0 else { return .couldNotStart }
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            var status: Int32 = 0
+            let r = waitpid(pid, &status, WNOHANG)
+            if r == pid { return .exited((status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)) }
+            if r < 0 && errno != EINTR { return .exited(-1) }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        // The shell isn't reaped until the end, so its group id can't be reused by another process meanwhile.
+        kill(-pid, SIGTERM)
+        Thread.sleep(forTimeInterval: grace)
+        kill(-pid, SIGKILL)   // whatever is left of the group, the shell included
+        var status: Int32 = 0
+        while waitpid(pid, &status, 0) < 0 && errno == EINTR {}
+        return .timedOut
     }
 
     private static func currentCredentials(forceReread: Bool) -> Read {
@@ -134,17 +180,17 @@ enum ClaudePlanLimits {
             case 200:
                 let limits = parse(data)
                 return (limits.isEmpty
-                    ? Result(plan: creds.plan, problem: "Claude's usage response had no limits Dashbar recognises. The format may have changed.")
+                    ? Result(plan: creds.plan, problem: "Anthropic's reply had no plan limits Dashbar recognises. Its format may have changed, so check for a Dashbar update, or read limits from Claude Code's status line instead (Settings → Integrations).")
                     : Result(limits: limits, plan: creds.plan), false)
             case 429:
                 let wait = retryAfter((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After"))
                 return (Result(plan: creds.plan, problem: rateLimitedMessage, transient: true, retryAfter: wait), false)
             case 500...599:
-                return (Result(plan: creds.plan, problem: "Anthropic's usage service had a problem (HTTP \(status)).", transient: true), false)
+                return (Result(plan: creds.plan, problem: "Anthropic's usage service had a problem (error \(status)). Dashbar will try again shortly.", transient: true), false)
             case 401, 403:
                 return (Result(plan: creds.plan, problem: "Claude didn't accept the sign-in. Run `claude` in a terminal once to refresh it, then retry.", needsSignIn: true), true)
             default:
-                return (Result(plan: creds.plan, problem: "Couldn't load Claude plan limits (HTTP \(status)). The endpoint may have changed."), false)
+                return (Result(plan: creds.plan, problem: "Anthropic didn't return plan limits (error \(status)). Check for a Dashbar update, or read limits from Claude Code's status line instead (Settings → Integrations)."), false)
             }
         } catch {
             return (Result(plan: creds.plan, problem: "Couldn't reach Anthropic to load plan limits. Check your connection.", transient: true), false)
@@ -174,11 +220,20 @@ enum ClaudePlanLimits {
 
     /// What to show after a fetch: a transient failure keeps the last good limits, with a note, instead of
     /// replacing them with an error. Anything else (success, or a problem the user has to fix) is shown as is.
+    /// Windows whose reset has passed since are dropped: their numbers no longer apply (as `ClaudeStatusLine.Reading.current`).
     static func keepingLastGood(_ previous: Result?, _ new: Result, now: Date = Date()) -> Result {
-        guard new.transient, let previous, previous.problem == nil, !previous.limits.isEmpty else { return new }
+        guard new.transient, let previous, previous.problem == nil else { return new }
         var kept = previous
+        kept.limits = previous.limits.filter { stillApplies($0, now: now) }
+        guard !kept.limits.isEmpty else { return new }
         kept.stale = new.problem == rateLimitedMessage ? .rateLimited : .failed
         return kept
+    }
+
+    /// False once a window's reset time has passed: the reading was for a window that is over. One with no reset time
+    /// (extra usage) always applies.
+    static func stillApplies(_ limit: RateLimit, now: Date) -> Bool {
+        (limit.resetsAt ?? .distantFuture) > now
     }
 
     // MARK: Sharing between copies
@@ -270,7 +325,7 @@ enum ClaudePlanLimits {
         }
         return .failure(denied
             ? "Keychain access wasn't allowed. Turn the setting off and on to be asked again."
-            : "Found Claude Code's sign-in but couldn't read it. Its format may have changed.")
+            : "Found Claude Code's sign-in but couldn't read it. Its format may have changed, so check for a Dashbar update.")
     }
 
     /// Reads an entry with `/usr/bin/security`, the tool Claude Code itself saves and reads its sign-in with. The entry
@@ -484,9 +539,12 @@ enum ClaudePlanLimits {
     /// What the menu bar shows of the plan: the chosen window, unless only the other one is at risk of running out,
     /// which then shows instead (with its warning) so a choice never hides a limit about to stop you.
     /// Works for any tool's limits: the 5-hour and weekly windows are told apart by their length (`PlanHistory.kind`),
-    /// falling back to Claude's labels, and per-model windows ("Weekly · Opus") are left out.
+    /// falling back to Claude's labels, and per-model windows ("Weekly · Opus") are left out. So is a window whose reset
+    /// has passed since it was read (Codex's limits change only when Codex is used): its numbers no longer apply, as
+    /// the runways and the `dashbar` command leave it out too.
     static func menuBarReadings(_ limits: [RateLimit], window: MenuWindow = .fiveHour, prefix: String? = nil,
                                 now: Date = Date()) -> [MenuBarReading] {
+        let limits = limits.filter { stillApplies($0, now: now) }
         func kind(_ l: RateLimit) -> PlanHistory.Kind? {
             if let k = PlanHistory.kind(of: l) { return k }
             guard l.window == nil else { return nil }

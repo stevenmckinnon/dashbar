@@ -58,9 +58,11 @@ private struct MetricRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             viz.frame(width: UI.Instrument.Metric.width, height: UI.Instrument.Metric.height)
             VStack(alignment: .trailing, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: T.Step.s2) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(line.value).font(T.Font.f1).foregroundStyle(color)
-                    if let unit = line.unit { Text(unit).font(T.Font.l1).foregroundStyle(T.text3) }
+                    if let unit = line.unit {
+                        Text(unit).font(T.Font.l1).foregroundStyle(T.text3).padding(.leading, UnitGap.padding(unit))
+                    }
                 }
                 .frame(height: T.Size.l3Line)
                 Text(line.sub ?? "").font(T.Font.l1).foregroundStyle(T.text3)
@@ -299,11 +301,12 @@ private struct MetricFigure: View {
     let unit: String
     var note: String? = nil
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: UI.Space.xs) {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(value).font(.system(size: UI.Size.numeral, weight: .semibold, design: .rounded).monospacedDigit())
             Text(unit).font(.system(size: UI.Size.caption, weight: .semibold)).foregroundStyle(UI.textSecondary)
+                .padding(.leading, UnitGap.isTight(unit) ? 0 : UI.Space.xs)   // "55%" tight, "7.0 GB" spaced
             if let note {
-                Text(note).font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
+                Text(note).font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary).padding(.leading, UI.Space.xs)
             }
         }
         .lineLimit(1)

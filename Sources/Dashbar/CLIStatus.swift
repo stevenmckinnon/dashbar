@@ -73,7 +73,14 @@ enum CLIStatus {
                 StatusSnapshot.Server(workspace: $0.isDocker ? nil : $0.project, folder: $0.isDocker ? nil : $0.root,
                                       port: $0.port, command: $0.command, pid: $0.pid, title: $0.title)
             },
-            hidden: v.hidden.isEmpty ? nil : v.ids)
+            hidden: v.hidden.isEmpty ? nil : v.ids,
+            notSetUp: claudeNotSetUp(store, showsClaudeLimits: showsClaudeLimits) ? ["claude"] : nil)
+    }
+
+    /// Claude Code is in use (it has logs or a session) but neither way of reading its plan limits is on, so the tool
+    /// can say what to set up rather than only that there are no limits. Says nothing to someone who doesn't use it.
+    static func claudeNotSetUp(_ store: Store, showsClaudeLimits: Bool) -> Bool {
+        !showsClaudeLimits && (store.claude.found || store.sessions.contains { $0.agent == .claude })
     }
 
     /// Whether a provider or tool id in the snapshot ("codex", "antigravity", "google", …) belongs to a tool that shows.

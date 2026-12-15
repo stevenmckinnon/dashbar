@@ -76,6 +76,15 @@ enum AgentAccounts {
         return p
     }
 
+    /// The folder a path really is, symlinks resolved (`~/.claude` linked to `~/.config/claude` is the latter), to tell
+    /// whether two paths are one account. A path that doesn't exist is compared as written. Never shown.
+    static func realPath(_ path: String) -> String {
+        let p = normalise(path)
+        guard let resolved = realpath(p, nil) else { return p }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
     /// The folder used without any account added: the environment variable if Dashbar started with it, else ~/.claude.
     static func defaultPath(_ kind: AgentKind, environment: [String: String] = ProcessInfo.processInfo.environment,
                             home: URL = homeDir) -> String {
@@ -83,7 +92,8 @@ enum AgentAccounts {
         return normalise(home.appendingPathComponent(kind.defaultFolder).path)
     }
 
-    /// The default account first, then the ones the user added, each folder once. Labels left empty become "Default"
+    /// The default account first, then the ones the user added, each folder once: two paths to one folder (a symlink and
+    /// its target) are one account, shown with the path that came first. Labels left empty become "Default"
     /// for the default account and a name from the folder ("~/.claude-work" → "Work") for the rest.
     static func resolve(_ kind: AgentKind, saved: [AgentAccount],
                         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -91,15 +101,16 @@ enum AgentAccounts {
         let defaultPath = defaultPath(kind, environment: environment, home: home)
         let mine = saved.filter { $0.kind == kind }
         func label(_ path: String, _ isDefault: Bool) -> String {
-            let saved = mine.first { normalise($0.path) == path }?.label.trimmingCharacters(in: .whitespaces) ?? ""
+            let saved = (mine.first { normalise($0.path) == path } ?? mine.first { realPath($0.path) == realPath(path) })?
+                .label.trimmingCharacters(in: .whitespaces) ?? ""
             if !saved.isEmpty { return saved }
             return isDefault ? "Default" : suggestedLabel(forFolder: path)
         }
         var out = [ResolvedAccount(kind: kind, path: defaultPath, label: label(defaultPath, true), isDefault: true)]
-        var seen: Set<String> = [defaultPath]
+        var seen: Set<String> = [realPath(defaultPath)]
         for a in mine {
             let p = normalise(a.path)
-            guard seen.insert(p).inserted else { continue }
+            guard seen.insert(realPath(p)).inserted else { continue }
             out.append(ResolvedAccount(kind: kind, path: p, label: label(p, false), isDefault: false))
         }
         return out

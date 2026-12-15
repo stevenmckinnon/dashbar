@@ -182,6 +182,19 @@ import DashbarStatus
         #expect(WidgetModel.premiumLine(12) == "12 premium requests today")
     }
 
+    /// The widget writes a cost exactly as the app does (`UsageRules.estimate`), at every edge of the rule.
+    @Test func widgetEstimateAgreesWithTheApp() {
+        let table: [Double] = [0, 0.004, 0.01, 0.42, 2.6, 4.584, 9.99, 9.995, 10, 35.11, 56.49, 99.4, 99.6, 100, 208.4, 1_204.4, 12_345.6]
+        for v in table {
+            #expect(WidgetModel.estimate(v) == UsageRules.estimate(v), "at \(v)")
+        }
+        #expect(WidgetModel.estimate(2.6) == "≈ $2.60")
+        #expect(WidgetModel.estimate(56.49) == "≈ $56")
+        #expect(WidgetModel.estimate(1_204.4) == "≈ $1,204")
+        #expect(WidgetModel.costLine(56.4) == "≈ $56 at API prices")
+        #expect(WidgetModel.costLine(56.4).lowercased().hasSuffix(UsageRules.costLabel.lowercased()))
+    }
+
     @Test func antigravityLimitsAreNamedByGroup() {
         let gemini = StatusSnapshot.Limit(label: "Gemini · Weekly", window: "Weekly", windowSeconds: 7 * 86400, usedPercent: 30)
         let others = StatusSnapshot.Limit(label: "Claude and GPT · 5-hour", window: "5-hour", windowSeconds: 5 * 3600, usedPercent: 10)

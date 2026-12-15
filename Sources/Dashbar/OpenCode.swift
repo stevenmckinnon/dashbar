@@ -457,21 +457,20 @@ enum OpenCode {
 final class OpenCodeProcesses {
     private var known: [Int32: (started: Date?, match: Bool)] = [:]
 
-    func scan() -> [(pid: Int32, cwd: String, started: Date?)] {
+    func scan(_ snapshot: ProcessSnapshot = .take()) -> [(pid: Int32, cwd: String, started: Date?)] {
         var seen = Set<Int32>()
         var found: [Int32: (cwd: String, started: Date?, parent: Int32)] = [:]
-        for pid in Proc.allPIDs() {
-            let name = Proc.name(pid)
+        for e in snapshot.entries {
+            let pid = e.pid, name = e.name
             guard ["opencode", "node", "bun"].contains(name) else { continue }
             seen.insert(pid)
-            let info = Proc.bsdInfo(pid)
             let match: Bool
-            if let hit = known[pid], hit.started == info?.started { match = hit.match }
+            if let hit = known[pid], hit.started == e.started { match = hit.match }
             else {
                 match = OpenCode.isOpenCode(name: name, commandLine: name == "opencode" ? nil : Proc.commandLine(pid))
-                known[pid] = (info?.started, match)
+                known[pid] = (e.started, match)
             }
-            if match { found[pid] = (Proc.cwd(pid) ?? "", info?.started, info?.parent ?? 0) }
+            if match { found[pid] = (Proc.cwd(pid) ?? "", e.started, e.parent ?? 0) }
         }
         known = known.filter { seen.contains($0.key) }
         return found.filter { found[$0.value.parent] == nil }.map { ($0.key, $0.value.cwd, $0.value.started) }.sorted { $0.pid < $1.pid }
@@ -487,24 +486,34 @@ final class OpenCodeCollector {
     private var stamp: [FileStamp?] = []
     private var rows: [OpenCode.SessionRow] = []
     private var readAt = Date.distantPast
+    /// After a read that failed, no other is tried before this.
+    private var retryAt = Date.distantPast
+    private let query: (URL, Date) -> OpenCode.QueryResult<OpenCode.SessionRow>
 
-    init(database: URL = OpenCode.databaseURL(), bridgeDir: URL = OpenCodeBridge.statesDir) {
+    /// How long a database that couldn't be read (busy, being created, or a query that won't prepare) is left alone.
+    static let retryDelay: TimeInterval = 15
+
+    /// `query` is replaced only by tests.
+    init(database: URL = OpenCode.databaseURL(), bridgeDir: URL = OpenCodeBridge.statesDir,
+         query: @escaping (URL, Date) -> OpenCode.QueryResult<OpenCode.SessionRow> = OpenCode.sessions) {
         self.database = database
         self.bridgeDir = bridgeDir
+        self.query = query
     }
 
-    func read(now: Date = Date()) -> [LiveSession] {
-        let found = processes.scan()
+    func read(now: Date = Date(), snapshot: ProcessSnapshot? = nil) -> [LiveSession] {
+        let found = processes.scan(snapshot ?? .take())
         guard !found.isEmpty else { return [] }
         let current = FileStamp.of([database, URL(fileURLWithPath: database.path + "-wal")])
         // The window slides, so read again at least every minute even with no change.
-        if current != stamp || now.timeIntervalSince(readAt) > 60 {
-            stamp = current
+        if now >= retryAt, current != stamp || now.timeIntervalSince(readAt) > 60 {
             readAt = now
-            switch OpenCode.sessions(database, since: now.addingTimeInterval(-OpenCode.liveWindow)) {
-            case .rows(let r): rows = r
-            case .schemaChanged: rows = []   // the usage reading says so
-            case .unavailable: break         // missing or busy: keep the last reading
+            // The stamp is kept only after a read that worked, so a busy database is tried again after the short wait,
+            // whether or not opencode has written since; never on every refresh, since each try can wait on its lock.
+            switch query(database, now.addingTimeInterval(-OpenCode.liveWindow)) {
+            case .rows(let r): rows = r; stamp = current; retryAt = .distantPast
+            case .schemaChanged: rows = []; stamp = current; retryAt = .distantPast   // the usage reading says so
+            case .unavailable: retryAt = now.addingTimeInterval(Self.retryDelay)   // missing or busy: keep the last reading
             }
         }
         let states = FileManager.default.fileExists(atPath: bridgeDir.path)
@@ -521,18 +530,25 @@ final class OpenCodeUsage {
     private var warning: String?
     private var found = false
     private var readAt = Date.distantPast
+    private let query: (URL, Date) -> OpenCode.QueryResult<OpenCode.UsageRow>
 
-    init(database: URL = OpenCode.databaseURL()) { self.database = database }
+    /// `query` is replaced only by tests.
+    init(database: URL = OpenCode.databaseURL(),
+         query: @escaping (URL, Date) -> OpenCode.QueryResult<OpenCode.UsageRow> = OpenCode.usage) {
+        self.database = database
+        self.query = query
+    }
 
     func scan(now: Date = Date()) -> UsageSummary {
         guard FileManager.default.fileExists(atPath: database.path) else { found = false; return .empty }
         let current = FileStamp.of([database, URL(fileURLWithPath: database.path + "-wal")])
         if (current != stamp || !found) && now.timeIntervalSince(readAt) >= 15 {
-            stamp = current
             readAt = now
-            switch OpenCode.usage(database, since: now.addingTimeInterval(-31 * 86400)) {
-            case .rows(let rows): book = OpenCode.book(rows); warning = nil; found = true
-            case .schemaChanged: book = UsageBook(); warning = OpenCode.formatWarning; found = true
+            // The stamp is kept only after a read that worked: a busy database (SQLITE_BUSY while opencode writes) is
+            // tried again in 15 seconds, rather than only after opencode next writes.
+            switch query(database, now.addingTimeInterval(-31 * 86400)) {
+            case .rows(let rows): book = OpenCode.book(rows); warning = nil; found = true; stamp = current
+            case .schemaChanged: book = UsageBook(); warning = OpenCode.formatWarning; found = true; stamp = current
             case .unavailable: break
             }
         }
@@ -550,7 +566,10 @@ struct FileStamp: Equatable {
 
     static func of(_ urls: [URL]) -> [FileStamp?] {
         urls.map { url in
-            guard let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) else { return nil }
+            // A fresh URL each time: one kept from before caches its resource values, so a stored URL would keep
+            // reporting the size and date it had when first asked.
+            let fresh = URL(fileURLWithPath: url.path)
+            guard let v = try? fresh.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) else { return nil }
             return FileStamp(modified: v.contentModificationDate, size: v.fileSize)
         }
     }

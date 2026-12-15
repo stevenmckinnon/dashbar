@@ -272,6 +272,30 @@ enum OpenCodeFixture {
         #expect(abs(p.cost - (0.42 + listed)) < 1e-9)
         #expect(p.unpriced == ["mystery-model"])
     }
+
+    @Test func aBusyDatabaseIsReadAgainWithoutWaitingForAWrite() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let db = fx.root.appendingPathComponent("opencode.db")
+        try Data("stand-in".utf8).write(to: db)
+        func usage(_ output: Int) -> OpenCode.UsageRow {
+            OpenCode.UsageRow(session: "ses", directory: "/p", subagent: false, created: now.addingTimeInterval(-60),
+                              provider: "anthropic", model: "claude-sonnet-5-5", input: 10, output: output, reasoning: 0,
+                              cacheRead: 0, cacheWrite: 0, cost: nil, completed: true)
+        }
+        var answers: [OpenCode.QueryResult<OpenCode.UsageRow>] = [.rows([usage(100)]), .unavailable, .rows([usage(500)])]
+        var calls = 0
+        let reader = OpenCodeUsage(database: db) { _, _ in calls += 1; return answers.removeFirst() }
+        #expect(reader.scan(now: now).today.output == 100)
+        // OpenCode writes, and the next read finds the database busy: the last reading stays.
+        try Data("stand-in, longer".utf8).write(to: db)
+        #expect(reader.scan(now: now.addingTimeInterval(20)).today.output == 100)
+        // Nothing has changed on disk since, but that read failed, so it's tried again.
+        #expect(reader.scan(now: now.addingTimeInterval(40)).today.output == 500)
+        #expect(calls == 3)
+        // With a good read and no change, it isn't read again.
+        #expect(reader.scan(now: now.addingTimeInterval(60)).today.output == 500)
+        #expect(calls == 3)
+    }
 }
 
 // MARK: - Only status, ids, folders, times and counts are ever selected
@@ -658,5 +682,41 @@ enum OpenCodeFixture {
         #expect(CLIStatusSnapshotTests.keys(obj).subtracting(CLIStatusSnapshotTests.allowedKeys).isEmpty)
         #expect(CLIStatus.toolID(.opencode) == "opencode")
         #expect(StatusFormat.toolName("opencode") == "OpenCode")
+    }
+}
+
+// MARK: - Retrying a database that can't be read
+
+@Suite struct OpenCodeCollectorRetryTests {
+    final class Counter: @unchecked Sendable {
+        var calls = 0
+        var answer: OpenCode.QueryResult<OpenCode.SessionRow> = .unavailable
+    }
+
+    /// opencode running (this test's own process stands in for it), so the collector reads the database.
+    let running = ProcessSnapshot(entries: [.init(pid: getpid(), name: "opencode", parent: nil, started: nil)])
+
+    @Test func anUnreadableDatabaseWaitsAShortWhileAndABusyOneIsStillRetried() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let db = fx.root.appendingPathComponent("opencode.db")
+        try Data("x".utf8).write(to: db)
+        let counter = Counter()
+        let collector = OpenCodeCollector(database: db, bridgeDir: fx.root.appendingPathComponent("none"),
+                                          query: { _, _ in counter.calls += 1; return counter.answer })
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = collector.read(now: now, snapshot: running)
+        #expect(counter.calls == 1)
+        // Live refreshes come every few seconds: none of them opens it again until the backoff ends.
+        for s in [2.0, 5, 10, 14] { _ = collector.read(now: now.addingTimeInterval(s), snapshot: running) }
+        #expect(counter.calls == 1)
+        // Still busy, and opencode hasn't written since: tried again after the backoff all the same.
+        _ = collector.read(now: now.addingTimeInterval(16), snapshot: running)
+        #expect(counter.calls == 2)
+        counter.answer = .rows([])
+        _ = collector.read(now: now.addingTimeInterval(32), snapshot: running)
+        #expect(counter.calls == 3)
+        // Read: nothing more until the database changes or a minute passes.
+        _ = collector.read(now: now.addingTimeInterval(40), snapshot: running)
+        #expect(counter.calls == 3)
     }
 }

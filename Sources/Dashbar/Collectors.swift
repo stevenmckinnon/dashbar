@@ -72,17 +72,29 @@ enum ClaudeSessions {
     /// Every session file that parses is checked for the keys Dashbar relies on, live process or not. If some parse
     /// but none has them (or no live one says what it's doing), Claude Code changed the format: say so rather than
     /// showing "no agents".
-    static func readChecked(dir: URL = ClaudeSessions.defaultDir) -> Reading {
-        guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return Reading() }
+    ///
+    /// A file whose pid isn't a valid one (not a whole number, out of range, 0 or below) doesn't count as recognised, so a
+    /// broken pid field can't pass as a healthy format. A file left by a session that died (its pid gone, another user's,
+    /// or reused by a process that started after the file was written) counts as recognised but isn't shown: a ghost is
+    /// not a format change. `facts` is `Proc.facts` outside tests.
+    static func readChecked(dir: URL = ClaudeSessions.defaultDir,
+                            facts: (Int32) -> SessionPID.Facts = Proc.facts) -> Reading {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])
+        else { return Reading() }
         var parsed = 0, recognised = 0, withStatus = 0
         let sessions: [LiveSession] = files.filter { $0.pathExtension == "json" }.compactMap { url in
             // A file being written right now may not parse yet; it isn't evidence either way.
             guard let data = try? Data(contentsOf: url),
                   let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
             parsed += 1
-            guard let pid = (o["pid"] as? Int).map(Int32.init) else { return nil }
+            guard let pid = SessionPID.parse(o["pid"]) else { return nil }
             recognised += 1
-            guard isAlive(pid) else { return nil }
+            // The latest date known for the file: Claude Code writes `startedAt` once its process runs, and rewrites the
+            // file as its status changes, so the process that wrote it started before both.
+            let started = (o["startedAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            let written = [started, modified].compactMap { $0 }.max()
+            guard SessionPID.isLive(pid: pid, facts: facts(pid), written: written) else { return nil }
             if o["status"] is String { withStatus += 1 }
             let cwd = o["cwd"] as? String ?? ""
             let ms = (o["statusUpdatedAt"] as? Double) ?? (o["updatedAt"] as? Double) ?? (o["startedAt"] as? Double) ?? 0
@@ -96,7 +108,7 @@ enum ClaudeSessions {
                 entrypoint: o["entrypoint"] as? String ?? "",
                 root: cwd.isEmpty ? homeDir.path : Fmt.root(fromCwd: cwd),
                 waitingFor: o["waitingFor"] as? String,
-                startedAt: (o["startedAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) })
+                startedAt: started)
         }
         let unreadable = parsed > 0 && recognised == 0 || !sessions.isEmpty && withStatus == 0
         return Reading(sessions: sessions.sorted { ($0.urgency, $1.since) < ($1.urgency, $0.since) },
@@ -121,8 +133,9 @@ enum ClaudeSessions {
         return out
     }
 
+    /// A positive pid naming a process of this user's. Another user's process (EPERM) can't be the user's agent.
     static func isAlive(_ pid: Int32) -> Bool {
-        kill(pid, 0) == 0 || errno == EPERM
+        SessionPID.isLive(pid: pid, facts: Proc.facts(pid), written: nil)
     }
 }
 
@@ -150,8 +163,8 @@ enum AgentProcesses {
     /// Apps that run a second copy of their own binary as a helper, so they count once however many show up.
     private static let countsOnce: Set<String> = ["T3 Code"]
 
-    static func read() -> [AgentProcess] {
-        read(executables: Proc.allPIDs().compactMap(Proc.path))
+    static func read(_ snapshot: ProcessSnapshot = .take()) -> [AgentProcess] {
+        read(executables: snapshot.pids.compactMap(snapshot.path))
     }
 
     /// Counts known agent tools among executable paths.
@@ -228,16 +241,17 @@ enum Listeners {
             || devExecutables.contains(command) && cmdline.contains(command)
     }
 
-    static func read() -> [Listener] {
+    static func read(_ snapshot: ProcessSnapshot = .take()) -> [Listener] {
         var result: [String: Listener] = [:]
         var cwds: [Int32: String] = [:]
         var cmdlines: [Int32: String] = [:]
         var rss: [Int32: UInt64] = [:]
         var info: [Int32: (started: Date?, cpu: Double)] = [:]
-        for pid in Proc.allPIDs() {
+        for e in snapshot.entries {
+            let pid = e.pid
             let sockets = Proc.listeningSockets(pid)
             guard !sockets.isEmpty else { continue }
-            let command = Proc.name(pid)
+            let command = e.name
             for socket in sockets {
                 let l = Listener(pid: pid, port: socket.port, command: command, address: socket.address)
                 // A process bound on both loopback and any-address keeps the wider binding.
@@ -246,7 +260,7 @@ enum Listeners {
             cwds[pid] = Proc.cwd(pid)
             cmdlines[pid] = Proc.commandLine(pid)
             rss[pid] = Proc.residentBytes(pid)
-            info[pid] = (Proc.bsdInfo(pid)?.started, Proc.cpuSeconds(pid) ?? 0)
+            info[pid] = (e.started, Proc.cpuSeconds(pid) ?? 0)
         }
         var listeners = Array(result.values)
         guard !listeners.isEmpty else { return [] }
@@ -320,12 +334,13 @@ struct SpawnedProcesses: Equatable {
 
 enum ProcessTree {
     /// Descendants of each session process. Servers that were started under a session get `startedBy` set.
-    static func spawned(sessions: [LiveSession], listeners: inout [Listener]) -> [Int32: SpawnedProcesses] {
+    static func spawned(sessions: [LiveSession], listeners: inout [Listener],
+                        snapshot: @autoclosure () -> ProcessSnapshot = .take()) -> [Int32: SpawnedProcesses] {
         let roots = Set(sessions.map(\.pid))
         guard !roots.isEmpty else { return [:] }
-        let parents = Proc.parents(of: Proc.allPIDs())
-        return spawned(roots: roots, parents: parents, listeners: &listeners,
-                       memory: Proc.residentBytes, name: Proc.name)
+        let snapshot = snapshot()
+        return spawned(roots: roots, parents: snapshot.parents, listeners: &listeners,
+                       memory: Proc.residentBytes, name: { snapshot.entry($0)?.name ?? Proc.name($0) })
     }
 
     static func spawned(roots: Set<Int32>, parents: [Int32: Int32], listeners: inout [Listener],

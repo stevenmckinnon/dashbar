@@ -29,7 +29,7 @@ enum LimitAlerts {
     static func check(provider: String, limits: [RateLimit], sent: Set<String>, now: Date = Date()) -> [LimitAlert] {
         limits.compactMap { limit in
             guard let resetsAt = limit.resetsAt, resetsAt > now else { return nil }
-            let window = "\(provider)|\(limit.label)|\(Int((resetsAt.timeIntervalSince1970 / bucket).rounded()))"
+            let window = window(provider: provider, label: limit.label, resetsAt: resetsAt, sent: sent)
             guard let kind = kind(for: limit, now: now) else { return nil }
             let alreadySent = sent.compactMap { key -> Int? in
                 guard key.hasPrefix(window + "#") else { return nil }
@@ -39,6 +39,22 @@ enum LimitAlerts {
             return LimitAlert(kind: kind, window: window, title: "\(provider) \(limit.label)",
                               body: body(kind, limit: limit, resetsAt: resetsAt, now: now))
         }
+    }
+
+    /// "Claude|5-hour|<reset bucket>". A reset time that jitters across a bucket's edge (Codex's `resets_in_seconds`
+    /// is worked out again for each event) would land in the next bucket and send the same alert twice, so a window
+    /// already sent for this limit whose bucket is within `PlanHistory.sameReset` of this reset time is reused.
+    static func window(provider: String, label: String, resetsAt: Date, sent: Set<String>) -> String {
+        let prefix = "\(provider)|\(label)|"
+        let exact = resetsAt.timeIntervalSince1970 / bucket
+        let near = sent.compactMap { key -> Int? in
+            guard key.hasPrefix(prefix), let window = key.split(separator: "#").first,
+                  let b = Int(window.dropFirst(prefix.count)), abs(Double(b) - exact) * bucket <= PlanHistory.sameReset else { return nil }
+            return b
+        }
+        // The nearest one, and of two equally near the earlier, so every reading picks the same.
+        let b = near.min { (abs(Double($0) - exact), $0) < (abs(Double($1) - exact), $1) } ?? Int(exact.rounded())
+        return prefix + String(b)
     }
 
     /// The most urgent alert that applies right now, if any.

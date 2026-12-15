@@ -57,7 +57,7 @@ private struct GalleryColumn: View {
                     Hairline()
                     ReadoutView(first: "Every limit is on course.", second: "Claude did 92% of today's work.",
                             figure: ReadoutFigure(value: "167", unit: "M", caption: "tokens today"),
-                            cells: [ReadoutCell(label: "Estimated cost", value: "≈ $77.09"),
+                            cells: [ReadoutCell(label: UsageRules.costLabel, value: UsageRules.estimate(77.09)),
                                     ReadoutCell(label: "Sessions", value: "9"),
                                     ReadoutCell(label: "Subagents", value: "25", unit: "%"),
                                     ReadoutCell(label: "Busiest hour", value: "11:00")])
@@ -91,14 +91,14 @@ private struct GalleryColumn: View {
                     VStack(alignment: .leading, spacing: 0) {
                         GroupHeading(title: "Needs you", count: 1, tone: .needsYou, column: "waiting")
                         InstrumentRow(number: 1, glyph: .tool(.claude), title: "billing-api",
-                                      caption: RowCaption(text: "Fix flaky invoice export test", tail: "· Opus · 12%"),
+                                      caption: GalleryData.caption("Fix flaky invoice export test", model: "Opus", context: 12),
                                       value: "35s", chevron: true, below: AnyView(GalleryPrompt(ringed: false)))
                         GroupHeading(title: "Working", count: 2, tone: .working, column: "running for", rule: true)
                         InstrumentRow(number: 2, glyph: .tool(.claude), title: "storefront-web",
-                                      caption: RowCaption(text: "Add Stripe checkout and webhooks", plus: "+3", tail: "· Sonnet · 34%"),
+                                      caption: GalleryData.caption("Add Stripe checkout and webhooks", subagents: 3, model: "Sonnet", context: 34),
                                       value: "4:09", chevron: true, actions: GalleryData.actions, action: {})
                         InstrumentRow(number: 3, glyph: .tool(.codex), title: "mobile-app",
-                                      caption: RowCaption(text: "Codex session", tail: "· Terminal"),
+                                      caption: GalleryData.caption("Codex session", host: "Terminal"),
                                       value: "3:03", chevron: true, isSelected: true, actions: GalleryData.actions)
                         GroupHeading(title: "Idle", count: 4, column: "idle for", rule: true)
                         InstrumentRow(number: 4, glyph: .tool(.claude), title: "docs-site", inline: "Sonnet",
@@ -126,7 +126,7 @@ private struct GalleryColumn: View {
                 section("Touch: actions always shown, under the caption") {
                     VStack(alignment: .leading, spacing: 0) {
                         InstrumentRow(number: 2, glyph: .tool(.claude), title: "storefront-web",
-                                      caption: RowCaption(text: "Add Stripe checkout and webhooks", plus: "+3", tail: "· Sonnet · 34%"),
+                                      caption: GalleryData.caption("Add Stripe checkout and webhooks", subagents: 3, model: "Sonnet", context: 34),
                                       value: "4:09", chevron: true, actions: GalleryData.actions)
                     }
                     .padding(.horizontal, T.gutter)
@@ -281,6 +281,14 @@ private enum GalleryData {
         })
     }
 
+    /// A row's caption as Overview words it (`OverviewRules.caption`): "+3 subagents", "· Sonnet · 34% context".
+    static func caption(_ title: String, subagents: Int = 0, model: String? = nil, context: Int? = nil,
+                        host: String? = nil) -> RowCaption {
+        let c = OverviewRules.caption(title: title, subagentsRunning: subagents, account: nil, model: model, context: context,
+                                      agents: 1, host: host)
+        return RowCaption(text: c.text, plus: c.plus, tail: c.tail)
+    }
+
     /// A used line from the window's start to `now`, rising to `used` with a little wobble.
     static func path(now: Double, used: Double, steps: Int = 24) -> [RunwayPoint] {
         (0...steps).map { i in
@@ -293,7 +301,7 @@ private enum GalleryData {
     static let runways: [RunwayBlock] = [
         RunwayBlock(title: RunwayTitle(tool: .claude, name: "Claude", window: "5-hour", usedPercent: 55),
                     runway: Runway(points: path(now: 0.565, used: 0.55), now: 0.565, forecast: 0.88, color: T.claude),
-                    verdict: RunwayVerdict(lead: "On course", rest: " · about 88% at reset", reset: "resets 16:43 · in 2h 11m")),
+                    verdict: RunwayVerdict(lead: "On course", rest: " · about 88% used at reset", reset: "resets 16:43 · in 2h 11m")),
         RunwayBlock(title: RunwayTitle(tool: .claude, name: "Claude", window: "5-hour", usedPercent: 71, tone: .warn),
                     runway: Runway(points: path(now: 0.5, used: 0.71), now: 0.5, forecast: 1.4, color: T.claude,
                                    state: .runsOutEarly(at: 0.81)),
@@ -319,17 +327,17 @@ private enum GalleryData {
                     verdict: RunwayVerdict(lead: "Used up", rest: " · resets in 1h 12m", tone: .bad)),
         RunwayBlock(title: RunwayTitle(tool: .claude, name: "Claude", window: "5-hour", usedPercent: 55, tone: .stale),
                     runway: Runway(points: path(now: 0.565, used: 0.55), now: 0.565, forecast: 0.88, color: T.claude, stale: true),
-                    verdict: RunwayVerdict(lead: "On course", rest: " · about 88% at reset", reset: "resets 16:43 · in 2h 11m", tone: .stale)),
+                    verdict: RunwayVerdict(lead: "On course", rest: " · about 88% used at reset", reset: "resets 16:43 · in 2h 11m", tone: .stale)),
         RunwayBlock(title: RunwayTitle(tool: .codex, name: "Codex", window: "Weekly", usedPercent: 34),
                     runway: Runway(points: path(now: 0.56, used: 0.34), now: 0.56, forecast: 0.61, color: T.codex,
                                    dayTicks: (1...6).map { Double($0) / 7 - 0.03 }),
-                    verdict: RunwayVerdict(lead: "On course", rest: " · about 61% at reset", reset: "resets Mon 02:08")),
+                    verdict: RunwayVerdict(lead: "On course", rest: " · about 61% used at reset", reset: "resets Mon 02:08")),
         RunwayBlock(title: RunwayTitle(window: "Weekly", usedPercent: 38),
                     runway: Runway(points: path(now: 0.62, used: 0.38), now: 0.62, forecast: 0.62, color: T.claude,
                                    dayTicks: (1...6).map { Double($0) / 7 - 0.05 }, today: (6.0 / 7 - 0.33)...(6.0 / 7 - 0.19)),
-                    verdict: RunwayVerdict(lead: "On course", rest: " · about 62% at reset", reset: "resets Sun 12:31")),
+                    verdict: RunwayVerdict(lead: "On course", rest: " · about 62% used at reset", reset: "resets Sun 12:31")),
         RunwayBlock(title: RunwayTitle(tool: .google, name: "Antigravity", window: "Gemini Pro", usedPercent: 12),
                     runway: Runway(points: path(now: 0.4, used: 0.12), now: 0.4, forecast: 0.3, color: T.google),
-                    verdict: RunwayVerdict(lead: "On course", rest: " · about 30% at reset", reset: "resets 19:25 · in 4h 53m")),
+                    verdict: RunwayVerdict(lead: "On course", rest: " · about 30% used at reset", reset: "resets 19:25 · in 4h 53m")),
     ]
 }

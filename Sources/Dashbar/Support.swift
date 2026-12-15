@@ -37,22 +37,37 @@ enum Fmt {
     }
 
     /// Memory (RAM, a process's resident size): binary units, as Activity Monitor counts them.
-    static func bytes(_ n: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .memory)
-    }
+    static func bytes(_ n: UInt64) -> String { sized(n, style: .memory) }
 
     /// Space on disk (clean-up folders, free space): decimal units, as Finder counts them. Every clean-up figure uses
     /// this, so the tile, the list and the sidebar agree.
-    static func diskBytes(_ n: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file)
-    }
+    static func diskBytes(_ n: UInt64) -> String { sized(n, style: .file) }
 
-    /// A whole drive's space, as Finder counts it but without the hundredths: "421 GB", "995 GB", "1.2 TB".
-    static func driveBytes(_ n: UInt64) -> String {
+    /// A whole drive's space, as Finder counts it: "421 GB", "995 GB", "1.2 TB". The same rule as every other size.
+    static func driveBytes(_ n: UInt64) -> String { sized(n, style: .file) }
+
+    /// Every size the app shows, one rule: from a gigabyte up, one decimal under 100 ("2.3 GB", "7.0 GB", "12.3 GB")
+    /// and whole numbers from 100 ("421 GB", "1.2 TB"), so sizes side by side are rounded alike. Under a gigabyte, the
+    /// system's own wording ("920 MB", "15.4 MB", "Zero KB"). Units follow the Mac's language, as the system's do.
+    static func sized(_ n: UInt64, style: ByteCountFormatter.CountStyle) -> String {
+        let base: Double = style == .memory || style == .binary ? 1024 : 1000
+        let gb = Double(n) / (base * base * base)
+        // From 0.9995 GB the system would already say "1 GB": the one-decimal rule takes over there.
+        guard gb >= 0.9995 else { return ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: style) }
+        let inTB = gb >= 999.5
+        let value = inTB ? gb / base : gb
         let f = ByteCountFormatter()
-        f.countStyle = .file
-        f.isAdaptive = false
-        return f.string(fromByteCount: Int64(n))
+        f.countStyle = style
+        f.allowedUnits = inTB ? .useTB : .useGB
+        f.includesCount = false
+        let digits = value < 99.95 ? 1 : 0
+        let number = NumberFormatter()
+        number.numberStyle = .decimal
+        number.usesGroupingSeparator = false
+        number.minimumFractionDigits = digits
+        number.maximumFractionDigits = digits
+        let figure = number.string(from: NSNumber(value: value)) ?? String(format: "%.\(digits)f", value)
+        return "\(figure) \(f.string(fromByteCount: Int64(n)))"
     }
 
     /// "15% used". The real figure, above 100 too: a limit some way over is shown as it is, never as a flat 100%.
@@ -138,7 +153,7 @@ enum Fmt {
 
     /// "16.6 GB" -> ("16.6", "GB"). Disk space by default (`diskBytes`); pass `.memory` for memory, to match `bytes`.
     static func bytesSplit(_ n: UInt64, style: ByteCountFormatter.CountStyle = .file) -> (String, String) {
-        let parts = ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: style).split(separator: " ")
+        let parts = sized(n, style: style).split(separator: " ", maxSplits: 1)
         return (String(parts.first ?? "0"), parts.count > 1 ? String(parts[1]) : "")
     }
 

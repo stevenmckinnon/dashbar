@@ -63,6 +63,21 @@ enum Proc {
         return info.pbsi_uid
     }
 
+    /// What the system says about a pid, for `SessionPID.isLive`. Nothing is spawned and nothing is signalled:
+    /// `kill(pid, 0)` only asks whether the process exists and whether this user may signal it.
+    static func facts(_ pid: pid_t) -> SessionPID.Facts {
+        // kill(0, 0) and kill(-1, 0) address process groups and succeed: never ask about them.
+        guard pid > 0 else { return SessionPID.Facts(exists: false) }
+        if kill(pid, 0) == 0 {
+            // Signallable means ours (or we run as root); the owner check is for that last case.
+            let mine = uid(pid).map { $0 == getuid() } ?? true
+            return SessionPID.Facts(exists: true, ownedByUser: mine, started: bsdInfo(pid)?.started)
+        }
+        // EPERM: it exists but belongs to another user (often a root daemon that took a dead session's pid).
+        if errno == EPERM { return SessionPID.Facts(exists: true, ownedByUser: false) }
+        return SessionPID.Facts(exists: false)
+    }
+
     /// Total CPU time the process has used since it started, in seconds.
     static func cpuSeconds(_ pid: pid_t) -> Double? {
         var info = proc_taskinfo()
@@ -175,5 +190,172 @@ enum Proc {
         inet_ntop(AF_INET6, &addr6, &buf, socklen_t(buf.count))
         let text = String(cString: buf)
         return text == "::" ? "*" : "[\(text)]"
+    }
+}
+
+// MARK: - One pass over the process table
+
+/// Every process once, for one live refresh: each collector (Codex, Copilot, Google's agents, OpenCode, the servers and
+/// what sessions started) reads this instead of listing the process table again. One `PROC_PIDTBSDINFO` call per pid
+/// gives the name, parent and start time, exactly as `Proc.name` and `Proc.bsdInfo` would: for another user's process
+/// that call is refused, so it has no name, parent or start time here either, as before.
+struct ProcessSnapshot {
+    struct Entry: Equatable {
+        let pid: pid_t
+        /// As `Proc.name` gives it; empty for another user's process.
+        let name: String
+        /// Nil for another user's process (the full BSD info is refused).
+        let parent: pid_t?
+        let started: Date?
+    }
+
+    let entries: [Entry]
+    private let byPID: [pid_t: Int]
+    private let cache: ProcessInfoCache?
+
+    init(entries: [Entry], cache: ProcessInfoCache? = nil) {
+        self.entries = entries
+        self.cache = cache
+        var map: [pid_t: Int] = [:]
+        map.reserveCapacity(entries.count)
+        for (i, e) in entries.enumerated() { map[e.pid] = i }
+        byPID = map
+        cache?.prune(keeping: entries)
+    }
+
+    /// Lists every process now. `cache` keeps paths and command lines between refreshes.
+    static func take(cache: ProcessInfoCache? = nil) -> ProcessSnapshot {
+        let pids = Proc.allPIDs()
+        var entries: [Entry] = []
+        entries.reserveCapacity(pids.count)
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        for pid in pids {
+            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else {
+                entries.append(Entry(pid: pid, name: "", parent: nil, started: nil))
+                continue
+            }
+            // `proc_name`'s rule: the long name when set, else the short command name.
+            let long = withUnsafeBytes(of: &info.pbi_name) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+            let name = long.isEmpty
+                ? withUnsafeBytes(of: &info.pbi_comm) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) } : long
+            let started = Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1_000_000)
+            entries.append(Entry(pid: pid, name: name, parent: pid_t(info.pbi_ppid), started: started))
+        }
+        return ProcessSnapshot(entries: entries, cache: cache)
+    }
+
+    var pids: [pid_t] { entries.map(\.pid) }
+
+    func entry(_ pid: pid_t) -> Entry? { byPID[pid].map { entries[$0] } }
+
+    /// Every process's parent, as `Proc.parents(of:)` gives it (this user's processes only).
+    var parents: [pid_t: pid_t] {
+        var map: [pid_t: pid_t] = [:]
+        map.reserveCapacity(entries.count)
+        for e in entries { if let p = e.parent { map[e.pid] = p } }
+        return map
+    }
+
+    /// The executable's path (`Proc.path`), kept between refreshes for a process whose start time is known.
+    func path(_ pid: pid_t) -> String? {
+        guard let cache, let key = ProcessInfoCache.key(pid: pid, started: entry(pid)?.started) else { return Proc.path(pid) }
+        return cache.path(key) { Proc.path(pid) }
+    }
+
+    /// The command line (`Proc.commandLine`), kept between refreshes like `path`.
+    func commandLine(_ pid: pid_t) -> String? {
+        guard let cache, let key = ProcessInfoCache.key(pid: pid, started: entry(pid)?.started) else { return Proc.commandLine(pid) }
+        return cache.commandLine(key) { Proc.commandLine(pid) }
+    }
+}
+
+/// What doesn't change while a process lives (its executable's path, its command line), so a refresh asks the system
+/// only about processes it hasn't seen. Keyed by pid and start time: a pid the system has given to a new process has
+/// another start time, so it is never mistaken for the old one. Live queue only.
+final class ProcessInfoCache {
+    struct Key: Hashable {
+        let pid: pid_t
+        let started: Date
+    }
+
+    private var paths: [Key: String?] = [:]
+    private var commandLines: [Key: String?] = [:]
+
+    /// The key a process is cached under, or nil when its start time is unknown (another user's process): without it a
+    /// reused pid couldn't be told apart, so it is never cached.
+    static func key(pid: pid_t, started: Date?) -> Key? {
+        guard pid > 0, let started else { return nil }
+        return Key(pid: pid, started: started)
+    }
+
+    func path(_ key: Key, read: () -> String?) -> String? {
+        if let hit = paths[key] { return hit }
+        let value = read()
+        paths[key] = .some(value)
+        return value
+    }
+
+    func commandLine(_ key: Key, read: () -> String?) -> String? {
+        if let hit = commandLines[key] { return hit }
+        let value = read()
+        commandLines[key] = .some(value)
+        return value
+    }
+
+    /// Forgets processes that have gone, or whose pid now belongs to a process started at another time.
+    func prune(keeping entries: [ProcessSnapshot.Entry]) {
+        let live = Set(entries.compactMap { Self.key(pid: $0.pid, started: $0.started) })
+        if paths.keys.contains(where: { !live.contains($0) }) { paths = paths.filter { live.contains($0.key) } }
+        if commandLines.keys.contains(where: { !live.contains($0) }) { commandLines = commandLines.filter { live.contains($0.key) } }
+    }
+
+    var count: Int { paths.count + commandLines.count }
+}
+
+/// Whether the pid a session file or lock names is still the process that wrote it. After an unclean shutdown the file
+/// stays behind and its pid is soon reused, often by a root daemon, so "a process with that pid exists" isn't enough.
+/// The rules are pure, so tests drive them with plain values; `Proc.facts` gathers the real ones. When a fact is missing
+/// the session is shown: hiding a running agent is worse than showing a dead one for a while.
+enum SessionPID {
+    /// What libproc and `kill(pid, 0)` say about a pid.
+    struct Facts: Equatable {
+        var exists: Bool
+        /// nil when unknown.
+        var ownedByUser: Bool?
+        /// When the process started; nil when unknown.
+        var started: Date?
+
+        init(exists: Bool, ownedByUser: Bool? = nil, started: Date? = nil) {
+            self.exists = exists
+            self.ownedByUser = ownedByUser
+            self.started = started
+        }
+    }
+
+    /// How much later than the file's own date the process may seem to have started: start times are kept from boot
+    /// time, which moves when the clock is stepped, and session dates are only to the millisecond. A reused pid after
+    /// a restart starts far later than this.
+    static let tolerance: TimeInterval = 60
+
+    /// A pid as a session file records it: a whole number that fits `pid_t` and names a single process (above 0).
+    /// Anything else (a string, a fraction, 3000000000, 0, -1) is no pid, never a crash.
+    static func parse(_ value: Any?) -> Int32? {
+        guard let n = value as? Int, let pid = Int32(exactly: n), pid > 0 else { return nil }
+        return pid
+    }
+
+    /// The process exists, is this user's, and didn't start after the file (or lock) that names it was written.
+    /// `written` is the latest date known for the file: a real session's process always started before it.
+    static func isLive(pid: Int32, facts: Facts, written: Date?) -> Bool {
+        guard pid > 0, facts.exists, facts.ownedByUser != false else { return false }
+        return startedInTime(facts.started, written: written)
+    }
+
+    /// False only when both dates are known and the process started well after the file was written, so it can't be
+    /// the process that wrote it.
+    static func startedInTime(_ started: Date?, written: Date?) -> Bool {
+        guard let started, let written else { return true }
+        return started <= written.addingTimeInterval(tolerance)
     }
 }

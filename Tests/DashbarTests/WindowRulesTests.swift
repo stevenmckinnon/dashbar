@@ -9,9 +9,11 @@ import Testing
     private func ago(_ s: TimeInterval) -> Date { now.addingTimeInterval(-s) }
 
     @Test func tableHeadingCountsWorkspacesAndSessions() {
-        #expect(ReadoutRules.windowTableHeading(workspaces: 6, sessions: 7) == "Workspace · 6 · 7 sessions")
-        #expect(ReadoutRules.windowTableHeading(workspaces: 1, sessions: 1) == "Workspace · 1 · 1 session")
-        #expect(ReadoutRules.windowTableHeading(workspaces: 0, sessions: 0) == "Workspace · 0 · 0 sessions")
+        #expect(ReadoutRules.windowTableHeading(workspaces: 6, sessions: 7) == "6 workspaces · 7 sessions")
+        #expect(ReadoutRules.windowTableHeading(workspaces: 1, sessions: 1) == "1 workspace · 1 session")
+        #expect(ReadoutRules.windowTableHeading(workspaces: 0, sessions: 0) == "0 workspaces · 0 sessions")
+        #expect(ReadoutRules.windowTableHeading(workspaces: 1, sessions: 3) == "1 workspace · 3 sessions")
+        #expect(ReadoutRules.windowTableHeading(workspaces: 5, sessions: 1) == "5 workspaces · 1 session")
     }
 
     @Test func energyGoesBeforeCPU() {
@@ -87,7 +89,7 @@ import Testing
                                 serverMemory: 900_000_000, rebuildable: 7_000_000_000, largest: ("Xcode", 2_300_000_000)))
         #expect(lines.count == 5)
         #expect(lines[0].hasPrefix("Tokens=") && lines[0].hasSuffix("(7 sessions)"))
-        #expect(lines[1] == "Estimated cost=≈ " + Fmt.usd(12.4))
+        #expect(lines[1] == "At API prices=≈ $12")
         #expect(lines[2] == "Subagents' share=31 %")
         #expect(lines[3] == "Servers ›=3 (" + Fmt.bytes(900_000_000) + ")")
         #expect(lines[4].hasPrefix("Rebuildable ›=") && lines[4].hasSuffix("(Xcode " + Fmt.diskBytes(2_300_000_000) + ")"))
@@ -99,8 +101,9 @@ import Testing
         #expect(lines.count == 4)   // no cost line when cost is hidden
         #expect(lines[0].hasSuffix("(1 session)"))
         #expect(lines[1] == "Subagents' share=—")
-        #expect(lines[2] == "Servers ›=None")
+        // A count of none is "0"; unknown is "—"; the word "None" is in no cell.
+        #expect(lines[2] == "Servers ›=0")
         #expect(lines[3] == "Rebuildable ›=—")
-        #expect(today(.init(rebuildable: 0))[3] == "Rebuildable ›=None")
+        #expect(today(.init(rebuildable: 0))[3] == "Rebuildable ›=0 GB")
     }
 }

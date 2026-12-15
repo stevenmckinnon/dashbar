@@ -204,6 +204,36 @@ enum CopilotFixture {
         #expect(CopilotCLI.live(folders: [vs], bridged: [], processes: [], alive: { _ in false }, now: now, root: root).isEmpty)
     }
 
+    @Test func aLeftoverLockWhosePidALaterProcessTookIsNotShown() {
+        // The lock was written two days ago by a session that died; its pid now belongs to a process of the user's
+        // that started an hour ago.
+        var vs = folder("vs", locks: [94548], client: "vscode-agent-host")
+        vs.lockDates = [94548: now.addingTimeInterval(-2 * 86400)]
+        let reused = CopilotCLI.live(folders: [vs], bridged: [], processes: [], alive: { _ in true },
+                                     started: { _ in now.addingTimeInterval(-3600) }, now: now, root: root)
+        #expect(reused.isEmpty)
+        // The process that wrote the lock, started just before it: shown.
+        let real = CopilotCLI.live(folders: [vs], bridged: [], processes: [], alive: { _ in true },
+                                   started: { _ in now.addingTimeInterval(-2 * 86400 - 5) }, now: now, root: root)
+        #expect(real.map(\.pid) == [94548])
+        // Its start time unknown: shown rather than hidden.
+        #expect(CopilotCLI.live(folders: [vs], bridged: [], processes: [], alive: { _ in true },
+                                started: { _ in nil }, now: now, root: root).count == 1)
+    }
+
+    @Test func aCopilotProcessStartedAfterTheLockDoesNotClaimIt() {
+        var f = folder("a", cwd: "/Users/x/dev/other", locks: [10])
+        f.lockDates = [10: now.addingTimeInterval(-86400)]
+        let p = [(pid: Int32(10), cwd: "/Users/x/dev/shop", started: Optional(now.addingTimeInterval(-60)))]
+        let s = CopilotCLI.live(folders: [f], bridged: [], processes: p, now: now, root: root)
+        // Not the dead session: only the running CLI, idle in its own folder.
+        #expect(s.map(\.id) == ["copilot-pid-10"])
+    }
+
+    @Test func lockPIDsOutOfRangeOrNonPositiveAreIgnored() {
+        #expect(CopilotCLI.lockPIDs(["inuse.0.lock", "inuse.-1.lock", "inuse.3000000000.lock", "inuse.77.lock"]) == [77])
+    }
+
     @Test func lockOnlyFoldersAreNeverShown() {
         var f = folder("setup", locks: [94548])
         f.hasWorkspace = false

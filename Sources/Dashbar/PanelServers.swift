@@ -77,8 +77,11 @@ struct ServersTab: View {
     @State private var cursor: Int32?
     @State private var confirmStop: Int32?
     @State private var showOthers = false
+    /// What became of the last Stop, said under the readout until the next one.
+    @State private var stopNote: ServerStop.Note?
     @FocusState private var focused: Bool
-    /// Snapshots only: `DASHBAR_DEMO_SERVER=open` opens the first row, `=stop` asks to stop it.
+    /// Snapshots only: `DASHBAR_DEMO_SERVER=open` opens the first row, `=stop` asks to stop it, `=stopped` says the
+    /// first was stopped and `=running` that it is still running after Stop.
     private static let demo: String? = CommandLine.arguments.contains("--demo")
         ? ProcessInfo.processInfo.environment["DASHBAR_DEMO_SERVER"] : nil
 
@@ -95,6 +98,19 @@ struct ServersTab: View {
         let othersOpen = showOthers || !query.isEmpty
         let rows = inProjects + outside + (othersOpen ? others : [])
         VStack(alignment: .leading, spacing: 0) {
+            if let note = stopNote ?? demoNote(dev.first) {
+                Text(note.words).font(T.Font.l2).foregroundStyle(note.state == .stillRunning ? T.text : T.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, T.Step.s6).padding(.bottom, T.Step.s10)
+            }
+            if query.isEmpty && dev.isEmpty && others.isEmpty && stopNote == nil {
+                // The readout already says none are running; this says what one would show, so the space isn't blank.
+                Text(ServerStop.emptyLine).font(T.Font.l2).foregroundStyle(T.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, T.Step.s6)
+            }
             if !query.isEmpty && dev.isEmpty && others.isEmpty {
                 Text(ReadoutRules.noMatch("servers", query: query))
                     .font(T.Font.l2).foregroundStyle(T.text2)
@@ -192,7 +208,29 @@ struct ServersTab: View {
     private func stopLine(_ l: Listener) -> some View {
         let q = ReadoutRules.serverStopQuestion(command: l.hint.isEmpty ? l.title : l.hint, pid: l.pid)
         return ConfirmLine(question: q.question, detail: q.detail, confirm: SW.stop, cancel: SW.cancel,
-                           onConfirm: { store.stop(l); confirmStop = nil }, onCancel: { confirmStop = nil })
+                           onConfirm: { stop(l); confirmStop = nil }, onCancel: { confirmStop = nil })
+    }
+
+    /// Stops it, then says so; a moment later, if anything still listens on its port (it ignored the request, or
+    /// something started it again), says that instead. A stop that failed outright is the store's notice, not this.
+    private func stop(_ l: Listener) {
+        let name = l.hint.isEmpty ? l.title : l.hint
+        store.stop(l)
+        guard !store.listeners.contains(where: { $0.pid == l.pid }) else { stopNote = nil; return }
+        let note = ServerStop.Note(name: name, port: l.port, state: .stopping)
+        stopNote = note
+        DispatchQueue.main.asyncAfter(deadline: .now() + ServerStop.checkAfter) {
+            guard stopNote == note else { return }   // another Stop since
+            stopNote = ServerStop.Note(name: name, port: l.port,
+                                       state: ServerStop.after(port: l.port, listening: store.listeners.map(\.port)))
+        }
+    }
+
+    private func demoNote(_ first: ServerEntry?) -> ServerStop.Note? {
+        guard let first, Self.demo == "stopped" || Self.demo == "running" else { return nil }
+        let l = first.first
+        return ServerStop.Note(name: l.hint.isEmpty ? l.title : l.hint, port: l.port,
+                               state: Self.demo == "running" ? .stillRunning : .stopped)
     }
 
     private func handle(_ key: KeyEquivalent, ids: [Int32]) -> Bool {
@@ -215,6 +253,38 @@ struct ServersTab: View {
             return false
         }
     }
+}
+
+/// The words around stopping a server, and the empty tab's line.
+enum ServerStop {
+    /// How long after Stop the tab looks again: the store re-reads the ports a second after it.
+    static let checkAfter: TimeInterval = 3
+
+    enum State: Equatable { case stopping, stopped, stillRunning }
+
+    struct Note: Equatable {
+        let name: String
+        let port: Int
+        let state: State
+
+        /// "Stopping node next dev on :3000…", then "Stopped node next dev on :3000.", or, when something still
+        /// listens there a moment later, that it is still running and what to do.
+        var words: String {
+            let what = Words.middleTruncated(name, limit: 32)
+            switch state {
+            case .stopping: return "Stopping \(what) on :\(port)…"
+            case .stopped: return "Stopped \(what) on :\(port)."
+            case .stillRunning: return "Still running: \(what) on :\(port). Stop it in its own terminal, or try again."
+            }
+        }
+    }
+
+    /// A moment after Stop: still running while anything listens on its port (the process ignored the request, or
+    /// something such as a file watcher started it again).
+    static func after(port: Int, listening: [Int]) -> State { listening.contains(port) ? .stillRunning : .stopped }
+
+    /// Under the readout while nothing listens at all.
+    static let emptyLine = "Each shows its ports, memory and the agent that started it."
 }
 
 /// A group heading that folds its rows: the title, the count and a chevron, the column note on the right.

@@ -119,6 +119,10 @@ enum StatusLineBridge {
         case noClaudeFolder(String)
         case busy
         case writeFailed(String)
+        /// No backup could be written in this folder, for this reason, so nothing was changed.
+        case backupFailed(folder: String, why: String)
+        /// The settings path is a symlink that leads back to itself.
+        case symlinkLoop(String)
 
         var errorDescription: String? {
             switch self {
@@ -130,7 +134,22 @@ enum StatusLineBridge {
                 return "Claude Code's settings kept changing while Dashbar was saving. Nothing was changed. Try again in a moment."
             case .writeFailed(let why):
                 return "Couldn't save Claude Code's settings (\(why)). Nothing was changed."
+            case .backupFailed(let folder, let why):
+                return Self.backupMessage(file: "Claude Code's settings.json", folder: folder, why: why)
+            case .symlinkLoop(let path):
+                return Self.loopMessage(file: "Claude Code's settings.json", path: path)
             }
+        }
+
+        /// Shared with the other editors that back up through `keepBackup`, so each says it the same way.
+        static func backupMessage(file: String, folder: String, why: String) -> String {
+            "Couldn't back up \(file) to \(Fmt.tilde(folder)) (\(why)), so Dashbar didn't change it. "
+                + "Check that the folder can be written to and the disk has space, then try again."
+        }
+
+        static func loopMessage(file: String, path: String) -> String {
+            "\(file) (\(Fmt.tilde(path))) is a symlink that leads back to itself, so Dashbar didn't change it. "
+                + "Point the link at a real file, then try again."
         }
     }
 
@@ -287,7 +306,8 @@ enum StatusLineBridge {
     /// Reads the file (nil if there is none), works out the new text, then re-reads it just before writing: if Claude
     /// Code changed it in between, starts again from the new contents. `transform` returns nil for "no change".
     static func editSettings(_ paths: Paths, now: Date, _ transform: (String?) throws -> String?) throws {
-        let url = paths.settings.resolvingSymlinksInPath()   // a symlinked settings.json (dotfiles) stays a symlink
+        // A symlinked settings.json (dotfiles) stays a symlink: its target is read and written, even one not made yet.
+        guard let url = linkTarget(paths.settings) else { throw Failure.symlinkLoop(paths.settings.path) }
         guard FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path) else {
             throw Failure.noClaudeFolder(url.deletingLastPathComponent().path)
         }
@@ -295,11 +315,28 @@ enum StatusLineBridge {
             let before = try readSettings(url)
             guard let after = try transform(before) else { return }
             guard try readSettings(url) == before else { continue }
-            if let before { backup(before, paths: paths, now: now) }
+            if let before {   // a file that isn't there yet has nothing to back up
+                try keepBackup(Data(before.utf8), of: url, in: paths.backups, prefix: paths.backupPrefix, now: now)
+            }
             try write(after, to: url)
             return
         }
         throw Failure.busy
+    }
+
+    /// The file a path names, following symlinks by hand (absolute or relative, and to a file that doesn't exist yet,
+    /// which `resolvingSymlinksInPath` can't follow), so writing there keeps the link. Nil for a symlink loop. A path
+    /// that isn't a link comes back as it is.
+    static func linkTarget(_ url: URL) -> URL? {
+        let fm = FileManager.default
+        var current = url.standardizedFileURL
+        for _ in 0..<32 {
+            guard let dest = try? fm.destinationOfSymbolicLink(atPath: current.path) else { return current }
+            // Relative to the folder the link is in, as that folder really is (it may be a link itself).
+            current = (dest.hasPrefix("/") ? URL(fileURLWithPath: dest)
+                : current.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(dest)).standardizedFileURL
+        }
+        return (try? fm.destinationOfSymbolicLink(atPath: current.path)) == nil ? current : nil
     }
 
     static func readSettings(_ url: URL) throws -> String? {
@@ -310,7 +347,9 @@ enum StatusLineBridge {
         return text
     }
 
-    private static func write(_ text: String, to url: URL) throws {
+    /// Writes `text` over `url` through a temporary file beside it and a rename, keeping the file's permissions. `url`
+    /// must already be the real file (symlinks resolved), or a link would be replaced by a plain file.
+    static func write(_ text: String, to url: URL) throws {
         let fm = FileManager.default
         let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).dashbar-\(getpid())")
         do {
@@ -327,17 +366,113 @@ enum StatusLineBridge {
         }
     }
 
-    /// Keeps the five most recent copies of settings.json from before Dashbar changed it, in Dashbar's own folder.
-    private static func backup(_ text: String, paths: Paths, now: Date) {
+    /// How many recent backups each prefix keeps, beside each file's first one.
+    static let recentBackups = 5
+
+    /// The backup of `file` as it was the first time Dashbar changed it: `<prefix>original-<hash of its real path>.json`.
+    static func originalBackup(of file: URL, in folder: URL, prefix: String) -> URL {
+        folder.appendingPathComponent("\(prefix)original-\(AgentAccounts.hash(file.resolvingSymlinksInPath().path)).json")
+    }
+
+    /// What every Dashbar script's command contains. A file holding one of these already has Dashbar's entries in it.
+    static var dashbarMarks: [String] {
+        [scriptName, PermissionBridge.scriptName, AntigravityBridge.scriptName, CodexBridge.scriptName]
+    }
+
+    /// Backs up a file Dashbar is about to change, in Dashbar's own folder, and throws `backupFailed` when no copy of it
+    /// could be written, so the caller changes nothing.
+    ///
+    /// The first copy of each file, as it was before Dashbar first changed it, is kept for good, outside the rotation,
+    /// and never overwritten; a file that already holds Dashbar's entries (added by an earlier release, or a file
+    /// Dashbar created) isn't what the user had, so it is never saved as that copy. Every other copy goes in the
+    /// rotation, which keeps the newest `recentBackups` per prefix. Names carry milliseconds and never replace one
+    /// another, so two edits in the same second each keep theirs. Backups the previous release made (named
+    /// `<prefix>yyyyMMdd-HHmmss.json`) are never pruned. Every backup is 0600 and the folder, when Dashbar makes it,
+    /// 0700: settings files can hold tokens in `env`.
+    static func keepBackup(_ data: Data, of file: URL, in folder: URL, prefix: String, now: Date) throws {
+        func failed(_ why: String) -> Failure { .backupFailed(folder: folder.path, why: why) }
         let fm = FileManager.default
+        var isFolder: ObjCBool = false
+        if !fm.fileExists(atPath: folder.path, isDirectory: &isFolder) {
+            do {
+                try fm.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            } catch {
+                throw failed((error as NSError).localizedFailureReason ?? error.localizedDescription)
+            }
+        } else if !isFolder.boolValue {
+            throw failed("something that isn't a folder is in its place")
+        }
+
+        let text = String(decoding: data, as: UTF8.self)
+        if !dashbarMarks.contains(where: text.contains) {
+            // A failure here falls through to the rotation: this edit is still backed up, and the next one tries again.
+            if (try? writeNew(data, to: originalBackup(of: file, in: folder, prefix: prefix))) == true { return }
+        }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyyMMdd-HHmmss"
-        try? fm.createDirectory(at: paths.backups, withIntermediateDirectories: true)
-        try? Data(text.utf8).write(to: paths.backups.appendingPathComponent("\(paths.backupPrefix)\(f.string(from: now)).json"))
-        let old = ((try? fm.contentsOfDirectory(atPath: paths.backups.path)) ?? [])
-            .filter { $0.hasPrefix(paths.backupPrefix) }.sorted().dropLast(5)
-        for name in old { try? fm.removeItem(at: paths.backups.appendingPathComponent(name)) }
+        f.dateFormat = "yyyyMMdd-HHmmss-SSS"
+        let stamp = prefix + f.string(from: now)
+        var written = false
+        do {
+            for n in 0..<100 where !written {
+                written = try writeNew(data, to: folder.appendingPathComponent((n == 0 ? stamp : stamp + String(format: "-%02d", n)) + ".json"))
+            }
+        } catch {
+            throw failed(error.localizedDescription)
+        }
+        guard written else { throw failed("too many backups were made at the same moment") }
+
+        let old = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [])
+            .filter { isRotated($0, prefix: prefix) }
+            .sorted { ($0 as NSString).deletingPathExtension < ($1 as NSString).deletingPathExtension }
+            .dropLast(recentBackups)
+        for name in old { try? fm.removeItem(at: folder.appendingPathComponent(name)) }
+    }
+
+    /// A backup in the rotation: `<prefix>yyyyMMdd-HHmmss-SSS[-NN].json`. Not the kept original, and not the previous
+    /// release's `<prefix>yyyyMMdd-HHmmss.json`, which this rotation never deletes.
+    static func isRotated(_ name: String, prefix: String) -> Bool {
+        guard name.hasPrefix(prefix), name.hasSuffix(".json") else { return false }
+        let stem = Array(name.dropFirst(prefix.count).dropLast(5))
+        let shape = Array("dddddddd-dddddd-ddd")
+        guard stem.count == shape.count || stem.count == shape.count + 3 else { return false }
+        let full = stem.count == shape.count ? shape : shape + Array("-dd")
+        return zip(stem, full).allSatisfy { c, s in s == "d" ? c.isASCII && c.isNumber : c == s }
+    }
+
+    /// Writes `data` as a new file at `url` that only this user can read, all or nothing: into a temporary file beside it,
+    /// which is then hard-linked into place. A link never replaces a file that's there, and a write that fails part way
+    /// (a full disk) leaves only the temporary file, which is removed, so nothing half-written can block a later try.
+    /// Returns false, writing nothing, when `url` exists already.
+    static func writeNew(_ data: Data, to url: URL) throws -> Bool {
+        func posix(_ code: Int32) -> NSError {
+            NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSLocalizedDescriptionKey: String(cString: strerror(code))])
+        }
+        let tmp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        let fd = open(tmp.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw posix(errno) }
+        defer { unlink(tmp.path) }
+        var failure: Int32 = 0
+        if fchmod(fd, 0o600) != 0 { failure = errno }
+        data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
+            var offset = 0
+            while failure == 0, offset < buffer.count {
+                let n = Darwin.write(fd, buffer.baseAddress! + offset, buffer.count - offset)
+                if n > 0 { offset += n } else if n < 0 && errno == EINTR { continue } else { failure = n < 0 ? errno : EIO }
+            }
+        }
+        if failure == 0, fsync(fd) != 0 { failure = errno }
+        if close(fd) != 0, failure == 0 { failure = errno }
+        guard failure == 0 else { throw posix(failure) }
+        if link(tmp.path, url.path) == 0 { return true }
+        let code = errno
+        if code == EEXIST { return false }
+        guard code == ENOTSUP || code == EPERM || code == EXDEV else { throw posix(code) }
+        // A volume without hard links: the rename is still all or nothing, only not guarded against a racing writer.
+        if FileManager.default.fileExists(atPath: url.path) { return false }
+        guard rename(tmp.path, url.path) == 0 else { throw posix(errno) }
+        return true
     }
 
     /// The settings as an object; empty text counts as `{}`. Throws `invalidSettings` for anything else.

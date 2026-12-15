@@ -27,7 +27,8 @@ import Testing
         // 62.5% of the window gone, 55% used: about 88% at reset.
         let l = limit(used: 55, elapsedMinutes: 187.5)
         let m = make(l, readings(l, [(30, 10), (90, 30), (150, 45)]))
-        #expect(m.verdictText == "On course · about 88% at reset")
+        // "used", so "88%" is never read as what is left.
+        #expect(m.verdictText == "On course · about 88% used at reset")
         #expect(m.verdictLead == "On course" && m.usedText == "55% used")
         #expect(m.verdict == .onCourse(atReset: 88))
         #expect(m.forecastEnd == .init(x: 1, y: 0.88))

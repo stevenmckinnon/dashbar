@@ -108,6 +108,8 @@ enum AntigravityBridge {
         case noFolder(String)
         case busy
         case writeFailed(String)
+        case backupFailed(folder: String, why: String)
+        case symlinkLoop(String)
 
         var errorDescription: String? {
             switch self {
@@ -119,6 +121,10 @@ enum AntigravityBridge {
                 return "The Antigravity CLI's settings kept changing while Dashbar was saving. Nothing was changed. Try again in a moment."
             case .writeFailed(let why):
                 return "Couldn't save the Antigravity CLI's settings (\(why)). Nothing was changed."
+            case .backupFailed(let folder, let why):
+                return StatusLineBridge.Failure.backupMessage(file: "the Antigravity CLI's settings.json", folder: folder, why: why)
+            case .symlinkLoop(let path):
+                return StatusLineBridge.Failure.loopMessage(file: "The Antigravity CLI's settings.json", path: path)
             }
         }
 
@@ -129,6 +135,8 @@ enum AntigravityBridge {
             case .noClaudeFolder(let path)?: self = .noFolder(path)
             case .busy?: self = .busy
             case .writeFailed(let why)?: self = .writeFailed(why)
+            case .backupFailed(let folder, let why)?: self = .backupFailed(folder: folder, why: why)
+            case .symlinkLoop(let path)?: self = .symlinkLoop(path)
             case nil: self = .writeFailed(failure.localizedDescription)
             }
         }

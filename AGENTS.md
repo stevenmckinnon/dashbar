@@ -54,6 +54,7 @@ DASHBAR_DEMO_SHARE=over DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --h
 DASHBAR_USAGE_RANGE=7d DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # the Usage range: today, 7d or 14d (in memory only)
 DASHBAR_USAGE_OPEN=claude DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # that block's Today row opened (claude, codex, google, opencode, copilot)
 DASHBAR_DEMO_SERVER=open DASHBAR_TAB=servers Dashbar --snapshot out.png --demo  # the first server opened (=stop: asking to stop it)
+DASHBAR_DEMO_SERVER=stopped DASHBAR_TAB=servers Dashbar --snapshot out.png --demo  # the message after stopping the first server (=running: it is still running after Stop)
 DASHBAR_DEMO_TICKED=2 DASHBAR_TAB=cleanup Dashbar --snapshot out.png --demo  # the first 2 folders ticked (=confirm: two ticked and the move asking)
 DASHBAR_DEMO_CLEANUP=empty DASHBAR_TAB=cleanup Dashbar --snapshot out.png --demo  # nothing left to rebuild (=scanning: the first scan still running, =many: 17 folders, more than fit; use --hosted to see the list scroll under the pinned move bar)
 DASHBAR_DEMO_LONG_NAMES=1 Dashbar --snapshot out.png --demo  # names long enough to strain Overview's width

@@ -190,7 +190,17 @@ public struct WidgetModel: Equatable, Sendable {
         }
     }
 
-    /// "$0.42", "$12.40", "$1,240", "<$0.01": the app's cost figures (`Fmt.usd`).
+    /// An estimated cost, written as the app writes it (`UsageRules.estimate`, tested to agree): "≈ $2.60" under $10,
+    /// whole dollars from there ("≈ $56", "≈ $1,204").
+    public static func estimate(_ cost: Double) -> String {
+        if cost >= 10 && cost < 100 { return "\u{2248} $\(Int(cost.rounded()))" }
+        return "\u{2248} " + usd(cost)
+    }
+
+    /// The small tool widget's cost line: "≈ $56 at API prices" (the app's `UsageRules.costLabel`, in a sentence).
+    public static func costLine(_ cost: Double) -> String { estimate(cost) + " at API prices" }
+
+    /// "$0.42", "$12.40", "$1,240", "<$0.01": the app's cost figures (`Fmt.usd`), under `estimate`.
     public static func usd(_ d: Double) -> String {
         if d <= 0 { return "$0" }
         if d < 0.01 { return "<$0.01" }

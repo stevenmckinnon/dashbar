@@ -4,6 +4,22 @@ import Testing
 
 /// The small charts and meters: what they draw for a given reading.
 @Suite struct DataDisplayTests {
+    /// One rule for every size: one decimal in gigabytes under 100, whole numbers from 100 and in terabytes' hundreds,
+    /// the system's own wording under a gigabyte. Sizes side by side are rounded alike ("7.0 GB" beside "2.3 GB").
+    @Test func sizesAreRoundedOneWay() {
+        let sep = Locale.current.decimalSeparator ?? "."
+        let d = { (s: String) in s.replacingOccurrences(of: ".", with: sep) }
+        #expect(Fmt.diskBytes(7_040_000_000) == d("7.0 GB"))
+        #expect(Fmt.diskBytes(2_940_000_000) == d("2.9 GB"))
+        #expect(Fmt.diskBytes(12_290_000_000) == d("12.3 GB"))
+        #expect(Fmt.diskBytes(421_000_000_000) == "421 GB")
+        #expect(Fmt.driveBytes(1_200_000_000_000) == d("1.2 TB"))
+        #expect(Fmt.diskBytes(999_999_999) == d("1.0 GB"))
+        #expect(Fmt.diskBytes(920_000_000) == "920 MB")
+        #expect(Fmt.bytes(16 * 1_073_741_824) == d("16.0 GB"))
+        #expect(Fmt.bytesSplit(7_040_000_000) == (d("7.0"), "GB"))
+    }
+
     @Test func metersDrawNothingAtZeroAndASliverForATinyShare() {
         #expect(Meter.width(0, in: 200) == 0)
         #expect(Meter.width(-0.2, in: 200) == 0)

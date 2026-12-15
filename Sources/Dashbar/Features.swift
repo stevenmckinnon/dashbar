@@ -68,42 +68,56 @@ struct ContextInfo: Equatable {
 
 /// Reads the last assistant turn of each live session's transcript to measure context fill,
 /// against the window of the model that turn used (see `ContextInfo.window`).
+///
+/// Incremental: the first look reads the transcript's last 512 KB; after that only the bytes added since (see
+/// `ContextTail`), keeping the last turn found while the new bytes hold no newer one. A transcript that shrank, was
+/// replaced by another file, or was rewritten under the same name is read from its tail again.
 final class ContextReader {
     private var paths: [String: URL] = [:]
     private let projects: URL
-    /// Last result per transcript, reused while the file's size and mtime are unchanged.
-    private var cached: [String: (size: UInt64, mtime: Date, info: ContextInfo?)] = [:]
+    /// Per session: where its transcript was last read to, and the last turn found.
+    private var tails: [String: ContextTail] = [:]
 
     /// When a session's transcript wasn't found, so the projects folder isn't listed again on every refresh.
     private var misses: [String: Date] = [:]
     private let missRetry: TimeInterval
+    /// Bytes looked at from the end on a first read (and whenever more than this was added at once).
+    static let tailSize: UInt64 = 512 * 1024
+    /// Bytes read in the most recent `read`, for tests and the bench.
+    private(set) var bytesRead: UInt64 = 0
 
     init(projects: URL = ClaudeUsageScanner.defaultRoot, missRetry: TimeInterval = 15) {
         self.projects = projects
         self.missRetry = missRetry
     }
-    private let needle = Data("\"usage\"".utf8)
 
     func read(_ sessions: [LiveSession], now: Date = Date()) -> [String: ContextInfo] {
         var out: [String: ContextInfo] = [:]
+        bytesRead = 0
         for s in sessions {
             let projects = s.configDir.map { URL(fileURLWithPath: $0).appendingPathComponent("projects") } ?? self.projects
             guard let url = path(for: s.id, in: projects, now: now) else { continue }
-            let rv = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-            let size = UInt64(rv?.fileSize ?? 0), mtime = rv?.contentModificationDate ?? .distantPast
-            if let hit = cached[s.id], hit.size == size, hit.mtime == mtime {
-                if let info = hit.info { out[s.id] = info }
+            guard let file = ContextTail.FileID.of(url) else {
+                // Gone (moved or deleted): look for it again next time.
+                paths[s.id] = nil
+                tails[s.id] = nil
                 continue
             }
-            let info = lastContext(url)
-            cached[s.id] = (size, mtime, info)
-            if let info { out[s.id] = info }
+            var tail = tails[s.id] ?? ContextTail()
+            bytesRead += tail.update(url, file: file, tailSize: Self.tailSize)
+            tails[s.id] = tail
+            if let info = tail.info { out[s.id] = info }
         }
+        // Sessions that ended take their state with them.
         let live = Set(sessions.map(\.id))
-        cached = cached.filter { live.contains($0.key) }
+        tails = tails.filter { live.contains($0.key) }
         misses = misses.filter { live.contains($0.key) }
+        paths = paths.filter { live.contains($0.key) }
         return out
     }
+
+    /// Sessions whose transcript path or reading is kept (tests check the pruning).
+    var cachedSessions: Set<String> { Set(paths.keys).union(tails.keys) }
 
     /// The session's transcript, `<projects>/<project>/<sessionId>.jsonl`, when it has been found.
     func transcript(for s: LiveSession, now: Date = Date()) -> URL? {
@@ -122,14 +136,83 @@ final class ContextReader {
         misses[id] = now
         return nil
     }
+}
 
-    private func lastContext(_ url: URL) -> ContextInfo? {
-        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+/// One transcript's context reading, kept between refreshes so only new bytes are read.
+struct ContextTail {
+    /// Which file a path named, and how big it was: a different inode is a replaced file.
+    struct FileID: Equatable {
+        var device: UInt64
+        var inode: UInt64
+        var size: UInt64
+        var modified: Date
+
+        static func of(_ url: URL) -> FileID? {
+            var st = stat()
+            guard stat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return nil }
+            let modified = Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec) + TimeInterval(st.st_mtimespec.tv_nsec) / 1e9)
+            return FileID(device: UInt64(bitPattern: Int64(st.st_dev)), inode: UInt64(st.st_ino), size: UInt64(st.st_size), modified: modified)
+        }
+    }
+
+    /// The file as last read; nil before the first read.
+    private(set) var file: FileID?
+    /// Bytes read up to: just after the last complete line seen.
+    private(set) var offset: UInt64 = 0
+    private(set) var info: ContextInfo?
+
+    /// How a reading carries on from what was last read. Pure: tests drive it with plain values.
+    enum Plan: Equatable {
+        /// Nothing changed since the last read.
+        case unchanged
+        /// Read only the bytes from this offset to the end.
+        case append(from: UInt64)
+        /// Start over from the file's last `tailSize` bytes.
+        case tail
+    }
+
+    static func plan(last: FileID?, offset: UInt64, now: FileID, tailSize: UInt64) -> Plan {
+        guard let last, last.device == now.device, last.inode == now.inode else { return .tail }   // first read, or replaced
+        if now.size < offset { return .tail }                                                       // truncated
+        if now.size == last.size && now.modified == last.modified { return .unchanged }
+        if now.size - offset > tailSize { return .tail }                                            // too much at once
+        return .append(from: offset)
+    }
+
+    /// Reads what changed; returns how many bytes it read.
+    @discardableResult
+    mutating func update(_ url: URL, file now: FileID, tailSize: UInt64) -> UInt64 {
+        var plan = Self.plan(last: file, offset: offset, now: now, tailSize: tailSize)
+        if plan == .unchanged { return 0 }
+        guard let h = try? FileHandle(forReadingFrom: url) else { return 0 }
         defer { try? h.close() }
-        let size = (try? h.seekToEnd()) ?? 0
-        let tailSize: UInt64 = 512 * 1024
-        try? h.seek(toOffset: size > tailSize ? size - tailSize : 0)
-        guard let data = try? h.readToEnd() else { return nil }
+        // Every offset kept sits just after a newline. If that byte isn't one any more, the file was rewritten in place.
+        if case .append(let from) = plan, from > 0 {
+            if (try? h.seek(toOffset: from - 1)) == nil || (try? h.read(upToCount: 1)) != Data([0x0A]) { plan = .tail }
+        }
+        let start: UInt64
+        switch plan {
+        case .append(let from): start = from
+        default: start = now.size > tailSize ? now.size - tailSize : 0
+        }
+        guard (try? h.seek(toOffset: start)) != nil else { return 0 }
+        let data = (try? h.readToEnd()) ?? Data()
+        if plan == .tail { info = nil }
+        if let found = Self.lastContext(in: data) { info = found }
+        // Up to the last complete line; a line still being written is read again once it ends.
+        if let last = data.lastIndex(of: 0x0A) {
+            offset = start + UInt64(data.distance(from: data.startIndex, to: last)) + 1
+        } else if plan == .tail {
+            offset = start
+        }
+        file = FileID(device: now.device, inode: now.inode, size: start + UInt64(data.count), modified: now.modified)
+        return UInt64(data.count)
+    }
+
+    private static let needle = Data("\"usage\"".utf8)
+
+    /// The newest main-thread assistant turn with usage in these bytes.
+    static func lastContext(in data: Data) -> ContextInfo? {
         for line in data.split(separator: 0x0A).reversed() where line.range(of: needle) != nil {
             guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                   o["type"] as? String == "assistant", (o["isSidechain"] as? Bool) != true,
@@ -218,6 +301,31 @@ enum Cleanup {
         let base = root.hasSuffix("/") ? String(root.dropLast()) : root
         guard !base.isEmpty else { return [] }
         return sorted(items.filter { $0.path.hasPrefix(base + "/") })
+    }
+
+    // MARK: In use
+
+    /// `path` is `root` or inside it, by whole path components: `/a/shop/node_modules` is inside `/a/shop`, never inside
+    /// `/a/sho`.
+    static func isInside(_ path: String, root: String) -> Bool {
+        guard !path.isEmpty, !root.isEmpty else { return false }
+        let p = URL(fileURLWithPath: path).standardizedFileURL.pathComponents
+        let r = URL(fileURLWithPath: root).standardizedFileURL.pathComponents
+        return r.count <= p.count && Array(p.prefix(r.count)) == r
+    }
+
+    /// The workspace roots in use right now: an agent working or waiting for you there, or a dev server running from it.
+    /// An idle session isn't in the middle of anything, so it doesn't count.
+    static func rootsInUse(_ workspaces: [Workspace]) -> [String] {
+        workspaces.filter { $0.isBusy || $0.isWaiting || !$0.servers.isEmpty }.map(\.root)
+    }
+
+    /// The ids of the folders inside a root in use. A root at `/`, at the home folder or above it is left out: an agent
+    /// started there would otherwise mark every folder.
+    static func inUse(_ items: [CleanupItem], roots: [String], home: String = homeDir.path) -> Set<String> {
+        let usable = roots.filter { !$0.isEmpty && !isInside(home, root: $0) }
+        guard !usable.isEmpty else { return [] }
+        return Set(items.filter { item in usable.contains { isInside(item.path, root: $0) } }.map(\.id))
     }
 
     private static func projectLabel(_ parent: String, root: URL) -> String {
@@ -499,30 +607,40 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         // Permission is asked for from the first run or when a notification toggle is turned on, never at launch.
-        // A permission prompt's notification can be answered in place. Allow asks for the Mac to be unlocked.
+        // A permission prompt's notification can be answered in place. Allow asks for the Mac to be unlocked, and is
+        // offered only when the notification shows the whole request (`NotificationRules.offersAllow`); a request
+        // shown cut short gets Deny only, and a click opens it in Dashbar to be read in full.
         let allow = UNNotificationAction(identifier: Self.allowAction, title: "Allow Once", options: [.authenticationRequired])
         let deny = UNNotificationAction(identifier: Self.denyAction, title: "Deny", options: [])
-        center.setNotificationCategories([UNNotificationCategory(identifier: Self.permissionCategory, actions: [allow, deny],
-                                                                 intentIdentifiers: [], options: [])])
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: NotificationRules.permissionCategory, actions: [allow, deny], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: NotificationRules.permissionDenyOnlyCategory, actions: [deny], intentIdentifiers: [], options: []),
+        ])
     }
 
-    static let permissionCategory = "dashbar.permission"
     static let allowAction = "dashbar.permission.allow"
     static let denyAction = "dashbar.permission.deny"
     /// Answers a permission request by id (set by the store). `.terminal` hands it back to Claude Code's own prompt.
     var answerPermission: ((String, PermissionRequest.Answer) -> Void)?
+    /// Shows a permission prompt in Dashbar, still waiting, for the folder given (set by the store). Called when a
+    /// permission notification itself is clicked.
+    var openPermission: ((String?) -> Void)?
+    /// Claims each finished, needs-you and permission notification between running copies of Dashbar.
+    private var claims = NotificationClaims()
 
-    /// "Claude needs permission in shop" with what it wants to do, and Allow Once / Deny on the notification itself.
+    /// "Claude needs permission in shop" with what it wants to do, Deny, and Allow Once when all of it is shown.
     func permission(_ r: PermissionRequest, session: LiveSession?, account: String? = nil) {
         guard available, UserDefaults.standard.bool(forKey: Self.waitingKey),
-              !Self.islandShows(.permission(requestID: r.id)) else { return }
+              !Self.islandShows(.permission(requestID: r.id)),
+              claims.shouldPost(NotificationRules.permissionKey(requestID: r.id), window: NotificationRules.permissionClaimWindow)
+        else { return }
         let content = UNMutableNotificationContent()
         content.title = session?.name ?? (r.project.isEmpty ? "Claude Code" : r.project)
         content.subtitle = "Claude needs permission" + (r.project.isEmpty ? "" : " in \(r.project)") + (account.map { " (\($0))" } ?? "")
-        content.body = r.oneLine
+        content.body = NotificationRules.permissionBody(r)
         content.sound = .default
-        content.categoryIdentifier = Self.permissionCategory
-        var info: [String: Any] = session.map(userInfo(for:)) ?? ["root": r.cwd.isEmpty ? homeDir.path : Fmt.root(fromCwd: r.cwd)]
+        content.categoryIdentifier = NotificationRules.category(for: r)
+        var info: [String: Any] = session.map { userInfo(for: $0) } ?? ["root": r.cwd.isEmpty ? homeDir.path : Fmt.root(fromCwd: r.cwd)]
         info["permission"] = r.id
         content.userInfo = info
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.permissionID(r.id), content: content, trigger: nil))
@@ -536,19 +654,24 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     private static func permissionID(_ id: String) -> String { "permission-" + id }
 
+    /// Not while the session's own app is in front (`NotificationRules.skipsFinished`): the person is already there.
     func finished(_ s: LiveSession, after duration: TimeInterval) {
         guard available, UserDefaults.standard.bool(forKey: Self.defaultsKey), !Self.islandShows(.finished(after: duration)) else { return }
+        let host = HostApp.find(for: s.pid)
+        guard !NotificationRules.skipsFinished(frontmostApp: NSWorkspace.shared.frontmostApplication?.bundleURL?.path, sessionHost: host),
+              claims.shouldPost(NotificationRules.finishedKey(session: s), window: NotificationRules.sessionClaimWindow) else { return }
         let content = UNMutableNotificationContent()
         content.title = s.name
         content.body = "\(s.agent.name) finished in \(s.project) after \(Fmt.ago(Date().addingTimeInterval(-duration)))"
             + (s.account.map { " · \($0)" } ?? "")
         content.sound = .default
-        content.userInfo = userInfo(for: s)
+        content.userInfo = userInfo(for: s, host: host)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: s.id + "-\(Date().timeIntervalSince1970)", content: content, trigger: nil))
     }
 
     func waiting(_ s: LiveSession) {
-        guard available, UserDefaults.standard.bool(forKey: Self.waitingKey), !Self.islandShows(.waiting) else { return }
+        guard available, UserDefaults.standard.bool(forKey: Self.waitingKey), !Self.islandShows(.waiting),
+              claims.shouldPost(NotificationRules.waitingKey(session: s), window: NotificationRules.sessionClaimWindow) else { return }
         let content = UNMutableNotificationContent()
         content.title = s.name
         content.body = "\(s.waitingSentence) in \(s.project)." + (s.account.map { " (\($0))" } ?? "")
@@ -563,9 +686,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// The project, and the app the session runs in, found now while its process is still there.
-    private func userInfo(for s: LiveSession) -> [String: Any] {
+    private func userInfo(for s: LiveSession, host: String?? = nil) -> [String: Any] {
         var info: [String: Any] = ["root": s.root]
-        if let host = HostApp.find(for: s.pid) { info["hostApp"] = host }
+        if let host = host ?? HostApp.find(for: s.pid) { info["hostApp"] = host }
         if s.agent == .claude { info["session"] = s.id }
         return info
     }
@@ -621,9 +744,12 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 completionHandler()
                 return
             case UNNotificationDefaultActionIdentifier:
-                // Clicked rather than answered: hand the prompt back to Claude Code and open the session, as for any
-                // "needs you" notification.
-                DispatchQueue.main.async { [weak self] in self?.answerPermission?(id, .terminal) }
+                // Clicked rather than answered: show the prompt in Dashbar, still waiting, where all of it can be read
+                // and answered (or handed back with Open session). It stays answerable in the terminal too.
+                let root = info["root"] as? String
+                DispatchQueue.main.async { [weak self] in self?.openPermission?(root) }
+                completionHandler()
+                return
             default:
                 completionHandler()   // dismissed: the request keeps waiting in Dashbar
                 return

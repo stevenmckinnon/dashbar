@@ -139,8 +139,10 @@ struct ProviderDot: View {
 struct StatusFooter: View {
     let model: WidgetModel
     let now: Date
+    /// A small widget: the shorter words, so the line fits whole in 164 points.
+    var small = false
     var body: some View {
-        if let text = Self.text(model, now: now) {
+        if let text = Self.text(model, now: now, small: small) {
             Text(text)
                 .font(.system(size: WidgetType.micro))
                 .foregroundStyle(.secondary)
@@ -149,11 +151,12 @@ struct StatusFooter: View {
         }
     }
 
-    static func text(_ model: WidgetModel, now: Date) -> String? {
+    static func text(_ model: WidgetModel, now: Date, small: Bool = false) -> String? {
         switch model.availability {
         case .noData: return nil
         case .notRunning(let lastSeen):
-            return "Dashbar isn't running · from \(WidgetModel.resetText(lastSeen, now: now))"
+            // The widget is Dashbar's, so a small one leaves the name out: "Not running · from 13:45".
+            return (small ? "Not running" : "Dashbar isn't running") + " · from \(WidgetModel.resetText(lastSeen, now: now))"
         case .live:
             if model.paused { return "Updates paused in Dashbar" }
             if model.rows.contains(where: \.stale) { return "Kept from an earlier reading" }
@@ -162,14 +165,18 @@ struct StatusFooter: View {
     }
 }
 
-/// What a widget says before the app has saved anything for it.
+/// What a widget says in place of its figures (nothing saved yet, a tool switched off or unused, no limits): centred
+/// in the room under the widget's title, so the widget reads as waiting, not broken. It takes the room itself, so the
+/// widget adds no spacer under it.
 struct NoDataView: View {
     let text: String
     var body: some View {
         Text(text)
             .font(.system(size: WidgetType.caption))
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -203,7 +210,8 @@ public struct ToolLimitsWidgetView: View {
         let row = model.hides(tool) ? nil : model.row(tool)
         VStack(alignment: .leading, spacing: 8) {
             ToolHeader(tool: tool, name: row?.name, plan: row?.plan, local: model.local)
-            if let message = model.message(tool) {
+            let message = model.message(tool)
+            if let message {
                 NoDataView(text: message)
             } else if let row {
                 let shown = Array(row.limits.prefix(2))
@@ -212,8 +220,8 @@ public struct ToolLimitsWidgetView: View {
                     LimitBlock(limit: limit, title: titles[i], provider: tool.provider, now: entry.date)
                 }
             }
-            Spacer(minLength: 0)
-            StatusFooter(model: model, now: entry.date)
+            if message == nil { Spacer(minLength: 0) }
+            StatusFooter(model: model, now: entry.date, small: true)
         }
         .opacity(LimitsWidgetView.dimmed(model) ? 0.6 : 1)
     }
@@ -236,7 +244,8 @@ public struct ToolUsageWidgetView: View {
         let model = WidgetModel(entry: entry)
         VStack(alignment: .leading, spacing: 8) {
             ToolHeader(tool: tool, local: model.local)
-            if let message = model.message(tool) {
+            let message = model.message(tool)
+            if let message {
                 NoDataView(text: message)
             } else if let total = model.today(tool) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -248,7 +257,7 @@ public struct ToolUsageWidgetView: View {
                 .accessibilityElement(children: .combine)
                 VStack(alignment: .leading, spacing: 3) {
                     if let cost = total.cost, cost > 0 {
-                        Text("\u{2248} \(WidgetModel.usd(cost)) at API prices")
+                        Text(WidgetModel.costLine(cost))
                             .font(.system(size: WidgetType.micro)).foregroundStyle(.secondary).lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
@@ -266,8 +275,8 @@ public struct ToolUsageWidgetView: View {
                     }
                 }
             }
-            Spacer(minLength: 0)
-            StatusFooter(model: model, now: entry.date)
+            if message == nil { Spacer(minLength: 0) }
+            StatusFooter(model: model, now: entry.date, small: true)
         }
         .opacity(LimitsWidgetView.dimmed(model) ? 0.6 : 1)
     }
@@ -348,7 +357,6 @@ public struct OverviewWidgetView: View {
                         .font(.system(size: WidgetType.micro)).foregroundStyle(.secondary)
                 }
             }
-            if model.availability == .noData || model.rows.isEmpty { Spacer(minLength: 0) }
             StatusFooter(model: model, now: entry.date)
         }
         .opacity(LimitsWidgetView.dimmed(model) ? 0.6 : 1)
@@ -492,7 +500,6 @@ public struct UsageWidgetView: View {
                 }
                 .frame(maxHeight: .infinity)
             }
-            if model.availability == .noData || rows.isEmpty { Spacer(minLength: 0) }
             StatusFooter(model: model, now: entry.date)
         }
         .opacity(LimitsWidgetView.dimmed(model) ? 0.6 : 1)
@@ -515,7 +522,7 @@ struct UsageRow: View {
             Text(WidgetModel.tokens(total.total))
                 .font(.system(size: WidgetType.title, weight: .semibold).monospacedDigit()).lineLimit(1).fixedSize()
             if costColumn {
-                Text((total.cost ?? 0) > 0 ? "\u{2248} " + WidgetModel.usd(total.cost ?? 0) : "")
+                Text((total.cost ?? 0) > 0 ? WidgetModel.estimate(total.cost ?? 0) : "")
                     .font(.system(size: WidgetType.caption).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
                     .frame(width: 62, alignment: .trailing)
             }

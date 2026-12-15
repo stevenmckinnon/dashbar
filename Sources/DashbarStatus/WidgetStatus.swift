@@ -80,6 +80,8 @@ extension StatusSnapshot {
             })
         }
         copy.usageToday = nil
+        // What to set up is for the command and agents; a widget says it in its own words.
+        copy.notSetUp = nil
         return copy
     }
 }

@@ -111,6 +111,11 @@ import DashbarStatus
         #expect(quit.availability == .notRunning(lastSeen: snap.generatedAt))
         #expect(quit.agents == nil, "counts from a quit app would be wrong, so they aren't shown")
         #expect(StatusFooter.text(quit, now: Self.now)?.hasPrefix("Dashbar isn't running") == true)
+        // A small widget's 164 points take the short words, whole.
+        let small = StatusFooter.text(quit, now: Self.now, small: true)
+        #expect(small?.hasPrefix("Not running · from ") == true)
+        #expect((small?.count ?? 0) <= 28)
+        #expect(StatusFooter.text(empty, now: Self.now, small: true) == nil)
 
         let live = WidgetModel(entry: .init(date: Self.now, snapshot: snap, running: true))
         #expect(live.availability == .live)

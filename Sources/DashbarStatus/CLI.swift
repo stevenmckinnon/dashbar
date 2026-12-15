@@ -79,7 +79,8 @@ public enum DashbarCLI {
     Limits:
       A limit is a provider (claude, codex or antigravity), or a provider and a window, like claude/5h,
       claude/weekly or codex/5-hour. A provider alone means all of its limits, and check with no limit
-      means every limit. Only the main account is read unless --account names another.
+      means every limit. Every account's limits count unless --account names one; with more than one
+      account, the answer says which were read.
 
     Options:
       --json              With status: print the status as JSON, with each limit's pace worked out now.
@@ -89,8 +90,7 @@ public enum DashbarCLI {
       --below <percent>   With wait limit: the share used to wait for, like 50.
       --timeout <time>    With wait: give up after this long, in seconds or like 30s, 30m or 2h. Without it,
                           a wait goes on until it's done.
-      --account <name>    With check, wait reset and wait limit: read that account's limits instead of the
-                          main account's.
+      --account <name>    With check, wait reset and wait limit: read only that account's limits.
       --folder <path>     With wait idle: only agents working in that folder.
       --local             Read the local build (Dashbar Local) instead of the release. DASHBAR_LOCAL=1 does
                           the same. Without it, the release is read if it is running, otherwise the local build.
@@ -106,12 +106,102 @@ public enum DashbarCLI {
       5   check or wait can't tell: no such limit, a tool switched off in Dashbar, plan limits that are
           old or couldn't be read, or updates paused.
       64  The command or an option isn't recognised.
+
+    Run dashbar <command> --help for one command alone.
     """
 
+    /// `dashbar <command> --help`: the command's usage, what it does, its options and exit codes.
+    public static func help(for command: String) -> String {
+        switch command {
+        case "status": return """
+            Usage: dashbar [status] [--json] [--local]
+
+            A few lines: agents that need you, agents working and idle, every plan limit (tightest first, with
+            its pace and about how much will be used at reset), today's tokens and dev servers.
+
+            Options:
+              --json    Print the status as JSON, with each limit's pace (and atReset) worked out now.
+              --local   Read the local build (Dashbar Local) instead of the release.
+
+            Exit status: 0 printed; 2 no status saved yet; 3 Dashbar isn't running; 4 the file can't be read.
+            """
+        case "line": return """
+            Usage: dashbar line [--ascii] [--local]
+
+            One short line for a tmux status bar or a shell prompt, like
+            "⚠ 1 needs you · 2 working · Claude 5h 55%".
+            ↑ (or "(!)") after a limit: on course to run out. "(old)": kept from an earlier reading.
+            "Claude: no reading": Dashbar couldn't read that tool's plan limits (dashbar status says why).
+
+            Options:
+              --ascii   Use only ASCII characters.
+              --local   Read the local build (Dashbar Local) instead of the release.
+
+            Exit status: 0 printed; 2 no status saved yet; 3 Dashbar isn't running; 4 the file can't be read.
+            On 2 to 4 it prints nothing on standard output, so a status bar shows nothing rather than old figures.
+            """
+        case "check": return """
+            Usage: dashbar check [<limit>] [--needs <percent>] [--account <name>] [--local]
+
+            Whether there's room for heavy work. A limit is a provider (claude, codex or antigravity) or a provider
+            and a window, like claude/5h or codex/weekly; with none, every limit counts. Every account's limits
+            count unless --account names one, and with more than one account the answer says which were read.
+            A room answer also says when a limit is on course to be 90% or more used at reset.
+
+            Options:
+              --needs <percent>   How much must be left on each limit. 10 by default, so 90% used is too much.
+              --account <name>    Read only that account's limits.
+              --local             Read the local build (Dashbar Local) instead of the release.
+
+            Exit status:
+              0   There's room: no chosen limit is on course to run out, used up or within --needs of full.
+              1   Not enough room, with a line for each limit that's short.
+              5   Dashbar can't tell: no such limit, limits not set up or switched off, a reading that's old or
+                  failed, or updates paused. Standard error says why and what to do.
+              2, 3, 4   No status saved yet, Dashbar isn't running, or the file can't be read.
+            """
+        case "wait": return """
+            Usage: dashbar wait reset <limit> [--timeout <time>] [--account <name>] [--local]
+                   dashbar wait limit <limit> --below <percent> [--timeout <time>] [--account <name>] [--local]
+                   dashbar wait idle [--folder <path>] [--timeout <time>] [--local]
+
+            Waits, printing nothing, then prints one line. It reads the status every 3 seconds.
+              reset   Until that limit's window has reset. It needs one limit with its window, like claude/5h;
+                      with more than one account, name one with --account.
+              limit   Until every chosen limit (every account's, unless --account names one) is below --below.
+              idle    Until no agent is working, or none in --folder. Every agent counts, including the one that
+                      runs this, so an agent shouldn't wait for its own folder. If it gives up, it says how many
+                      agents are still working and with which tools.
+
+            Options:
+              --timeout <time>    Give up after this long, in seconds or like 30s, 30m or 2h.
+              --below <percent>   With limit: the share used to wait for, like 50.
+              --account <name>    With reset and limit: read only that account's limits.
+              --folder <path>     With idle: only agents working in that folder.
+              --local             Read the local build (Dashbar Local) instead of the release.
+
+            Exit status: 0 done; 1 gave up at --timeout; 5 can't tell (no such limit, a tool switched off, limits
+            not set up); 2, 3, 4 no status saved yet, Dashbar isn't running, or the file can't be read.
+            """
+        case "mcp": return MCPServer.help
+        default: return help
+        }
+    }
+
+    /// The command words, so `--help` after one shows that command's help.
+    static let commands = ["status", "line", "check", "wait", "mcp"]
+
     public static func run(_ arguments: [String], context: Context = Context()) -> Output {
+        // `dashbar check --help`, `dashbar help wait`: that command's help, whatever else is there.
+        if arguments.contains(where: { ["-h", "--help", "help"].contains($0) }) {
+            let named = arguments.first { commands.contains($0) }
+            return Output(code: Exit.ok.rawValue, stdout: (named.map { help(for: $0) } ?? help) + "\n", stderr: "")
+        }
         var command: String?, waitKind: String?, selector: String?
         var json = false, ascii = false, local = context.environment["DASHBAR_LOCAL"] == "1"
         var needs: Double?, below: Double?, timeout: TimeInterval?, account: String?, folder: String?
+        /// A usage error, pointing at the help of the command given so far.
+        func usage(_ problem: String) -> Output { DashbarCLI.usage(problem, command: command) }
         var i = 0
         while i < arguments.count {
             var arg = arguments[i]
@@ -127,7 +217,6 @@ public enum DashbarCLI {
                 return i < arguments.count ? arguments[i] : nil
             }
             switch arg {
-            case "-h", "--help", "help": return Output(code: Exit.ok.rawValue, stdout: help + "\n", stderr: "")
             case "-V", "--version", "version":
                 return Output(code: Exit.ok.rawValue, stdout: "dashbar \(context.version ?? "(not inside Dashbar.app)")\n", stderr: "")
             case "--json": json = true
@@ -135,65 +224,65 @@ public enum DashbarCLI {
             case "--local": local = true
             case "--needs":
                 guard let v = value().flatMap(parsePercent), (0...100).contains(v) else {
-                    return usage("--needs takes a percentage from 0 to 100, like --needs 20.")
+                    return usage("Give --needs a percentage from 0 to 100, like --needs 20.")
                 }
                 needs = v
             case "--below":
                 guard let v = value().flatMap(parsePercent), v > 0, v <= 100 else {
-                    return usage("--below takes a percentage above 0 and up to 100, like --below 50.")
+                    return usage("Give --below a percentage above 0 and up to 100, like --below 50.")
                 }
                 below = v
             case "--timeout":
                 guard let v = value().flatMap(parseDuration) else {
-                    return usage("--timeout takes a time in seconds or like 30s, 30m or 2h.")
+                    return usage("Give --timeout a time in seconds or like 30s, 30m or 2h.")
                 }
                 timeout = v
             case "--account":
-                guard let v = value(), !v.isEmpty, !v.hasPrefix("-") else { return usage("--account takes an account's name.") }
+                guard let v = value(), !v.isEmpty, !v.hasPrefix("-") else { return usage("Give --account an account's name.") }
                 account = v
             case "--folder":
-                guard let v = value(), !v.isEmpty, !v.hasPrefix("-") else { return usage("--folder takes a folder's path.") }
+                guard let v = value(), !v.isEmpty, !v.hasPrefix("-") else { return usage("Give --folder a folder's path.") }
                 folder = standardPath(v)
             default:
-                if arg.hasPrefix("-") { return usage("\(arguments[i]) isn't an option.") }
+                if arg.hasPrefix("-") { return usage("There's no option \(arguments[i]).") }
                 if command == nil {
-                    guard ["status", "line", "check", "wait"].contains(arg) else { return usage("\(arg) isn't a command.") }
+                    guard ["status", "line", "check", "wait"].contains(arg) else { return usage("There's no command \(arg).") }
                     command = arg
                 } else if command == "wait", waitKind == nil {
                     guard ["reset", "limit", "idle"].contains(arg) else {
-                        return usage("dashbar wait takes reset, limit or idle, not \(arg).")
+                        return usage("Say what to wait for: reset, limit or idle, not \(arg).")
                     }
                     waitKind = arg
                 } else if (command == "check" || waitKind == "reset" || waitKind == "limit"), selector == nil {
                     selector = arg
                 } else if waitKind == "idle" {
-                    return usage("wait idle takes no limit; use --folder for one folder.")
+                    return usage("Wait idle takes no limit; use --folder for one folder.")
                 } else if ["status", "line", "check", "wait"].contains(arg) {
                     return usage("Give one command.")
                 } else {
-                    return usage(selector != nil ? "Give one limit, not \(selector!) and \(arg)." : "\(arg) isn't a command.")
+                    return usage(selector != nil ? "Give one limit, not \(selector!) and \(arg)." : "There's no command \(arg).")
                 }
             }
             i += 1
         }
         let mode = command ?? "status"
-        if json && mode != "status" { return usage("--json goes with status.") }
-        if ascii && mode != "line" { return usage("--ascii goes with line.") }
-        if needs != nil && mode != "check" { return usage("--needs goes with check.") }
-        if below != nil && waitKind != "limit" { return usage("--below goes with wait limit.") }
-        if folder != nil && waitKind != "idle" { return usage("--folder goes with wait idle.") }
-        if timeout != nil && mode != "wait" { return usage("--timeout goes with wait.") }
+        if json && mode != "status" { return usage("Use --json with status only.") }
+        if ascii && mode != "line" { return usage("Use --ascii with line only.") }
+        if needs != nil && mode != "check" { return usage("Use --needs with check only.") }
+        if below != nil && waitKind != "limit" { return usage("Use --below with wait limit only.") }
+        if folder != nil && waitKind != "idle" { return usage("Use --folder with wait idle only.") }
+        if timeout != nil && mode != "wait" { return usage("Use --timeout with wait only.") }
         if account != nil && !(mode == "check" || waitKind == "reset" || waitKind == "limit") {
-            return usage("--account goes with check, wait reset and wait limit.")
+            return usage("Use --account with check, wait reset or wait limit only.")
         }
         if mode == "wait" && waitKind == nil { return usage("Say what to wait for: reset, limit or idle.") }
         if (waitKind == "reset" || waitKind == "limit") && selector == nil {
-            return usage("wait \(waitKind!) needs a limit, like claude/5h.")
+            return usage("Give wait \(waitKind!) a limit, like claude/5h.")
         }
         if waitKind == "reset", let selector, LimitSelector(selector).window == nil {
-            return usage("wait reset needs one limit with its window, like claude/5h or codex/weekly.")
+            return usage("Give wait reset one limit with its window, like claude/5h or codex/weekly.")
         }
-        if waitKind == "limit" && below == nil { return usage("wait limit needs --below, like --below 50.") }
+        if waitKind == "limit" && below == nil { return usage("Give wait limit --below, like --below 50.") }
 
         let read = statusRead(context: context, local: local)
 
@@ -202,7 +291,7 @@ public enum DashbarCLI {
             switch read() {
             case .failure(let f): return failure(f, format: context.format)
             case .success(let snapshot):
-                return check(snapshot, selector: selector.map(LimitSelector.init), account: account, needs: needs ?? 10,
+                return check(snapshot, selector: selector.map(LimitSelector.init), account: account, needs: needs,
                              format: context.format)
             }
         case "wait":
@@ -267,8 +356,10 @@ public enum DashbarCLI {
         }
     }
 
-    static func usage(_ problem: String) -> Output {
-        Output(code: Exit.usage.rawValue, stdout: "", stderr: "dashbar: \(problem) Run dashbar --help to see what it takes.\n")
+    /// A usage error (exit 64), pointing at `command`'s help when one was given, else the overview.
+    static func usage(_ problem: String, command: String? = nil) -> Output {
+        let help = command.map { "dashbar \($0) --help" } ?? "dashbar --help"
+        return Output(code: Exit.usage.rawValue, stdout: "", stderr: "dashbar: \(problem) Run \(help) to see what it takes.\n")
     }
 
     /// The version of the app bundle the running executable is inside (`Dashbar.app/Contents/Helpers/dashbar`), following

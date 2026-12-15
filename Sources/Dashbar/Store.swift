@@ -182,8 +182,10 @@ final class Store: ObservableObject {
     private let notifier = Notifier()
     private let settings = AppSettings.shared
     private var transitions = SessionTransitions()
-    private var tick = 0
     private var timer: Timer?
+    private var timerInterval: TimeInterval = 0
+    /// What each tick is due to do, by the time since each last ran.
+    private var schedule = TickSchedule()
     /// When the last clean-up scan started. It runs again only while a window is open, or on opening once stale.
     var lastCleanupScan: Date?
     /// Bytes moved to the Trash from Clean-up since Dashbar started (the empty Clean-up tab says it).
@@ -195,6 +197,8 @@ final class Store: ObservableObject {
     private var claudeAccounts: [ResolvedAccount] = []
     private var codexAccounts: [ResolvedAccount] = []
     private var watchedPaths: [String] = []
+    /// Which usage reader owns each watched folder, so a file event reads only what it names.
+    private var usageRoutes = UsageRoutes()
     /// Which windows (the menu bar panel, the popout) are on screen, as reported by their views. Closed until one opens.
     private var surfaces = SurfaceVisibility()
     /// Limit alerts already sent, so each fires once per window even across relaunches.
@@ -248,7 +252,8 @@ final class Store: ObservableObject {
         worker.setVisibility(settings.visibility)
         followAccounts()
         refresh(usage: true, servers: true, panel: true)
-        scanCleanup()
+        // Clean-up's sizes (`du` over every folder) wait until the panel or the window first opens: nothing shows them
+        // before (`setPanelVisible`).
         startTimer()
         // The `dashbar` command's status file. A snapshot run never writes it: it would replace the running app's.
         if !CommandLine.arguments.contains("--snapshot") { CLIStatus.follow(self).store(in: &subscriptions) }
@@ -283,6 +288,10 @@ final class Store: ObservableObject {
             }
         }
         notifier.answerPermission = { [weak self] id, answer in self?.answer(id, answer, fromNotification: true) }
+        notifier.openPermission = { [weak self] root in
+            guard let self else { return }
+            AppWindow.shared.show(store: self, page: NotificationRules.permissionPage(root: root, workspaceRoots: self.workspaces.map(\.root)))
+        }
         // VoiceOver hears the moments the island shows (`Announcer.swift`).
         islandEvents.sink { [weak self] in self?.announce($0) }.store(in: &subscriptions)
         settings.refreshClaudePermissions()
@@ -293,6 +302,10 @@ final class Store: ObservableObject {
             .sink { [weak self] _ in Task { @MainActor in self?.beat() } }
             .store(in: &subscriptions)
         settings.$refreshSeconds.dropFirst().removeDuplicates()
+            .sink { [weak self] _ in Task { @MainActor in self?.startTimer() } }
+            .store(in: &subscriptions)
+        // Menu bar stats need the short tick even with nothing open. `@Published` sends before the change: read after it.
+        Publishers.Merge3(settings.$menuCPU, settings.$menuMemory, settings.$menuNetwork).dropFirst()
             .sink { [weak self] _ in Task { @MainActor in self?.startTimer() } }
             .store(in: &subscriptions)
         // Like `update(_:_:)`: pass on only changes, so an unchanged reading never redraws the views.
@@ -319,7 +332,11 @@ final class Store: ObservableObject {
             .store(in: &subscriptions)
         settings.$scanRoots.dropFirst().removeDuplicates()
             .debounce(for: .seconds(0.5), scheduler: RunLoop.main)
-            .sink { [weak self] _ in self?.scanCleanup() }
+            .sink { [weak self] _ in
+                // Not measured yet: the first open measures the new folders.
+                guard let self, self.lastCleanupScan != nil else { return }
+                self.scanCleanup()
+            }
             .store(in: &subscriptions)
     }
 
@@ -350,18 +367,38 @@ final class Store: ObservableObject {
     /// Agent logs and session files change as agents work: react to that instead of polling. A tool switched off isn't
     /// watched, so its writes cost nothing.
     private func watchFiles() {
-        let v = settings.visibility
-        var paths = claudeAccounts.flatMap { [$0.projectsDir.path, $0.sessionsDir.path] }
-        if v.shows(.codex) { paths += codexAccounts.map(\.sessionsDir.path) + [CodexBridge.statesDir.path] }
-        // Each skipped while missing.
-        if v.shows(.google) { paths += [GeminiUsageScanner.defaultRoot.path, AntigravityStatusLine.sessionsDir.path] }
-        if v.shows(.opencode) { paths.append(OpenCodeBridge.statesDir.path) }
-        if v.shows(.copilot) { paths += [CopilotCLI.sessionStateURL().path, CopilotBridge.statesDir.path] }
+        let folders = Self.watchedFolders(claude: claudeAccounts, codex: codexAccounts, visibility: settings.visibility)
+        let paths = folders.map(\.path)
         guard paths != watchedPaths else { return }   // renaming an account changes nothing on disk
         watchedPaths = paths
-        watcher = FileWatcher(paths: paths, latency: 1.5, queue: .main) { [weak self] in
-            Task { @MainActor in self?.filesChanged() }
+        usageRoutes = UsageRoutes.make(folders)
+        watcher = FileWatcher(paths: paths, latency: 1.5, queue: .main) { [weak self] change in
+            Task { @MainActor in self?.filesChanged(change) }
         }
+    }
+
+    /// Every folder the file watcher follows, each with the usage reader that owns it (`UsageRoutes`). A tool switched
+    /// off isn't in it. Each is skipped while missing.
+    nonisolated static func watchedFolders(claude: [ResolvedAccount], codex: [ResolvedAccount], visibility v: ToolVisibility,
+                                           codexStates: URL = CodexBridge.statesDir, geminiRoot: URL = GeminiUsageScanner.defaultRoot,
+                                           agySessions: URL = AntigravityStatusLine.sessionsDir,
+                                           openCodeStates: URL = OpenCodeBridge.statesDir,
+                                           copilotSessions: URL = CopilotCLI.sessionStateURL(),
+                                           copilotStates: URL = CopilotBridge.statesDir) -> [(path: String, owner: UsageRoutes.Owner)] {
+        var out: [(path: String, owner: UsageRoutes.Owner)] = []
+        for a in claude {
+            out.append((a.projectsDir.path, .claude(a.projectsDir.path)))
+            out.append((a.sessionsDir.path, .liveOnly))
+        }
+        if v.shows(.codex) {
+            out += codex.map { ($0.sessionsDir.path, .codex($0.sessionsDir.path)) }
+            out.append((codexStates.path, .liveOnly))
+        }
+        if v.shows(.google) { out += [(geminiRoot.path, .google), (agySessions.path, .google)] }
+        // OpenCode's usage is in its database, which isn't watched: its usage is checked on every usage pass instead.
+        if v.shows(.opencode) { out.append((openCodeStates.path, .opencode)) }
+        if v.shows(.copilot) { out += [(copilotSessions.path, .copilot), (copilotStates.path, .copilot)] }
+        return out
     }
 
     /// Switches tools on or off: the collectors follow, what a hidden tool showed goes now, and a refresh reads the rest.
@@ -421,32 +458,41 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Starts the timer at the interval the current state needs (`TickSchedule.interval`), or leaves it running when it
+    /// already has that interval. Called when a window opens or closes, menu bar stats are switched, a permission prompt
+    /// arrives or goes, and the refresh setting changes.
     private func startTimer() {
+        guard !isDemo else { return }
+        let interval = TickSchedule.interval(base: settings.refreshSeconds, visible: panelVisible,
+                                             menuBarStats: settings.showsMenuBarStats, permissionsPending: !permissionRequests.isEmpty)
+        guard timer == nil || timerInterval != interval else { return }
         timer?.invalidate()
-        tick = 0
-        timer = Timer.scheduledTimer(withTimeInterval: settings.refreshSeconds, repeats: true) { [weak self] _ in
+        timerInterval = interval
+        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.onTick() }
         }
+        t.tolerance = TickSchedule.tolerance(for: interval)   // lets the system fire it with other wakeups
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     /// While the panel is open: live data every tick and servers about every 6s.
-    /// While it's closed only the menu bar badge matters, and the file watcher keeps that current,
-    /// so the timer just runs a light safety refresh each minute. Usage also comes from the watcher.
+    /// While it's closed only the menu bar badge matters, and the file watcher keeps that current (session states,
+    /// permission prompts, agents finishing), so the timer slows to once a minute for a safety refresh: a full usage
+    /// pass and the session list again. Usage between passes comes from the watcher.
     private func onTick() {
         if !permissionRequests.isEmpty { refreshPermissions() }   // drop requests that timed out, even while paused
         guard !paused else { return }
-        tick += 1
-        let base = settings.refreshSeconds
-        let every = { (seconds: Double) in max(1, Int((seconds / base).rounded())) }
-        let minute = tick % every(60) == 0
+        let due = schedule.due(now: Date(), interval: timerInterval)
+        let minute = due.minute
         if panelVisible {
-            refresh(usage: minute, servers: tick % every(6) == 0, panel: true)
+            refresh(usage: minute, servers: due.servers, panel: true)
         } else if settings.showsMenuBarStats {
             refresh(usage: minute, servers: false, panel: false, system: true)   // keep menu bar numbers live
         } else if minute {
             refresh(usage: true, servers: false, panel: false)
         }
-        if tick % every(300) == 0 {   // every 5 minutes
+        if due.fiveMinutes {
             settings.refreshClaudeStatusLine()   // notices the status line being changed outside Dashbar
             settings.refreshClaudePermissions()  // …and the permission hook
             AntigravitySettings.shared.refresh() // …and the Antigravity CLI's status line
@@ -460,13 +506,22 @@ final class Store: ObservableObject {
         }
         if minute { settings.refreshAccountFolders() }   // an added account's folder created or removed since
         if minute { refreshAccountLimits() }
-        if minute { watcher?.restart() }            // pick up folders created since launch
-        if panelVisible, tick % every(Self.cleanupInterval) == 0 { scanCleanup() }   // nothing shows it while closed
+        if minute {
+            watcher?.restart()                       // pick up folders created since launch
+            // …and how a folder made since spells its real path (a link resolves only once it exists).
+            usageRoutes = UsageRoutes.make(Self.watchedFolders(claude: claudeAccounts, codex: codexAccounts, visibility: settings.visibility))
+        }
+        // Nothing shows it while closed.
+        if panelVisible, let last = lastCleanupScan, Date().timeIntervalSince(last) >= Self.cleanupInterval { scanCleanup() }
     }
 
-    private func filesChanged() {
+    /// Session state is read again on every change (the menu bar, the island and notifications follow it); usage only
+    /// from the files the change names, each by its own folder's scanner. The minute's full pass (`onTick`) catches
+    /// anything an event missed.
+    private func filesChanged(_ change: FileWatcher.Change) {
         guard !paused else { return }
-        refresh(usage: true, servers: false, panel: panelVisible)
+        refresh(usage: false, servers: false, panel: panelVisible)
+        worker.requestUsage(usageRoutes.route(change))
         plan.statusLineChanged()   // a reply in the logs means the status line has just run
         if claudeAccounts.count > 1 { refreshAccountLimits() }
     }
@@ -631,9 +686,11 @@ final class Store: ObservableObject {
     func setPanelVisible(_ visible: Bool, surface: String = "panel") {
         guard !isDemo else { return }
         guard surfaces.set(visible, surface: surface) else { return }
+        startTimer()   // the short tick while anything shows, once a minute when nothing does
         if visible && !paused {
             refresh(usage: false, servers: true, panel: true)   // fresh on open
-            if let last = lastCleanupScan, Date().timeIntervalSince(last) > Self.cleanupInterval { scanCleanup() }
+            // The first open measures Clean-up's folders (Overview's rebuildable line, the tab, the window's page).
+            if lastCleanupScan.map({ Date().timeIntervalSince($0) > Self.cleanupInterval }) ?? true { scanCleanup() }
             if let fetched = claudePlan?.fetchedAt, Date().timeIntervalSince(fetched) > 120 { refreshClaudePlan() }
         }
     }
@@ -686,8 +743,8 @@ final class Store: ObservableObject {
         let roots = settings.scanRoots.map { URL(fileURLWithPath: $0) }
         lastCleanupScan = Date()
         worker.scanCleanup(roots: roots) { [weak self] items in
-            self?.cleanup = items
-            self?.cleanupScanned = true
+            self?.update(\.cleanup, items)
+            self?.update(\.cleanupScanned, true)
         }
     }
 
@@ -748,6 +805,7 @@ final class Store: ObservableObject {
         heartbeat = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.beat() }
         }
+        heartbeat?.tolerance = 2   // the hook trusts a heartbeat for 45 s
         permissionWatcher = FileWatcher(paths: [permissionQueue.requests.path], latency: 0.2, queue: .main) { [weak self] in
             Task { @MainActor in self?.refreshPermissions() }
         }
@@ -817,6 +875,7 @@ final class Store: ObservableObject {
         for id in notifiedRequests.subtracting(live) { notifier.removePermission(id) }
         notifiedRequests.formIntersection(live)
         update(\.permissionRequests, requests)
+        startTimer()   // a waiting prompt keeps the short tick, which drops it when it times out
         let marked = PermissionRequest.marking(rawSessions, with: requests)
         for r in requests where notifiedRequests.insert(r.id).inserted {
             let session = marked.first { $0.id == r.sessionId }
@@ -916,7 +975,8 @@ final class Store: ObservableObject {
     private func apply(_ r: Worker.UsageResult) {
         let r = r.hiding(settings.visibility)
         update(\.claude, r.claude)
-        update(\.usageLoading, false)
+        // A first scan's figures so far arrive marked `scanning`: the Usage tab and History keep saying it is scanning.
+        update(\.usageLoading, r.claude.scanning)
         update(\.codex, r.codex)
         update(\.codexLimits, r.codexLimits)
         update(\.claudeAccountUsage, r.claudeAccounts)
@@ -984,8 +1044,8 @@ final class Worker: @unchecked Sendable {
     private lazy var live = Coalescer<LiveRequest>(queue: liveQueue, merge: { $0.merged(with: $1) }) { [unowned self] in
         self.collectLive($0)
     }
-    private lazy var usage = Coalescer<Void>(queue: usageQueue, merge: { _, _ in () }) { [unowned self] in
-        self.scanUsage()
+    private lazy var usage = Coalescer<UsageRequest>(queue: usageQueue, merge: { $0.merged(with: $1) }) { [unowned self] in
+        self.scanUsage($0)
     }
     /// The accounts to read. Set from the main thread, read on the live and usage queues.
     private let accountsLock = NSLock()
@@ -996,6 +1056,9 @@ final class Worker: @unchecked Sendable {
     private var claudeScanners: [String: ClaudeUsageScanner] = [:]
     private var codexScanners: [String: CodexUsageScanner] = [:]
     private let contextReader = ContextReader()
+    /// Executable paths and command lines of processes already seen, for the live refresh's process snapshot (live
+    /// queue only).
+    private let processCache = ProcessInfoCache()
     /// Codex's live sessions (live queue only).
     private let codexCollector = CodexCollector()
     private let subagentReader = SubagentReader()
@@ -1031,7 +1094,11 @@ final class Worker: @unchecked Sendable {
 
     /// Requests that arrive while one is already waiting merge into it, so ticks and file events never pile up.
     func requestLive(_ request: LiveRequest) { live.submit(request) }
-    func requestUsage() { usage.submit(()) }
+    /// Everything by default; a file event's request reads only the files it named (`UsageRoutes`).
+    func requestUsage(_ request: UsageRequest = .everything) {
+        guard !request.isEmpty else { return }
+        usage.submit(request)
+    }
 
     private var isStopped: Bool { stopLock.withLock { stopped } }
 
@@ -1072,24 +1139,34 @@ final class Worker: @unchecked Sendable {
         r.subagents = subagentReader.read(reading.sessions, transcript: { self.contextReader.transcript(for: $0) }, detail: req.panel)
         let v = currentVisibility
         let codexAccounts = accounts.codex
-        let others = Self.otherSessions(v, codex: { codexCollector.read(accounts: codexAccounts) }, google: { googleCollector.read() }, opencode: { openCodeCollector.read() },
-                                        copilot: { copilotCollector.read() })
+        // One pass over the process table, taken only if something needs it and shared by every collector.
+        var snapshot: ProcessSnapshot?
+        func processes() -> ProcessSnapshot {
+            if let snapshot { return snapshot }
+            let taken = ProcessSnapshot.take(cache: processCache)
+            snapshot = taken
+            return taken
+        }
+        let others = Self.otherSessions(v, codex: { codexCollector.read(accounts: codexAccounts, processes: CodexCollector.processes(processes())) },
+                                        google: { googleCollector.read(snapshot: processes()) },
+                                        opencode: { openCodeCollector.read(snapshot: processes()) },
+                                        copilot: { copilotCollector.read(snapshot: processes()) })
         r.sessions = others.sessions.isEmpty ? reading.sessions
             : (reading.sessions + others.sessions).sorted { ($0.urgency, $1.since) < ($1.urgency, $0.since) }
         r.googleWarning = others.googleWarning
         r.codexSessionsWarning = others.codexWarning
         if req.system { r.system = sampler.sample() }
         if req.servers {
-            var listeners = Listeners.read()
+            var listeners = Listeners.read(processes())
             serverActivity.annotate(&listeners)
-            r.spawned = ProcessTree.spawned(sessions: r.sessions.filter { $0.pid > 0 }, listeners: &listeners)
+            r.spawned = ProcessTree.spawned(sessions: r.sessions.filter { $0.pid > 0 }, listeners: &listeners, snapshot: processes())
             r.listeners = listeners
             lastListeners = listeners
         }
         if req.panel {
             // Codex's chip gives way to its sessions once they're listed, so it never shows twice.
             let listed = r.sessions.contains { $0.agent == .codex }
-            r.agents = v.filter(AgentProcesses.read()).filter { !(listed && $0.name == "Codex") }
+            r.agents = v.filter(AgentProcesses.read(processes())).filter { !(listed && $0.name == "Codex") }
             r.topApps = sampler.topApps()
             let workspaces = Workspace.build(sessions: r.sessions,
                                              servers: lastListeners.filter { $0.isDev && $0.root != nil && !$0.isDocker })
@@ -1104,7 +1181,11 @@ final class Worker: @unchecked Sendable {
         DispatchQueue.main.async { done?(result) }
     }
 
-    private func scanUsage() {
+    /// `req` says what to read: everything, or only the files a file event named, each by the scanner of its folder.
+    /// A scanner not named reads nothing but still works its figures out again (cheap: no folder is walked); Google's
+    /// and Copilot's keep their last reading. OpenCode's checks its database's date on every pass, as it always has
+    /// (nothing watches the database itself).
+    private func scanUsage(_ req: UsageRequest) {
         guard !isStopped else { return }
         let v = currentVisibility
         let claude = accounts.claude
@@ -1113,18 +1194,26 @@ final class Worker: @unchecked Sendable {
         // Accounts removed in Settings stop being read; their saved progress stays for if they come back.
         claudeScanners = claudeScanners.filter { path, _ in claude.contains { $0.path == path } }
         codexScanners = codexScanners.filter { path, _ in codex.contains { $0.path == path } }
-        let claudeRuns = claude.map { account -> (account: ResolvedAccount, book: UsageBook, summary: UsageSummary) in
+        // Every account's scanner first, so a long first scan of one can publish alongside what the others have.
+        let claudeScannerList = claude.map { account -> ClaudeUsageScanner in
             let scanner = claudeScanners[account.path] ?? ClaudeUsageScanner(
                 root: account.projectsDir, cache: ScanCache<ClaudeUsageScanner.State>.defaultURL(account.fileName("claude-usage")))
             claudeScanners[account.path] = scanner
-            let summary = scanner.scan()
+            return scanner
+        }
+        var claudeDone: [UsageSummary] = []
+        let claudeRuns = zip(claude, claudeScannerList).map { account, scanner -> (account: ResolvedAccount, book: UsageBook, summary: UsageSummary) in
+            let summary = scanner.scan(progress: { [self] partial in
+                publishPartial(claude, claudeScannerList, scanned: claudeDone, current: partial)
+            }, only: req.full ? nil : (req.claude[account.projectsDir.path] ?? []))
+            claudeDone.append(summary)
             return (account, scanner.currentBook, summary)
         }
         let codexRuns = codex.map { account -> (account: ResolvedAccount, scanner: CodexUsageScanner, summary: UsageSummary) in
             let scanner = codexScanners[account.path] ?? CodexUsageScanner(
                 root: account.sessionsDir, cache: ScanCache<CodexUsageScanner.State>.defaultURL(account.fileName("codex-usage")))
             codexScanners[account.path] = scanner
-            return (account, scanner, scanner.scan())
+            return (account, scanner, scanner.scan(only: req.full ? nil : (req.codex[account.sessionsDir.path] ?? [])))
         }
         var result = UsageResult(claude: Self.combined(claudeRuns.map { ($0.book, $0.summary) }),
                                  codex: Self.combined(codexRuns.map { ($0.scanner.currentBook, $0.summary) }),
@@ -1142,16 +1231,62 @@ final class Worker: @unchecked Sendable {
             }
         }
         if v.shows(.google) {
-            (result.google, result.googleSources) = scanGoogle()
-            result.antigravityLimits = AntigravityStatusLine.readLimits()
+            if req.full || req.google || !googleRead {
+                (result.google, result.googleSources) = scanGoogle()
+                result.antigravityLimits = AntigravityStatusLine.readLimits()
+                googleRead = true
+            } else if let last = lastUsage {
+                (result.google, result.googleSources, result.antigravityLimits) = (last.google, last.googleSources, last.antigravityLimits)
+            }
+        } else {
+            googleRead = false   // switched back on: read in full at once
         }
         if v.shows(.opencode) { result.opencode = openCodeUsage.scan() }
         if v.shows(.copilot) {
-            let scanner = copilotScanner ?? CopilotUsageScanner(cache: ScanCache<CopilotUsageScanner.State>.defaultURL("copilot-usage"))
-            copilotScanner = scanner
-            result.copilot = scanner.scan()
+            if req.full || req.copilot || !copilotRead {
+                let scanner = copilotScanner ?? CopilotUsageScanner(cache: ScanCache<CopilotUsageScanner.State>.defaultURL("copilot-usage"))
+                copilotScanner = scanner
+                result.copilot = scanner.scan()
+                copilotRead = true
+            } else if let last = lastUsage {
+                result.copilot = last.copilot
+            }
+        } else {
+            copilotRead = false
         }
         if lastSave.map({ Date().timeIntervalSince($0) > 30 }) ?? true { save() }
+        lastUsage = result
+        let done = onUsage
+        DispatchQueue.main.async { done?(result) }
+    }
+
+    /// The last full result (usage queue only), which a partial one starts from so the other tools keep their figures.
+    private var lastUsage: UsageResult?
+    /// Whether Google's usage has been read since it was last switched on (usage queue only).
+    private var googleRead = false
+    private var copilotRead = false
+
+    /// Publishes the Claude Code figures a long scan has so far, marked `scanning`, with every other tool as last read.
+    /// Only once today's figures are final (files are read newest first, so within the first moments): what reads only
+    /// today (Overview, the status file, widgets) then shows the true figure, and the rest waits on `scanning`.
+    private func publishPartial(_ accounts: [ResolvedAccount], _ scanners: [ClaudeUsageScanner], scanned: [UsageSummary],
+                                current: UsageSummary) {
+        let runs = scanners.indices.map { i -> (book: UsageBook, summary: UsageSummary) in
+            if i < scanned.count { return (scanners[i].currentBook, scanned[i]) }
+            if i == scanned.count { return (scanners[i].currentBook, current) }
+            // Not read yet in this pass: as saved, final only as far as its saved progress went.
+            guard FileManager.default.fileExists(atPath: scanners[i].root.path) else { return (UsageBook(), .empty) }
+            var s = scanners[i].currentBook.summary(found: true)
+            if scanners[i].finalSince > .distantPast { s.scanning = true; s.finalSince = scanners[i].finalSince }
+            return (scanners[i].currentBook, s)
+        }
+        let claude = Self.combined(runs)
+        guard (claude.finalSince ?? .distantPast) <= Calendar.current.startOfDay(for: Date()) else { return }
+        var result = lastUsage ?? UsageResult(claude: .empty, codex: .empty, codexLimits: [])
+        result.claude = claude
+        if accounts.count > 1 {
+            result.claudeAccounts = zip(accounts, runs).map { AccountUsage(label: $0.label, summary: $1.summary) }
+        }
         let done = onUsage
         DispatchQueue.main.async { done?(result) }
     }
@@ -1163,7 +1298,7 @@ final class Worker: @unchecked Sendable {
         stopLock.withLock { stopped = true }   // queued refreshes are skipped from here on
         let saved = DispatchSemaphore(value: 0)
         usageQueue.async { [self] in
-            save()
+            save(quitting: true)
             saved.signal()
         }
         _ = saved.wait(timeout: .now() + timeout)
@@ -1187,8 +1322,11 @@ final class Worker: @unchecked Sendable {
         return (summary, sources)
     }
 
-    private func save() {
-        for scanner in claudeScanners.values { scanner.save() }
+    /// Every 30 s while logs change, and as the app quits. Claude Code's ledger is the large one: it is written only when
+    /// it changed, and while running at most every `ClaudeUsageScanner.saveInterval` (each save one whole snapshot, so a
+    /// crash only means reading the last few minutes' lines again).
+    private func save(quitting: Bool = false) {
+        for scanner in claudeScanners.values { scanner.save(atMostEvery: quitting ? 0 : ClaudeUsageScanner.saveInterval) }
         for scanner in codexScanners.values { scanner.save() }
         geminiScanner?.save()
         antigravityUsage?.save()
@@ -1202,6 +1340,9 @@ final class Worker: @unchecked Sendable {
         if found.count <= 1 { return found.first?.summary ?? .empty }
         var s = UsageBook.merged(found.map(\.book)).summary(found: true)
         s.warning = found.compactMap(\.summary.warning).first
+        // Still scanning while any account is, final only from the latest point any of them has reached.
+        s.scanning = found.contains { $0.summary.scanning }
+        s.finalSince = s.scanning ? found.compactMap(\.summary.finalSince).max() : nil
         return s
     }
 
@@ -1310,5 +1451,61 @@ struct SessionTransitions {
         finishedAt = finishedAt.filter { live.contains($0.key) }
         primed = true   // the first reading is a baseline: sessions already waiting at launch don't notify
         return events
+    }
+}
+
+/// How often the store's timer fires, and what each tick is due to do. Pure: tests drive it with plain dates.
+struct TickSchedule {
+    /// The tick while nothing needs the short one: the minute's safety refresh.
+    static let idleInterval: TimeInterval = 60
+
+    /// `base` (the refresh setting) while the panel or the window shows, menu bar stats are on, or a permission prompt
+    /// waits (its time-out is checked on the tick); otherwise once a minute. With nothing showing, the file watchers keep
+    /// what the menu bar, the island and notifications show current: session files (an agent working, waiting for you,
+    /// finishing), the permission queue (its own watcher) and the hooks' state folders.
+    static func interval(base: TimeInterval, visible: Bool, menuBarStats: Bool, permissionsPending: Bool) -> TimeInterval {
+        visible || menuBarStats || permissionsPending ? base : max(base, idleInterval)
+    }
+
+    /// A tenth of the interval, so the system can fire the timer together with other wakeups.
+    static func tolerance(for interval: TimeInterval) -> TimeInterval { interval / 10 }
+
+    struct Due: Equatable {
+        var minute = false
+        var servers = false
+        var fiveMinutes = false
+    }
+
+    private(set) var lastMinute: Date
+    private(set) var lastServers: Date
+    private(set) var lastFiveMinutes: Date
+
+    init(start: Date = Date()) {
+        lastMinute = start
+        lastServers = start
+        lastFiveMinutes = start
+    }
+
+    /// What a tick at `now` is due to do, by the time since each last ran, with half an interval of slack so a timer
+    /// firing a little early or late (its tolerance) never skips a turn. Keeps going across changes of interval.
+    mutating func due(now: Date, interval: TimeInterval) -> Due {
+        let slack = interval / 2
+        func check(_ last: inout Date, every: TimeInterval) -> Bool {
+            guard now.timeIntervalSince(last) >= every - slack else { return false }
+            last = now
+            return true
+        }
+        var due = Due()
+        due.minute = check(&lastMinute, every: 60)
+        due.servers = check(&lastServers, every: 6)
+        due.fiveMinutes = check(&lastFiveMinutes, every: 300)
+        return due
+    }
+}
+
+/// So an unchanged Clean-up scan doesn't redraw the views (`Store.update`).
+extension CleanupItem: Equatable {
+    static func == (a: CleanupItem, b: CleanupItem) -> Bool {
+        a.path == b.path && a.kind == b.kind && a.project == b.project && a.size == b.size
     }
 }

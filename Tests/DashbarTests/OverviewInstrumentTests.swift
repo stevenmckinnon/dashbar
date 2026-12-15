@@ -73,7 +73,11 @@ import Testing
         #expect(OverviewRules.groupCount(mixed, .working) == 1)
         #expect(OverviewRules.groupCount(mixed, .working, working: { _ in true }) == 2)   // the store's rule: subagents running
         #expect(OverviewRules.groupCount(ws("two-idle", ["idle", "idle"]), .idle) == 2)
-        #expect(OverviewRules.groupCount(Workspace(root: "/tmp/demo/servers-only"), .idle) == 1)
+        // A workspace with only dev servers has no agent: it adds nothing, so "Idle 3" agrees with "Idle agents 3".
+        #expect(OverviewRules.groupCount(Workspace(root: "/tmp/demo/servers-only"), .idle) == 0)
+        #expect(OverviewRules.groupCount(Workspace(root: "/tmp/demo/servers-only"), .justFinished) == 0)
+        // A prompt whose session isn't read is still one agent waiting.
+        #expect(OverviewRules.groupCount(Workspace(root: "/tmp/demo/ghost"), .needsYou) == 1)
         // Idle folds to three; the hidden rows have no stops, the fold row is last.
         #expect(t.groups[2].hidden == 2 && t.groups[2].foldShown)
         #expect(t.stops == [.row("/tmp/demo/billing-api"), .prompt("p1"), .prompt("p2"), .row("/tmp/demo/storefront-web"),
@@ -136,7 +140,10 @@ import Testing
     @Test func captionKeepsTheTailWhole() {
         let c = OverviewRules.caption(title: "Fix invoice rounding", subagentsRunning: 3, account: "Work", model: "Opus", context: 42,
                                       agents: 2, host: "Terminal")
-        #expect(c.text == "Fix invoice rounding" && c.plus == "+3" && c.tail == "· Work · Opus · 42% · 2 agents")
+        // Both numbers say what they count: subagents, and the context window's use (not plan used).
+        #expect(c.text == "Fix invoice rounding" && c.plus == "+3 subagents" && c.tail == "· Work · Opus · 42% context · 2 agents")
+        #expect(OverviewRules.caption(title: "T", subagentsRunning: 1, account: nil, model: nil, context: nil, agents: 1, host: nil).plus
+                == "+1 subagent")
         // No model or context: the app it runs in, unless the title already is it.
         let bare = OverviewRules.caption(title: "Codex", subagentsRunning: 0, account: nil, model: nil, context: nil, agents: 1, host: "Terminal")
         #expect(bare.plus == nil && bare.tail == "· Terminal")
@@ -169,7 +176,7 @@ import Testing
         let w = OverviewRules.warningParts("Claude Code's log format changed. Usage may be incomplete until Dashbar is updated.")
         #expect(w.lead == "Claude Code's log format changed." && w.rest == "Usage may be incomplete until Dashbar is updated.")
         #expect(OverviewRules.warningParts("One sentence only").rest == nil)
-        #expect(OverviewRules.staleReason(rateLimited: true) == "Claude is rate limiting the check")
-        #expect(OverviewRules.staleReason(rateLimited: false) == "the last check didn't work")
+        #expect(OverviewRules.staleReason(rateLimited: true) == "Claude asked Dashbar to wait before checking again")
+        #expect(OverviewRules.staleReason(rateLimited: false) == "the last check failed (no connection, or a problem at Anthropic)")
     }
 }

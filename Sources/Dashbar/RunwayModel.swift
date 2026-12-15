@@ -46,7 +46,7 @@ struct RunwayModel: Equatable {
     /// The verdict's first words, drawn primary: "On course", "Runs out at 16:03", "Runs out Sat 14:32",
     /// "Runs out about when it resets", "Too early to forecast", "Used up".
     var verdictLead: String
-    /// The rest: " · about 88% at reset", " · 40m before reset", " · resets in 4h 12m". A narrow row may leave it out
+    /// The rest: " · about 88% used at reset", " · 40m before reset", " · resets in 4h 12m". A narrow row may leave it out
     /// (`RunwayVerdict`), so the lead must stand alone.
     var verdictRest: String
     /// "resets 16:43 · in 2h 11m", "resets Sun 12:31"; empty when the verdict already says when it resets.
@@ -126,7 +126,7 @@ struct RunwayModel: Equatable {
         var reset = resetWords(resetsAt, now: now, format: format)
         switch verdict {
         case .onCourse(let p):
-            lead = "On course"; rest = " · about \(Int(p.rounded()))% at reset"
+            lead = "On course"; rest = " · about \(Int(p.rounded()))% used at reset"
         case .runsOut(let at, let held):
             if held || runsOutAtReset(at, resetsAt: resetsAt) {
                 lead = "Runs out about when it resets"; rest = ""

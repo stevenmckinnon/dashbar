@@ -212,12 +212,18 @@ struct OnboardingView: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var permission = NotificationPermission.shared
     @State private var launchAtLogin = true
+    /// Read only, to say whether it's on: the island is switched in Settings → Notifications.
+    @AppStorage(IslandSettings.enabledKey) private var island = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             header
             VStack(spacing: 0) {
                 notifications
+                Divider().padding(.leading, 46)
+                islandRow
+                Divider().padding(.leading, 46)
+                answering
                 Divider().padding(.leading, 46)
                 login
                 Divider().padding(.leading, 46)
@@ -250,7 +256,7 @@ struct OnboardingView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Welcome to Dashbar").font(.system(size: 20, weight: .semibold))
-                Text("Your Claude Code and Codex sessions, token use, dev servers and caches, in the menu bar. It works from what is already on your Mac and sends none of it anywhere.")
+                Text(Self.welcome)
                     .font(.system(size: UI.Size.emphasis))
                     .foregroundStyle(UI.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -271,6 +277,41 @@ struct OnboardingView: View {
         }
     }
 
+    /// Under the title: every tool Dashbar reads, so someone who came for one of the others sees it's there.
+    static let welcome = "Your coding agents, their token use and plan limits, your dev servers and caches, in the menu bar. "
+        + "For Claude Code, Codex, GitHub Copilot, OpenCode, Gemini CLI and Antigravity. "
+        + "It works from what is already on your Mac and sends none of it anywhere."
+
+    /// The island: on for a new install, except on a touch Mac (see `IslandSettings.applyLaunchDefault`).
+    private var islandRow: some View {
+        OnboardingRow(symbol: "rectangle.topthird.inset.filled", title: "The island",
+                      detail: Self.islandDetail(on: island, touch: TouchDisplay.present)) {
+            Button("Change…") { SettingsOpener.open(.alerts) }
+        }
+    }
+
+    static func islandDetail(on: Bool, touch: Bool) -> String {
+        if on {
+            return "A banner at the top of the screen when an agent finishes or needs you, then it folds away. Turn it off in \(place("Notifications"))."
+        }
+        if touch {
+            return "Off on this Mac, to keep clear of its Dynamic Island. Turn it on in \(place("Notifications")) to see agents finish or need you at the top of the screen."
+        }
+        return "Off. Turn it on in \(place("Notifications")) to see agents finish or need you at the top of the screen."
+    }
+
+    /// "Settings → Integrations", kept on one line.
+    static func place(_ tab: String) -> String { "Settings\u{00A0}→\u{00A0}" + tab }
+
+    /// Answering Claude Code's permission prompts: only said here. Adding the hook is Settings' job, on a button press.
+    private var answering: some View {
+        OnboardingRow(symbol: "hand.raised", title: "Answer permission prompts",
+                      detail: "Allow or deny Claude Code's prompts from Dashbar. Off until you add it in \(Self.place("Integrations")); it never answers by itself.") {
+            if settings.claudePermissions && !snapshot { Done(text: "On") }
+            else { Button("Set Up…") { SettingsOpener.open(.permissionPrompts) } }
+        }
+    }
+
     private var login: some View {
         OnboardingRow(symbol: "power", title: "Open at login", detail: "Keep Dashbar in the menu bar after you restart.") {
             Toggle("Open at login", isOn: $launchAtLogin).toggleStyle(.switch).labelsHidden().controlSize(.small)
@@ -286,19 +327,24 @@ struct OnboardingView: View {
     }
 
     private var cleanup: some View {
-        OnboardingRow(symbol: "folder", title: "Clean-up",
-                      detail: "Looks for rebuildable caches, like node_modules, in \(folders). Nothing goes to the Trash until you confirm.") {
-            Button("Change…") { SettingsOpener.open(.cleanupFolders) }
+        let roots = snapshot ? ["~/Developer", "~/Code"] : settings.scanRoots.map(Fmt.tilde)
+        return OnboardingRow(symbol: "folder", title: "Clean-up", detail: Self.cleanupDetail(roots)) {
+            Button(roots.isEmpty ? "Choose…" : "Change…") { SettingsOpener.open(.cleanupFolders) }
         }
     }
 
+    static func cleanupDetail(_ roots: [String]) -> String {
+        roots.isEmpty
+            ? "Looks for rebuildable caches, like node_modules. Choose your projects' folders to start."
+            : "Looks for rebuildable caches, like node_modules, in \(folders(roots)). Nothing goes to the Trash until you confirm."
+    }
+
     /// "~/Development and ~/Code", "~/a, ~/b and 2 more".
-    private var folders: String {
+    static func folders(_ paths: [String]) -> String {
         // A word joiner after each slash keeps a path on one line.
-        let roots = (snapshot ? ["~/Developer", "~/Code"] : settings.scanRoots.map(Fmt.tilde))
-            .map { $0.replacingOccurrences(of: "/", with: "/\u{2060}") }
+        let roots = paths.map { $0.replacingOccurrences(of: "/", with: "/\u{2060}") }
         switch roots.count {
-        case 0: return "no folders yet"
+        case 0: return ""
         case 1: return roots[0]
         case 2: return roots[0] + " and " + roots[1]
         default: return roots.prefix(2).joined(separator: ", ") + " and \(roots.count - 2) more"

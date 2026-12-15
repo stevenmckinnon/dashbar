@@ -53,13 +53,26 @@ enum OverviewRules {
         return .idle
     }
 
-    /// The workspaces in their groups, in `Group` order, leaving out empty groups. Within a group the input order is
-    /// kept, so a workspace doesn't jump about between refreshes.
+    /// The workspaces in their groups, in `Group` order, leaving out empty groups. Needs you and Working keep the input
+    /// order, so a workspace doesn't jump about between refreshes. Just finished and Idle follow their "finished" and
+    /// "idle for" column: the most recently idle first, so the times grow down the page from Just finished into Idle.
+    /// That order holds between refreshes (every idle time grows alike); ties go by folder, and a workspace with only
+    /// dev servers (no idle time) comes last.
     static func groups(_ workspaces: [Workspace], now: Date,
                        working: (Workspace) -> Bool = { $0.isBusy }) -> [GroupedWorkspaces] {
         var buckets: [Group: [Workspace]] = [:]
         for w in workspaces { buckets[group(of: w, now: now, working: working), default: []].append(w) }
-        return Group.allCases.compactMap { g in buckets[g].map { GroupedWorkspaces(group: g, workspaces: $0) } }
+        return Group.allCases.compactMap { g in
+            buckets[g].map { GroupedWorkspaces(group: g, workspaces: g == .justFinished || g == .idle ? byIdleTime($0) : $0) }
+        }
+    }
+
+    /// Most recently idle first; equal times by folder, so the order never depends on the input's.
+    static func byIdleTime(_ workspaces: [Workspace]) -> [Workspace] {
+        workspaces.sorted { a, b in
+            let la = latest(a), lb = latest(b)
+            return la != lb ? la > lb : a.root < b.root
+        }
     }
 
     /// How many sessions an active workspace's card lists before a "2 more agents" line takes over.
@@ -153,8 +166,8 @@ extension OverviewRules {
         var id: String { workspace.root }
     }
 
-    /// A group under its heading. `count` is agents (sessions); a workspace with only dev servers counts once, as the
-    /// row it is. `hidden` rows sit behind the Idle fold; `foldShown` says there is a fold row at all (folded or opened).
+    /// A group under its heading. `count` is agents (sessions), as the readout's "Idle agents" cell counts them; a
+    /// workspace with only dev servers has no agent and adds nothing. `hidden` rows sit behind the Idle fold; `foldShown` says there is a fold row at all (folded or opened).
     struct TableGroup: Identifiable {
         var group: Group
         var rows: [TableRow]
@@ -234,17 +247,17 @@ extension OverviewRules {
         return Table(groups: out, stops: stops, matched: matched, total: total)
     }
 
-    /// What a row adds to its group's count, so the heading agrees with the readout: under Needs you the agents
-    /// waiting, under Working those working (an idle agent beside them isn't), elsewhere every agent. A row with none
-    /// of those (only dev servers, or a prompt whose session isn't read) counts once.
+    /// What a row adds to its group's count, so the heading counts what the readout counts (agents): under Needs you
+    /// the agents waiting, under Working those working (an idle agent beside them isn't), elsewhere every agent. Under
+    /// Needs you and Working a row with none of those (a prompt whose session isn't read, subagents running for an
+    /// agent that waits on them) still counts once, as the agent it is; under Just finished and Idle a workspace with
+    /// only dev servers has no agent, so it adds nothing and "Idle 3" agrees with the readout's "Idle agents 3".
     static func groupCount(_ w: Workspace, _ g: Group, working: (LiveSession) -> Bool = { $0.isBusy }) -> Int {
-        let n: Int
         switch g {
-        case .needsYou: n = w.sessions.filter(\.isWaiting).count
-        case .working: n = w.sessions.filter { !$0.isWaiting && working($0) }.count
-        case .justFinished, .idle: n = w.sessions.count
+        case .needsYou: return max(1, w.sessions.filter(\.isWaiting).count)
+        case .working: return max(1, w.sessions.filter { !$0.isWaiting && working($0) }.count)
+        case .justFinished, .idle: return w.sessions.count
         }
-        return max(1, n)
     }
 
     /// "2 of 10" in the footer while filtering.
@@ -275,9 +288,9 @@ extension OverviewRules {
         return "\(agent.name) · \(family)"
     }
 
-    /// A two-line row's caption: the lead session's title, "+3" subagents running (green, kept whole), then the tail
-    /// (kept whole): the account, the model, the context used, how many agents when there are more than one, and the app
-    /// it runs in when there is no model or context to show.
+    /// A two-line row's caption: the lead session's title, "+3 subagents" running (green, kept whole), then the tail
+    /// (kept whole): the account, the model, the context used ("34% context", so it isn't read as plan used), how many
+    /// agents when there are more than one, and the app it runs in when there is no model or context to show.
     static func caption(title: String, subagentsRunning: Int, account: String?, model: String?, context: Int?, agents: Int,
                         host: String?) -> (text: String, plus: String?, tail: String?) {
         var tail: [String] = []
@@ -285,10 +298,11 @@ extension OverviewRules {
         let model = model == title ? nil : model
         if let account { tail.append(account) }
         if let model { tail.append(model) }
-        if let context { tail.append("\(context)%") }
+        if let context { tail.append("\(context)% context") }
         if agents > 1 { tail.append("\(agents) agents") }
         if model == nil, context == nil, let host, host != title { tail.append(host) }
-        return (title, subagentsRunning > 0 ? "+\(subagentsRunning)" : nil, tail.isEmpty ? nil : "· " + tail.joined(separator: " · "))
+        let plus = subagentsRunning > 0 ? "+\(subagentsRunning) \(subagentsRunning == 1 ? "subagent" : "subagents")" : nil
+        return (title, plus, tail.isEmpty ? nil : "· " + tail.joined(separator: " · "))
     }
 
     /// The time on a row's right: how long it has waited ("35s"), run ("4:09"), been finished or idle ("1h 35m"); "—"
@@ -317,7 +331,7 @@ extension OverviewRules {
 
     /// Why Claude's limits are an earlier reading, for "As of 14:02 · Claude is rate limiting the check".
     static func staleReason(rateLimited: Bool) -> String {
-        rateLimited ? "Claude is rate limiting the check" : "the last check didn't work"
+        rateLimited ? "Claude asked Dashbar to wait before checking again" : "the last check failed (no connection, or a problem at Anthropic)"
     }
 }
 

@@ -151,7 +151,9 @@ extension PermissionRequest {
 }
 
 /// A small text button drawn by hand, so it also renders in offline snapshots. Prominent is filled with the text
-/// colour; neither uses a status colour, since answering isn't a status.
+/// colour, as the panel's Allow once is (`InstrumentPill(.filled)`: the Instrument's text on its panel colour, both
+/// following the view's colour scheme, so the island's always-dark card gets the crisp light pill); neither uses a
+/// status colour, since answering isn't a status.
 private struct PromptButton: View {
     let title: String
     let prominent: Bool
@@ -162,9 +164,9 @@ private struct PromptButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: UI.Size.caption, weight: .semibold))
-                .foregroundStyle(prominent ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor)) : AnyShapeStyle(.primary))
+                .foregroundStyle(prominent ? AnyShapeStyle(UI.Instrument.panel) : AnyShapeStyle(.primary))
                 .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(Capsule().fill(prominent ? Color.primary.opacity(hover ? 0.75 : 0.88)
+                .background(Capsule().fill(prominent ? UI.Instrument.text.opacity(hover ? UI.Instrument.Opacity.pillHover : 1)
                                                       : Color.primary.opacity(hover ? 0.14 : 0.08)))
                 .touchTarget()
                 .contentShape(Capsule())
@@ -192,6 +194,7 @@ struct OverviewPromptBlock: View {
     @Environment(\.promptFocusScope) private var focusScope
     let prompt: OverviewPrompt
     @ObservedObject var keys: OverviewKeys
+    @ObservedObject private var settings = AppSettings.shared
     let several: Bool
     let now: Date
     /// The Dashbar window: the buttons sit beside the command instead of under it.
@@ -367,10 +370,30 @@ struct OverviewPromptBlock: View {
         VStack(alignment: .leading, spacing: T.Step.s2) {
             Text(s.waitingSentence).font(T.Font.l2Medium).foregroundStyle(T.text).lineLimit(2)
             Text("Answer it in the session.").font(T.Font.l2).foregroundStyle(T.text2)
+            // Claude's permission prompts can be answered here once the hook is added. Said once, quietly, and only
+            // where it would have helped; Settings is where it is added, never here.
+            if Self.offersAnswering(s, hookAdded: settings.claudePermissions) {
+                SettingsButton(tab: .permissionPrompts) {
+                    Text(Self.answeringHint).font(T.Font.l2).foregroundStyle(T.text3)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(PressStyle())
+                .help("Opens Settings → Integrations. Answering in Dashbar stays off until you add it there, and Dashbar never answers by itself.")
+            }
         }
         .padding(.horizontal, T.Step.s8).padding(.vertical, T.Step.s6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: T.Radius.command, style: .continuous).fill(T.inset))
+    }
+
+    /// Under a Claude session waiting at a permission prompt while Dashbar's hook isn't added (in any account): the
+    /// prompt already asked can only be answered in the session, so it speaks of the next one. One line; a click opens
+    /// Settings → Integrations, where the hook is added.
+    static let answeringHint = "Answer here next time: turn it on in Settings."
+
+    /// Only Claude Code's permission prompts can be answered in Dashbar; a question, or another tool, never can.
+    static func offersAnswering(_ s: LiveSession, hookAdded: Bool) -> Bool {
+        !hookAdded && s.agent == .claude && s.waitingFor == "permission prompt"
     }
 
     private var openSession: some View {
