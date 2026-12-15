@@ -3,6 +3,22 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.18.0</title>
+            <pubDate>Tue, 15 Dec 2026 21:46:04 +0000</pubDate>
+            <sparkle:version>354</sparkle:version>
+            <sparkle:shortVersionString>0.18.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- Each tool now shows its own mark: the Claude spark, the OpenAI Blossom for Codex, the Antigravity arch for Google's agents, OpenCode's logo and the GitHub Copilot head, in the same colours as before.
+- Google's agents are led by Antigravity, since the Gemini CLI moved to Antigravity CLI: the Usage heading reads "Antigravity · Gemini CLI" when you use both.
+- Codex usage is counted per request where Codex logs it, so compaction is included. A forked session no longer counts its parent's history again, and a resumed session's new requests show straight away instead of after it passes its old total.
+- Codex requests in Fast mode (once called Priority) are priced at the Fast rate, 2× for most models and 2.5× for GPT-5.5. Ultrafast is priced for the models OpenAI lists it for, and shows no estimate for the rest.
+- Claude Code's advisor calls are now counted, under the model that answered them.
+- Prices after promotions ended: GPT-5.6 Sol is $5 / $30, and Gemini 4 Carbon and Argon are $4 / $20 per million input and output tokens. Argon's requests now go to Carbon.
+- Codex and Claude usage is reread once after this update, so the last 30 days are counted the new way.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.18.0/Dashbar-0.18.0.dmg" length="13887016" type="application/octet-stream" sparkle:edSignature="BmDLX5XhXifZGogZcmhLp8KD38cjwhl6B7WXweNl+Stsb9VcY/+u0iw93h8r2UCSpsQdB0cp5ti7dyelIJ0vDw=="/>
+        </item>
+        <item>
             <title>0.17.0</title>
             <pubDate>Tue, 15 Dec 2026 16:16:25 +0000</pubDate>
             <sparkle:version>348</sparkle:version>
@@ -41,17 +57,6 @@
 - These only read the status Dashbar already saves on your Mac. Dashbar still never approves, types or starts anything for an agent.
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.16.0/Dashbar-0.16.0.dmg" length="13321464" type="application/octet-stream" sparkle:edSignature="p11rv8KSEj/9KHmMJjB0WjQp7KgEJyukBcf+rJk6Z/ya61YZDlqONkvRYlzhvi5/Sd2DrlUMpq/rQfIN7DvBCQ=="/>
-        </item>
-        <item>
-            <title>0.15.1</title>
-            <pubDate>Thu, 03 Dec 2026 22:48:30 +0000</pubDate>
-            <sparkle:version>339</sparkle:version>
-            <sparkle:shortVersionString>0.15.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- Refreshing an expired Claude sign-in (the experimental way of reading plan limits) now finds `claude` when only your `.zshrc` adds it to the PATH. Before, the Refresh button could fail even though Claude Code was installed.
-- That refresh now uses far fewer tokens: it runs Claude Code without your tools, hooks, MCP servers, skills or CLAUDE.md. It needs a recent version of Claude Code.
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.15.1/Dashbar-0.15.1.dmg" length="12763573" type="application/octet-stream" sparkle:edSignature="dgSfRTtzQKbukFpaZphv1gZ+TmNAcVZuEf4aONxBGw5XNlTr+JoHx4leU+EuRaq5XYr4j3TNJLCwTK3MuWQSAg=="/>
         </item>
     </channel>
 </rss>
