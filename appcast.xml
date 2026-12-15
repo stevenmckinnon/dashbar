@@ -3,6 +3,32 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.17.0</title>
+            <pubDate>Tue, 15 Dec 2026 16:16:25 +0000</pubDate>
+            <sparkle:version>348</sparkle:version>
+            <sparkle:shortVersionString>0.17.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- Dashbar uses about half the CPU while the panel is closed. It now reacts to the one file that changed instead of rereading every tool, and checks once a minute when nothing is on screen.
+- The first read of your Claude Code usage is about five times faster and fills in as it goes, newest days first. Claude usage is reread once after this update.
+- A session that has ended no longer lingers as live when macOS gives its process number to something else.
+- Clean-up marks folders that a running agent or dev server is using as "In use". Select all leaves them out, and the confirmation says when one you ticked is in use.
+- A permission notification offers only Deny when the request is too long to show in full or would edit a file, so you never allow something you couldn't read. Clicking it opens that workspace in the Dashbar window.
+- With the release and a local build both running, only one of them notifies you.
+- No "finished" banner when you're already looking at the app the agent runs in.
+- Stopping a dev server says what happened: stopping, stopped, or still running.
+- Plan limits read more plainly: "On course · about 98% used at reset", a runs-out time such as "36m", and a limit that has passed its reset drops out of the menu bar instead of showing an old figure.
+- Estimated cost is labelled "At API prices" and rounded to whole dollars from $10. Sizes show one decimal, such as "7.0 GB".
+- Overview's Idle count and heading agree, idle agents are listed most recently idle first, and rows say "+3 subagents" and "34% context".
+- The window's lists use the full width of the page, and its Usage page has one range picker.
+- Onboarding names all six tools and explains the island and answering permission prompts. "Launch at login" is now "Open at login".
+- The settings Dashbar edits when you press Add are handled with more care: a symlinked settings file is followed rather than replaced, backups are private to you and the first one is kept, and nothing is written if a backup can't be made.
+- `dashbar check` reads every account and says which it read. `dashbar wait reset` asks for `--account` when you have more than one. `dashbar line` marks an old figure with `(old)`, and `dashbar status --json` adds `atReset` and `notSetUp`. Each command has its own `--help`.
+- The MCP `check` and `wait` tools answer `cant-tell`, with the reason, when Dashbar isn't running.
+- Widgets: clearer words when Dashbar isn't running or a tool has nothing to show, and the same cost rounding as the app.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.17.0/Dashbar-0.17.0.dmg" length="13823275" type="application/octet-stream" sparkle:edSignature="XK/cRZIwegHJIPBTgKi+MdgG+cxU4qbDphnPBrWN0eGyrH1V8qXEMAL10cfqU6NGh8SSsxRUndMj+OllQHMNCw=="/>
+        </item>
+        <item>
             <title>0.16.0</title>
             <pubDate>Sat, 05 Dec 2026 21:55:00 +0000</pubDate>
             <sparkle:version>343</sparkle:version>
@@ -26,23 +52,6 @@
 - That refresh now uses far fewer tokens: it runs Claude Code without your tools, hooks, MCP servers, skills or CLAUDE.md. It needs a recent version of Claude Code.
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.15.1/Dashbar-0.15.1.dmg" length="12763573" type="application/octet-stream" sparkle:edSignature="dgSfRTtzQKbukFpaZphv1gZ+TmNAcVZuEf4aONxBGw5XNlTr+JoHx4leU+EuRaq5XYr4j3TNJLCwTK3MuWQSAg=="/>
-        </item>
-        <item>
-            <title>0.15.0</title>
-            <pubDate>Thu, 03 Dec 2026 18:09:40 +0000</pubDate>
-            <sparkle:version>336</sparkle:version>
-            <sparkle:shortVersionString>0.15.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- A new design for the panel and the window. Every tab now opens with one sentence and one large figure that say what matters ("One agent working. Nothing needs you."), and the lists under it are plain rows, with no cards.
-- Overview is ordered by what needs you: Needs you, Working, Just finished, then Idle. Each row shows the project, what the session is on, and how long.
-- Plan limits are drawn as runways: the line is what you've used across the window, the dashes are where your current rate leads, and the dotted line is 100%. Under each, a verdict in words, such as "On course · about 66% at reset" or "Runs out at 16:03 · 40m before reset".
-- Usage has a block per tool, with its limits and a Today row that opens into hours. Switch the range to 7 or 14 days to see days.
-- Clean-up: tick folders and move them to the Trash together, after one confirmation. The Move to Trash bar stays in view under the list.
-- The keyboard works throughout the panel, and the footer shows the keys: ↑ ↓ to select, Return to open, 1 to 5 for the tabs, ⌘K to filter. With a permission prompt ringed, Return allows once and Delete denies. In Clean-up, Space ticks a folder and Delete moves the ticked ones.
-- The window has the same design, on every page.
-- Clicking a session now brings forward its own tab in Terminal, iTerm2 or Ghostty, not just the app. macOS asks once per terminal whether Dashbar may control it; Dashbar only selects the tab and never reads or types anything.
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.15.0/Dashbar-0.15.0.dmg" length="12763570" type="application/octet-stream" sparkle:edSignature="YIo6m/NRX+/MUfIY8AC9/CMcOAXyLKGTe5b1dBKwAuKYFC25OpX6egIeJ8KeGIHuJn2MuNlIxcBAQwD/NRIHAw=="/>
         </item>
     </channel>
 </rss>
