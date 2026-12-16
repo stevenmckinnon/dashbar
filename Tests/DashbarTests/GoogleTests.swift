@@ -521,7 +521,7 @@ import SQLite3
 @Suite struct GoogleUsageTitleTests {
     @Test func antigravityComesFirstAndOnlyItsOwnCardCountsAsAlone() {
         #expect(GoogleUsage.title([.geminiCLI, .antigravityCLI]) == "Antigravity · Gemini CLI")
-        #expect(GoogleUsage.title([.antigravityCLI]) == "Antigravity CLI")
+        #expect(GoogleUsage.title([.antigravityCLI]) == "Antigravity")
         #expect(GoogleUsage.title([.geminiCLI]) == "Gemini CLI")
         // A shared card starts with "Antigravity" now, but still names Antigravity's plan under it, not in the title.
         #expect(!GoogleUsage.isAntigravityAlone(GoogleUsage.title([.geminiCLI, .antigravityCLI])))

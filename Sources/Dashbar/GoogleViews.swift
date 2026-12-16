@@ -4,7 +4,8 @@ import AppKit
 // MARK: - Usage
 
 enum GoogleUsage {
-    static let antigravityTitle = "Antigravity CLI"
+    /// Antigravity as a whole: its plan and limits, and the usage its CLI logs. Session rows still say which app ran.
+    static let antigravityTitle = "Antigravity"
 
     /// The usage card's title: whichever of Google's tools the usage came from, Antigravity first (the Gemini CLI
     /// moved to Antigravity CLI in June 2026).
