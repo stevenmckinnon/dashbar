@@ -3,6 +3,17 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.18.1</title>
+            <pubDate>Fri, 18 Dec 2026 18:11:19 +0000</pubDate>
+            <sparkle:version>360</sparkle:version>
+            <sparkle:shortVersionString>0.18.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- A Codex fork started with a prompt (`codex exec fork <id> "…"`) now counts its first request. Codex 0.171 logs it straight after the fork, where Dashbar took it for copied history. Codex usage is reread once after this update, so missed requests in the last 30 days are counted.
+- When Antigravity is the only Google tool you use, its Usage heading now reads "Antigravity".
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.18.1/Dashbar-0.18.1.dmg" length="13887338" type="application/octet-stream" sparkle:edSignature="dWwPHnJiYV95U5PRzlCyviXyKF9F2ZS1I1Glo19GQXN8itvUDc4Q1p/l2Vq1TCJvTEw7Q8U1KUKK+gbIAZtfCQ=="/>
+        </item>
+        <item>
             <title>0.18.0</title>
             <pubDate>Tue, 15 Dec 2026 21:46:04 +0000</pubDate>
             <sparkle:version>354</sparkle:version>
@@ -43,20 +54,6 @@
 - Widgets: clearer words when Dashbar isn't running or a tool has nothing to show, and the same cost rounding as the app.
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.17.0/Dashbar-0.17.0.dmg" length="13823275" type="application/octet-stream" sparkle:edSignature="XK/cRZIwegHJIPBTgKi+MdgG+cxU4qbDphnPBrWN0eGyrH1V8qXEMAL10cfqU6NGh8SSsxRUndMj+OllQHMNCw=="/>
-        </item>
-        <item>
-            <title>0.16.0</title>
-            <pubDate>Sat, 05 Dec 2026 21:55:00 +0000</pubDate>
-            <sparkle:version>343</sparkle:version>
-            <sparkle:shortVersionString>0.16.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- `dashbar check` tells an agent, or a script, whether there's room for heavy work. It exits 0 if there is, 1 if a plan limit is on course to run out or is nearly full (with a line saying which, and when it resets), and 5 if Dashbar can't tell. `dashbar check claude/5h --needs 20` asks about one limit and for more room.
-- `dashbar wait` waits for something and then exits: `dashbar wait reset claude/5h` until that limit resets, `dashbar wait limit claude --below 50` until it's under a percentage, `dashbar wait idle` until no agent is working. Add `--timeout 30m` to give up after a while.
-- `dashbar mcp` is a local MCP server for agents that find tools more readily than commands. It offers the same three things, `status`, `check` and `wait`, all read-only. It runs only while your agent is talking to it, with no network and no listening port. In Claude Code: `claude mcp add --transport stdio dashbar -- dashbar mcp`.
-- The dashbar-status skill now tells agents to run `dashbar check` before starting heavy or parallel work.
-- These only read the status Dashbar already saves on your Mac. Dashbar still never approves, types or starts anything for an agent.
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.16.0/Dashbar-0.16.0.dmg" length="13321464" type="application/octet-stream" sparkle:edSignature="p11rv8KSEj/9KHmMJjB0WjQp7KgEJyukBcf+rJk6Z/ya61YZDlqONkvRYlzhvi5/Sd2DrlUMpq/rQfIN7DvBCQ=="/>
         </item>
     </channel>
 </rss>
