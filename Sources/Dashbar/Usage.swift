@@ -1140,6 +1140,10 @@ final class CodexUsageScanner {
         /// While set, usage lines are history a fork copied from its parent (already counted there): the time of
         /// the last copied line.
         var forkCopyAt: Date?
+        /// The fork's file opened with a copy of an ancestor's history (its `session_meta` came within the burst). Only
+        /// then is a request record in the burst a copy: Codex 0.171 writes no copy, and a fork started with a prompt
+        /// (`codex exec fork <id> "…"`) logs its own first request milliseconds after the fork's `session_meta`.
+        var copiedHistory = false
         /// A `token_usage_record` with a response id was read this turn, so the ledger books requests and the
         /// `token_count` snapshots only move the baseline.
         var ledger = false
@@ -1264,6 +1268,7 @@ final class CodexUsageScanner {
 
         switch obj["type"] as? String {
         case "session_meta":
+            if ctx.sawMeta, let date = stamp, ctx.isForkCopy(date) { ctx.copiedHistory = true }
             guard !ctx.sawMeta else { break }
             ctx.sawMeta = true
             if let cwd = payload["cwd"] as? String { ctx.project = Fmt.project(fromCwd: cwd) }
@@ -1278,12 +1283,15 @@ final class CodexUsageScanner {
             // out (compaction), so while it runs it is the one that books.
             guard let date = stamp, let usage = Self.totals(payload["usage"]) else { break }
             let thread = Self.totals(payload["thread_token_usage"])
-            if ctx.isForkCopy(date) {
+            if ctx.isForkCopy(date), ctx.copiedHistory {
                 if let thread { ctx.rebase(thread, at: date) }
                 break
             }
             // A record without a response id can't be told from a replay: leave it to the snapshots.
             guard let id = payload["response_id"] as? String, !id.isEmpty else { break }
+            // The fork's own request: whatever follows is its own too. Its thread totals start from the parent's, so
+            // only `usage` is booked, never the thread's growth.
+            ctx.forkCopyAt = nil
             ctx.ledger = true
             bill(usage, promptTokens: (payload["usage"] as? [String: Any])?["input_tokens"] as? Int, at: date)
             ctx.rebase(thread ?? { var t = ctx.cumulative; t.add(usage); return t }(), at: date)
@@ -1345,7 +1353,8 @@ struct ScanCache<State: Codable> {
     /// 3: days carry the subagents' share.
     /// 4: Codex is counted per request (forks, resumed sessions, compaction, fast mode) and Claude Code's advisor
     ///    calls are counted, so the last 30 days are read again once with the corrected counts.
-    static var version: Int { 4 }
+    /// 5: a fork's own first request is counted when it follows the fork at once (Codex 0.171 copies no history).
+    static var version: Int { 5 }
     let url: URL
 
     private struct Envelope: Codable {

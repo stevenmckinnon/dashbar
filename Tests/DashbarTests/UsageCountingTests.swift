@@ -144,6 +144,24 @@ import Testing
         #expect(day.totals.messages == 1)
     }
 
+    @Test func aForksOwnFirstRequestRightAfterTheForkIsCounted() throws {
+        // As Codex 0.171 writes `codex exec fork <id> "…"` (checked 18 Dec 2026 with a throwaway CODEX_HOME and a
+        // stand-in model server): no copied history, the fork's own request milliseconds after its `session_meta`, and
+        // thread totals that start from the parent's (3,000 in the parent, then this request's 3,000).
+        let (_, day) = try scan([
+            meta(0, forkedFrom: "parent"), tier(0.001, "default"), tier(0.01, "default"), turn(0.015),
+            record(0.028, id: "resp-3", last: usage(3_000, cached: 300, output: 30), thread: usage(6_000, cached: 600, output: 60)),
+            snapshot(0.028, last: usage(3_000, cached: 300, output: 30), total: usage(6_000, cached: 600, output: 60)),
+            tier(2.2, "default"), turn(2.21),
+            record(2.225, id: "resp-4", last: usage(4_000, cached: 400, output: 40), thread: usage(10_000, cached: 1_000, output: 100)),
+            snapshot(2.226, last: usage(4_000, cached: 400, output: 40), total: usage(10_000, cached: 1_000, output: 100)),
+        ])
+        #expect(day.totals.input == 6_300)
+        #expect(day.totals.cacheRead == 700)
+        #expect(day.totals.output == 70)
+        #expect(day.totals.messages == 2)
+    }
+
     @Test func forkedHistoryIsSkippedInOlderLogsWithOnlySnapshots() throws {
         let (s, day) = try scan([
             meta(0, forkedFrom: "parent"), turn(0.01),
