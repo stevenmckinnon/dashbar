@@ -79,6 +79,8 @@ if [[ -n "$IDENTITY" ]]; then
 fi
 APP_GROUP="${TEAM_ID:+$TEAM_ID.$BUNDLE_ID}"
 
+# dashbar://jump (URLScheme.swift); a local build answers dashbar-local:// so it never takes the release's links.
+if (( LOCAL )); then URL_SCHEME=dashbar-local; else URL_SCHEME=dashbar; fi
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -95,6 +97,13 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>__BUNDLE_ID__</string>
+      <key>CFBundleURLSchemes</key><array><string>__URL_SCHEME__</string></array>
+    </dict>
+  </array>
   <key>NSAppleEventsUsageDescription</key><string>When you click a session, Dashbar asks your terminal to show that session’s tab.</string>
 __UPDATES__
 </dict>
@@ -122,7 +131,8 @@ s = open(path).read().replace("__UPDATES__", updates)
 open(path, "w").write(s)
 PY
 sed -i '' -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" \
-  -e "s/__NAME__/$APP_NAME/g" -e "s/__BUNDLE_ID__/$BUNDLE_ID/" "$APP/Contents/Info.plist"
+  -e "s/__NAME__/$APP_NAME/g" -e "s/__BUNDLE_ID__/$BUNDLE_ID/g" -e "s/__URL_SCHEME__/$URL_SCHEME/" \
+  "$APP/Contents/Info.plist"
 
 # The desktop widgets: a WidgetKit extension in PlugIns. Its bundle id is a child of the app's and its version matches
 # the app's, as ExtensionKit requires. It runs sandboxed and reads only the App Group container (WidgetBridge.swift).

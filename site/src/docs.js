@@ -228,6 +228,7 @@ export const DOCS = {
           ["Your own", "Jumps to the agent that needs you: it brings forward the app of the session that has waited longest for you, or the one that finished last. It has no keys until you choose some in Settings → General."],
         ] } },
         { text: "Codex sessions count once they finish, and when they’re waiting for you once you’ve added Dashbar to Codex." },
+        { text: "Scripts and other apps can jump too, by opening `dashbar://jump` (in Terminal, `open dashbar://jump`). It does what your shortcut does, even with no shortcut set, and only brings an app forward: it never answers a prompt or hands anything back." },
       ],
     },
     {

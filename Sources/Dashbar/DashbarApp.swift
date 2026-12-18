@@ -3,6 +3,8 @@ import AppKit
 
 @main
 struct DashbarApp: App {
+    /// Receives `dashbar://` URLs (`URLScheme.swift`).
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     /// A snapshot run renders from its own store (`Snapshot`), so the menu bar item gets invented data and nothing is
     /// collected twice.
     @StateObject private var store = Store(demo: CommandLine.arguments.contains("--snapshot"))

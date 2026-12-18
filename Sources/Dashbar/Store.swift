@@ -243,6 +243,7 @@ final class Store: ObservableObject {
         }
         GlobalShortcut.shared.setEnabled(GlobalShortcut.isEnabled)
         JumpShortcut.shared.action = { [weak self] in self?.jumpToAgent() }
+        URLSchemeHandler.shared.jump = { [weak self] in self?.jumpToAgent() }
         JumpShortcut.shared.apply()
         notifier.openLimits = { [weak self] in
             guard let self else { return }
@@ -970,6 +971,7 @@ final class Store: ObservableObject {
         if let l = r.listeners { update(\.listeners, l) }
         if let s = r.spawned { update(\.spawned, s) }
         lastUpdated = Date()
+        URLSchemeHandler.shared.storeIsReady()   // a dashbar://jump that launched the app runs now
     }
 
     private func apply(_ r: Worker.UsageResult) {
