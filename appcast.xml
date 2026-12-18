@@ -3,6 +3,16 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.18.2</title>
+            <pubDate>Fri, 18 Dec 2026 18:28:20 +0000</pubDate>
+            <sparkle:version>363</sparkle:version>
+            <sparkle:shortVersionString>0.18.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- Other apps and scripts can now send you to the agent that needs you by opening `dashbar://jump` (in Terminal, `open dashbar://jump`). It does what the jump shortcut does, even if you haven't set one: it brings forward the app of the session that has waited longest for you, or the one that finished last. It only brings an app forward, and never answers a prompt or hands anything back.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.18.2/Dashbar-0.18.2.dmg" length="13905995" type="application/octet-stream" sparkle:edSignature="un7uBvpxuDznFVl9xeq+bal0n9qiS4LPFCKr2aYzb80J/cENflsnI4jHN3AsTrwWWeDOb33GSMj/Hg6UmdIhCg=="/>
+        </item>
+        <item>
             <title>0.18.1</title>
             <pubDate>Fri, 18 Dec 2026 18:11:19 +0000</pubDate>
             <sparkle:version>360</sparkle:version>
@@ -28,32 +38,6 @@
 - Codex and Claude usage is reread once after this update, so the last 30 days are counted the new way.
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.18.0/Dashbar-0.18.0.dmg" length="13887016" type="application/octet-stream" sparkle:edSignature="BmDLX5XhXifZGogZcmhLp8KD38cjwhl6B7WXweNl+Stsb9VcY/+u0iw93h8r2UCSpsQdB0cp5ti7dyelIJ0vDw=="/>
-        </item>
-        <item>
-            <title>0.17.0</title>
-            <pubDate>Tue, 15 Dec 2026 16:16:25 +0000</pubDate>
-            <sparkle:version>348</sparkle:version>
-            <sparkle:shortVersionString>0.17.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- Dashbar uses about half the CPU while the panel is closed. It now reacts to the one file that changed instead of rereading every tool, and checks once a minute when nothing is on screen.
-- The first read of your Claude Code usage is about five times faster and fills in as it goes, newest days first. Claude usage is reread once after this update.
-- A session that has ended no longer lingers as live when macOS gives its process number to something else.
-- Clean-up marks folders that a running agent or dev server is using as "In use". Select all leaves them out, and the confirmation says when one you ticked is in use.
-- A permission notification offers only Deny when the request is too long to show in full or would edit a file, so you never allow something you couldn't read. Clicking it opens that workspace in the Dashbar window.
-- With the release and a local build both running, only one of them notifies you.
-- No "finished" banner when you're already looking at the app the agent runs in.
-- Stopping a dev server says what happened: stopping, stopped, or still running.
-- Plan limits read more plainly: "On course · about 98% used at reset", a runs-out time such as "36m", and a limit that has passed its reset drops out of the menu bar instead of showing an old figure.
-- Estimated cost is labelled "At API prices" and rounded to whole dollars from $10. Sizes show one decimal, such as "7.0 GB".
-- Overview's Idle count and heading agree, idle agents are listed most recently idle first, and rows say "+3 subagents" and "34% context".
-- The window's lists use the full width of the page, and its Usage page has one range picker.
-- Onboarding names all six tools and explains the island and answering permission prompts. "Launch at login" is now "Open at login".
-- The settings Dashbar edits when you press Add are handled with more care: a symlinked settings file is followed rather than replaced, backups are private to you and the first one is kept, and nothing is written if a backup can't be made.
-- `dashbar check` reads every account and says which it read. `dashbar wait reset` asks for `--account` when you have more than one. `dashbar line` marks an old figure with `(old)`, and `dashbar status --json` adds `atReset` and `notSetUp`. Each command has its own `--help`.
-- The MCP `check` and `wait` tools answer `cant-tell`, with the reason, when Dashbar isn't running.
-- Widgets: clearer words when Dashbar isn't running or a tool has nothing to show, and the same cost rounding as the app.
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.17.0/Dashbar-0.17.0.dmg" length="13823275" type="application/octet-stream" sparkle:edSignature="XK/cRZIwegHJIPBTgKi+MdgG+cxU4qbDphnPBrWN0eGyrH1V8qXEMAL10cfqU6NGh8SSsxRUndMj+OllQHMNCw=="/>
         </item>
     </channel>
 </rss>
