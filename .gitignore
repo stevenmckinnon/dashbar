@@ -13,3 +13,10 @@ site/dist/
 
 # Wrangler (site deploy) local state
 .wrangler/
+
+# Claude Code: the project's settings, hook and skills are shared; worktrees, plans and personal settings are not.
+!/.claude/
+/.claude/*
+!/.claude/settings.json
+!/.claude/hooks/
+!/.claude/skills/
