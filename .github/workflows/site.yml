@@ -18,6 +18,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: cloudflare   # holds the deploy secrets, for main only
     steps:
       - uses: actions/checkout@v4
         with:
