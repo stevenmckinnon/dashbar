@@ -434,7 +434,11 @@ import Testing
 
     @Test func realSleepWakesOnCancel() {
         let c = MCPServer.Cancellation()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { c.cancel() }
+        // Its own thread: on a small CI machine the other tests can fill the global queue and hold this up for seconds.
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: 0.1)
+            c.cancel()
+        }
         let started = Date()
         c.sleep(30)
         #expect(Date().timeIntervalSince(started) < 5)
