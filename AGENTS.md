@@ -260,6 +260,9 @@ images stay clean.
   `.Page.runwayGap`), without loosening the rows. Spacing, sizes, type, radii and colours come from the `UI.Instrument`
   tokens (`Step`, `Size`, `Font`, `Row`, `Radius`, `Window`, `Page`) only, never a literal. One colour per tool
   everywhere (panel, window, island, Settings, widgets), each at least 4.5:1 as text in both themes.
+- Calm pages: say each fact once, one main thing per page, details on demand (a click or a hover), nothing empty takes
+  space. History is done this way (`PageHeading`, `Page.sectionGap`); live limits belong to Usage, never to History. The
+  design and what comes next are in `docs/superpowers/specs/2026-12-31-calmer-pages-design.md`.
 - Demo and screenshot data is invented (`Demo.swift`). Never put a real project name, path or token in
   anything that gets published.
 - The site is content first: no gradients, glows, shadows at rest, mono labels or eyebrows. One typeface

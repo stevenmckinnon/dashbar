@@ -848,46 +848,83 @@ enum ReadoutRules {
         }
     }
 
+    /// Who did the work and the busiest day, with the total and its estimated cost: each fact once. With a day picked,
+    /// that day and which tools did it.
     static func history(_ h: HistoryInput, format: ReadoutFormat = .current) -> Readout {
         let days = Array(h.days.prefix(h.rangeDays))
-        let total = days.reduce(0) { $0 + $1.total }
-        let cost = days.reduce(0) { $0 + $1.cost }
-        var byTool: [String: Int] = [:]
-        var order: [String] = []
-        for d in days { for t in d.tools { if byTool[t.name] == nil { order.append(t.name) }; byTool[t.name, default: 0] += t.tokens } }
-        let top = order.max { (byTool[$0] ?? 0) < (byTool[$1] ?? 0) }
-        let tok = { (n: Int) in Fmt.tokens(n) }
-        let pct = { (n: Int, of: Int) in of > 0 ? Int((Double(n) / Double(of) * 100).rounded()) : 0 }
+        func readout(_ line1: String, _ line2: String, tokens: Int, cost: Double) -> Readout {
+            let (v, unit) = Words.splitUnit(Fmt.tokens(tokens))
+            return Readout(sentence: .init(line1: line1, line2: line2),
+                           figure: .init(value: v, unit: unit,
+                                         caption: cost > 0 ? "tokens · \(UsageRules.estimate(cost)) at API prices" : "tokens", tone: .neutral),
+                           cells: [])
+        }
 
         if let i = h.selected, i < days.count {
             let d = days[i]
-            let (v, unit) = Words.splitUnit(tok(d.total))
-            let label = i == 0 ? "Today" : format.weekdayDayMonth(d.date)
-            var cells = d.tools.prefix(2).map { t in
-                Readout.Cell(label: t.name, value: tok(t.tokens), note: UsageRules.estimate(t.cost))
+            let used = d.tools.filter { $0.tokens > 0 }.sorted { $0.tokens > $1.tokens }
+            let line2: String
+            switch used.count {
+            case 0: line2 = i == 0 ? "No tokens yet" : "No tokens that day"
+            case 1: line2 = "All \(used[0].name)"
+            default:
+                line2 = used.prefix(3).map { "\(Fmt.tokens($0.tokens)) \($0.name)" }.joined(separator: ", ")
+                    + (used.count > 3 ? " and \(used.count - 3) more" : "")
             }
-            cells.append(Readout.Cell(label: UsageRules.costLabel, value: UsageRules.estimate(d.cost)))
-            cells.append(Readout.Cell(label: "Day", value: i == 0 ? "Today" : format.weekdayDayMonth(d.date)))
-            return Readout(sentence: .init(line1: "\(label): \(tok(d.total)) tokens.",
-                                           line2: "\(pct(d.total, total))% of the last \(h.rangeDays) days. Esc shows them all."),
-                           figure: .init(value: v, unit: unit, caption: i == 0 ? "tokens so far today" : "tokens that day", tone: .neutral),
-                           cells: Array(cells.prefix(4)))
+            return readout(i == 0 ? "Today so far." : format.weekdayDayMonth(d.date) + ".", line2, tokens: d.total, cost: d.cost)
         }
 
-        let (v, unit) = Words.splitUnit(tok(total))
-        let busiest = days.indices.max { (days[$0].total, -$0) < (days[$1].total, -$1) }
-        let used = days.filter { $0.total > 0 }.count
-        let share = top.map { pct(byTool[$0] ?? 0, total) } ?? 0
-        let line2 = total > 0 && top != nil ? "\(top!) did \(share)% of them." : ""
-        return Readout(sentence: .init(line1: total > 0 ? "\(tok(total)) tokens in the last \(h.rangeDays) days."
-                                                        : "No tokens in the last \(h.rangeDays) days.", line2: line2),
-                       figure: .init(value: v, unit: unit, caption: "tokens, last \(h.rangeDays) days", tone: .neutral),
-                       cells: [Readout.Cell(label: UsageRules.costLabel, value: UsageRules.estimate(cost)),
-                               busiest.flatMap { b in days[b].total > 0 ? b : nil }.map {
-                                   Readout.Cell(label: "Busiest day", value: format.dayMonth(days[$0].date), note: tok(days[$0].total))
-                               } ?? Readout.Cell(label: "Busiest day", value: "—"),
-                               Readout.Cell(label: "Days with use", value: "\(used)", note: "of \(h.rangeDays)"),
-                               Readout.Cell(label: "\(top ?? "Top tool") share", value: "\(share)", unit: "%")])
+        let total = days.reduce(0) { $0 + $1.total }
+        guard total > 0, let busiest = days.indices.max(by: { (days[$0].total, -$0) < (days[$1].total, -$1) }) else {
+            return readout("No tokens in the last \(h.rangeDays) days.", "", tokens: 0, cost: 0)
+        }
+        let byTool = historyTokens(days)
+        let lead = byTool.indices.max { (byTool[$0].tokens, -$0) < (byTool[$1].tokens, -$1) } ?? 0
+        return readout(historyLead(byTool[lead].name, tokens: byTool[lead].tokens, of: total),
+                       busiest == 0 ? "Today is your busiest day." : "Your busiest day was \(format.weekdayDayMonth(days[busiest].date)).",
+                       tokens: total, cost: days.reduce(0) { $0 + $1.cost })
+    }
+
+    /// "Claude Code did most of the work." "All" only when nothing else did any.
+    static func historyLead(_ tool: String, tokens: Int, of total: Int) -> String {
+        if tokens >= total { return "\(tool) did all of the work." }
+        let share = Double(tokens) / Double(max(total, 1))
+        if share >= 0.95 { return "\(tool) did nearly all of the work." }
+        return share > 0.5 ? "\(tool) did most of the work." : "\(tool) did the largest share."
+    }
+
+    /// The tools the chart's colour key names, as indexes into each day's tools: those with at least 0.5% of the
+    /// tokens (less can't be seen in the bars), and none when only one is left.
+    static func historyKey(_ days: [HistoryInput.Day]) -> [Int] {
+        let byTool = historyTokens(days)
+        let total = byTool.reduce(0) { $0 + $1.tokens }
+        let seen = byTool.indices.filter { total > 0 && Double(byTool[$0].tokens) / Double(total) >= 0.005 }
+        return seen.count > 1 ? seen : []
+    }
+
+    /// Each tool's tokens over the days, in the page's order.
+    private static func historyTokens(_ days: [HistoryInput.Day]) -> [(name: String, tokens: Int)] {
+        (days.first?.tools ?? []).enumerated().map { i, t in
+            (t.name, days.reduce(0) { $0 + (i < $1.tools.count ? $1.tools[i].tokens : 0) })
+        }
+    }
+
+    enum HistoryWords {
+        static let perDay = "Per day"
+        static let limits = "How close you came to your limits"
+        static let noLimits = "Limits show here once you've used some of one."
+        static let setup = "To keep Claude's limits here, let Dashbar read them from Claude Code's status line."
+        static let projects = "Projects"
+        static let models = "Models"
+        static let everyDay = "Show every day"
+        static let hideDays = "Hide days"
+        static let allDays = "Show all days"
+    }
+
+    /// A project's or model's hover: what its tokens would cost.
+    static func historyCost(_ cost: Double?, priced: Bool) -> String {
+        guard let cost else { return priced ? "No price is known for this model" : "Billed by your plan, not by token" }
+        return "\(UsageRules.estimate(cost)) at API prices"
     }
 }
 

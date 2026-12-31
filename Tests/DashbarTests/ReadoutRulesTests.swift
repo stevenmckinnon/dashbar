@@ -552,21 +552,52 @@ import Testing
         }
     }
 
-    @Test func historyWordedAsTheMock() {
+    @Test func historySaysEachFactOnce() {
         let r = ReadoutRules.history(.init(rangeDays: 30, days: days(30)), format: fmt)
-        #expect(lines(r) == ["2.49B tokens in the last 30 days.", "Claude Code did 87% of them."])
-        #expect(r.figure.value == "2.49" && r.figure.unit == "B" && r.figure.caption == "tokens, last 30 days")
-        #expect(cells(r) == ["At API prices=≈ $990", "Busiest day=3 Dec (83M)", "Days with use=30 (of 30)", "Claude Code share=87 %"])
+        #expect(lines(r) == ["Claude Code did most of the work.", "Today is your busiest day."])
+        #expect(r.figure.value == "2.49" && r.figure.unit == "B" && r.figure.caption == "tokens · ≈ $990 at API prices")
+        #expect(r.cells.isEmpty)
 
-        let today = ReadoutRules.history(.init(rangeDays: 30, days: days(30), selected: 0), format: fmt)
-        #expect(lines(today) == ["Today: 83M tokens.", "3% of the last 30 days. Esc shows them all."])
-        #expect(today.figure.caption == "tokens so far today")
-        let friday = ReadoutRules.history(.init(rangeDays: 30, days: days(30), selected: 6), format: fmt)
-        #expect(friday.sentence.line1 == "Fri 27 Nov: 83M tokens." && friday.figure.caption == "tokens that day")
-        // One way of writing an estimated cost everywhere: whole dollars from $10, cents under it.
-        #expect(cells(friday) == ["Claude Code=72M (≈ $30)", "Codex=11M (≈ $3.00)", "At API prices=≈ $33", "Day=Fri 27 Nov"])
+        var earlier = days(30)
+        earlier[6].tools[0].tokens *= 2
+        #expect(ReadoutRules.history(.init(rangeDays: 30, days: earlier), format: fmt).sentence.line2 == "Your busiest day was Fri 27 Nov.")
 
         let none = ReadoutRules.history(.init(rangeDays: 7, days: []), format: fmt)
         #expect(lines(none) == ["No tokens in the last 7 days.", ""])
+        #expect(none.figure.caption == "tokens")
+    }
+
+    @Test func historyPickedDay() {
+        let today = ReadoutRules.history(.init(rangeDays: 30, days: days(30), selected: 0), format: fmt)
+        #expect(lines(today) == ["Today so far.", "72M Claude Code, 11M Codex"])
+        let friday = ReadoutRules.history(.init(rangeDays: 30, days: days(30), selected: 6), format: fmt)
+        #expect(friday.sentence.line1 == "Fri 27 Nov.")
+        #expect(friday.figure.value == "83" && friday.figure.caption == "tokens · ≈ $33 at API prices")
+        #expect(friday.cells.isEmpty)
+
+        // One tool: the figure already says how much, so the line only names it. A day without use says so.
+        let one = ReadoutRules.HistoryInput.Day(date: now, tools: [.init(name: "Claude Code", tokens: 5, cost: 0), .init(name: "Codex", tokens: 0, cost: 0)], cost: 0)
+        #expect(ReadoutRules.history(.init(rangeDays: 7, days: [one], selected: 0), format: fmt).sentence.line2 == "All Claude Code")
+        let quiet = ReadoutRules.HistoryInput.Day(date: now, tools: [], cost: 0)
+        #expect(ReadoutRules.history(.init(rangeDays: 7, days: [one, quiet], selected: 1), format: fmt).sentence.line2 == "No tokens that day")
+        // Many tools: the three largest, then how many more.
+        let many = ReadoutRules.HistoryInput.Day(date: now, tools: [("A", 1), ("B", 5), ("C", 4), ("D", 3), ("E", 2)].map { .init(name: $0.0, tokens: $0.1, cost: 0) }, cost: 0)
+        #expect(ReadoutRules.history(.init(rangeDays: 7, days: [many], selected: 0), format: fmt).sentence.line2 == "5 B, 4 C, 3 D and 2 more")
+    }
+
+    @Test func historyLeadToolIsNeverRoundedUpToAll() {
+        #expect(ReadoutRules.historyLead("Claude Code", tokens: 100, of: 100) == "Claude Code did all of the work.")
+        #expect(ReadoutRules.historyLead("Claude Code", tokens: 9_999, of: 10_000) == "Claude Code did nearly all of the work.")
+        #expect(ReadoutRules.historyLead("Claude Code", tokens: 95, of: 100) == "Claude Code did nearly all of the work.")
+        #expect(ReadoutRules.historyLead("Claude Code", tokens: 94, of: 100) == "Claude Code did most of the work.")
+        #expect(ReadoutRules.historyLead("Codex", tokens: 40, of: 100) == "Codex did the largest share.")
+    }
+
+    @Test func historyKeyLeavesOutToolsTooSmallToSee() {
+        var d = days(3)
+        #expect(ReadoutRules.historyKey(d) == [0, 1])
+        for i in d.indices { d[i].tools[1].tokens = 1000 }
+        #expect(ReadoutRules.historyKey(d).isEmpty)   // one visible tool needs no key
+        #expect(ReadoutRules.historyKey([]).isEmpty)
     }
 }

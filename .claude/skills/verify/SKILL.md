@@ -34,7 +34,7 @@ DASHBAR_DEMO_RUNS_OUT=early Dashbar --snapshot out.png --demo  # Claude's 5-hour
 DASHBAR_DEMO_QUIET=1 Dashbar --snapshot out.png --demo     # a quiet moment: all agents idle, no servers, limits at 0%
 DASHBAR_DEMO_QUIET=long Dashbar --snapshot out.png --demo  # the same, with every agent idle 30m or more (nothing under Just finished)
 DASHBAR_DEMO_IDLE=1 DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Codex unused today: its Usage block folds to its heading
-DASHBAR_DEMO_SHARE=over DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Claude's Weekly past today's share (also on the History page)
+DASHBAR_DEMO_SHARE=over DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Claude's Weekly past today's share
 DASHBAR_USAGE_RANGE=7d DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # the Usage range: today, 7d or 14d (in memory only)
 DASHBAR_USAGE_OPEN=claude DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # that block's Today row opened (claude, codex, google, opencode, copilot)
 DASHBAR_DEMO_SERVER=open DASHBAR_TAB=servers Dashbar --snapshot out.png --demo  # the first server opened (=stop: asking to stop it)
@@ -63,6 +63,7 @@ Dashbar --snapshot x --demo --menubar working --onscreen   # that state in a rea
 DASHBAR_APP_PAGE=storefront-web Dashbar --snapshot out.png --demo --app  # the Dashbar window (a tab name or a workspace)
 DASHBAR_APP_PAGE=history DASHBAR_APP_HEIGHT=1800 Dashbar --snapshot out.png --demo --app  # the History page whole, in a taller window (not capped at the screen's height)
 DASHBAR_APP_PAGE=history DASHBAR_HISTORY_RANGE=7 Dashbar --snapshot out.png --demo --app  # History over 7 days (30 by default)
+DASHBAR_APP_PAGE=history DASHBAR_HISTORY_DAY=3 DASHBAR_HISTORY_DAYS=1 Dashbar --snapshot out.png --demo --app  # History with the day 3 days ago picked, and the table of every day open
 DASHBAR_APP_WIDTH=980 Dashbar --snapshot out.png --demo --app  # the window at its narrowest (1,100 by default)
 DASHBAR_DEMO_ACCOUNTS=2 Dashbar --snapshot out.png --demo   # two Claude Code accounts, labelled
 DASHBAR_DEMO_STATUSLINE=1 Dashbar --snapshot out.png --demo # Claude plan limits read from the status line

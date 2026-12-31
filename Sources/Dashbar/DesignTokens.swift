@@ -329,8 +329,7 @@ extension UI {
             static let dayTick: CGFloat = 5
             /// From the 100% line to the top of the drawing, and the baseline's room at the bottom.
             static let topRoom: CGFloat = 3
-            /// History's scale gutter left of the plot ("100%", "50%"), and from those words to the plot.
-            static let scaleGutter: CGFloat = 32
+            /// From the word "100%" to the plot.
             static let scaleGap: CGFloat = 4
         }
 
@@ -514,12 +513,15 @@ extension UI.Instrument {
         static let memoryColumn: CGFloat = 72
         /// A small trace in a 24-tall line (the workspace's memory and energy).
         static let lineTrace = CGSize(width: 64, height: 12)
-        /// History: the per-day chart, its cost trace, a date axis, a runway's drawing, a peaks strip, a share line.
-        static let dayChart: CGFloat = 64
-        static let costTrace: CGFloat = 22
-        static let axis: CGFloat = 13
-        static let historyRunway: CGFloat = 32
-        static let peaks: CGFloat = 24
+        /// A calm page (History): between its sections, and a one-line row in one.
+        static let sectionGap: CGFloat = 40
+        static let calmRow: CGFloat = 30
+        /// History: the per-day chart, its date axis, a limit's line, its strip of peaks and its verdict, a share line.
+        static let dayChart: CGFloat = 150
+        static let axis: CGFloat = 15
+        static let limitRow: CGFloat = 38
+        static let limitStrip = CGSize(width: 280, height: 24)
+        static let limitVerdict: CGFloat = 150
         static let shareLine: CGFloat = 64
         static let shareLineHeight: CGFloat = 2
         /// The range control: 22 tall, radius 6, a strong hairline.
@@ -529,10 +531,6 @@ extension UI.Instrument {
         /// History's day table and ranks: figure columns, the day column.
         static let figureColumn: CGFloat = 72
         static let dayColumn: CGFloat = 88
-        /// A tool block's heading (glyph, name, plan).
-        static let toolHeading: CGFloat = 24
-        /// Between a block's 5-hour and weekly runways: twice any gap inside a runway, so the two read as two groups.
-        static let runwayGap: CGFloat = Step.s20
     }
 }
 

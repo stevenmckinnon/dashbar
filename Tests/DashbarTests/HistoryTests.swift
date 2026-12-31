@@ -143,6 +143,33 @@ import Testing
         #expect(a.samples.map(\.used) == [10, 30])
     }
 
+    @Test func howCloseALimitCame() {
+        let series = PlanHistory.Series(.claude, .fiveHour)
+        func words(_ peaks: [Double], minutesIntoLast: Double = 400) -> (text: String, tone: PlanHistory.Summary.Tone)? {
+            var h = PlanHistory()
+            for (i, p) in peaks.enumerated() {
+                let start = t0.addingTimeInterval(Double(i) * 5 * hour)
+                h.record([fiveHour(p, reset: start.addingTimeInterval(5 * hour))], provider: .claude, at: start.addingTimeInterval(600))
+            }
+            let now = t0.addingTimeInterval(Double(max(peaks.count - 1, 0)) * 5 * hour + minutesIntoLast * 60)
+            return h.closeness(series, days: 30, now: now)?.words
+        }
+        #expect(words([40, 82, 20])?.text == "Peaked at 82%" && words([40, 82, 20])?.tone == .plain)
+        #expect(words([40, 94.2])?.text == "Got to 94%" && words([40, 94.2])?.tone == .attention)
+        #expect(words([100])?.text == "Reached once" && words([100])?.tone == .problem)
+        #expect(words([100, 20, 100])?.text == "Reached twice")
+        #expect(words([100, 100, 100])?.text == "Reached 3 times")
+        // The window in progress counts: a limit reached now isn't described by last week's peak.
+        #expect(words([82, 100], minutesIntoLast: 30)?.text == "Reached once")
+        // Nothing used, or nothing kept: no line at all.
+        #expect(words([0, 0.2]) == nil)
+        #expect(words([]) == nil)
+        // Outside the range.
+        var old = PlanHistory()
+        old.record([fiveHour(90, reset: t0.addingTimeInterval(5 * hour))], provider: .claude, at: t0)
+        #expect(old.closeness(series, days: 7, now: t0.addingTimeInterval(9 * 24 * hour)) == nil)
+    }
+
     @Test func findsEachWindowsPeakIncludingAGapAndAnEarlyReset() {
         var h = PlanHistory()
         let reset1 = t0.addingTimeInterval(5 * hour)
@@ -228,15 +255,6 @@ import Testing
         #expect(HistoryRange.offered(usageDays: 90, planDays: 90) == [7, 30, 90])
         #expect(HistoryRange.offered(usageDays: 90, planDays: 30) == [7, 30])
         #expect(HistoryRange.clamp(90) == 30 && HistoryRange.clamp(7) == 7)
-    }
-
-    @Test func perDayScaleIsARoundFigure() {
-        #expect(HistoryRange.niceScale(0) == 1)
-        #expect(HistoryRange.niceScale(170_000_000) == 200_000_000)
-        #expect(HistoryRange.niceScale(200_000_000) == 200_000_000)
-        #expect(HistoryRange.niceScale(210_000_000) == 500_000_000)
-        #expect(HistoryRange.niceScale(600) == 1000)
-        #expect(HistoryRange.niceScale(1) == 1)
     }
 
     @Test func peakSummaryWords() {

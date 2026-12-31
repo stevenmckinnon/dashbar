@@ -707,6 +707,14 @@ struct GroupHeading: View {
     }
 }
 
+/// A section's heading on a calm page (History): the space above it separates it, so it needs no hairline or column note.
+struct PageHeading: View {
+    let title: String
+    var body: some View {
+        Text(title).font(T.Font.l3Bold).foregroundStyle(T.text).lineLimit(1).accessibilityAddTraits(.isHeader)
+    }
+}
+
 // MARK: Buttons and pills
 
 /// A 24-point icon button: glyph 12 (14 in the header and footer), radius 6, a 30-point hit area on touch.
@@ -1137,8 +1145,7 @@ enum RunwayState: Hashable {
 /// colour, a now line with a dot, and the forecast at the current pace as a dashed line to the reset with an end
 /// tick. Running out early: the dash stops at 100%, a red mark stands there and the rest is hatched red. Used up: a
 /// red line along 100% from when it was hit and red hatch to the reset. Stale: 45% opacity. No words are drawn inside
-/// the plot, where they would cover the line, the now marker or the forecast: History's "100%" and "50%" sit in a
-/// gutter left of it.
+/// the plot, where they would cover the line, the now marker or the forecast.
 struct Runway: View {
     /// The used line, oldest first.
     let points: [RunwayPoint]
@@ -1155,17 +1162,12 @@ struct Runway: View {
     var today: ClosedRange<Double>? = nil
     /// What VoiceOver hears when the drawing is used on its own (a `RunwayBlock` says it for the whole block).
     var accessibilityText: String? = nil
-    /// The drawing's height: 20 in the panel; the window's History draws 32.
-    var height: CGFloat = T.Runway.height
-    /// History only: the even pace (a dotted diagonal from 0 at the start to 100% at the reset), a 50% hairline, and
-    /// "100%" / "50%" in a gutter left of the plot (`T.Runway.scaleGutter` wide; the axis under it starts there too).
-    var evenPace = false
 
     private var used: Double { points.last?.used ?? 0 }
 
     var body: some View {
         Canvas { ctx, size in draw(&ctx, size) }
-            .frame(height: height)
+            .frame(height: T.Runway.height)
             .opacity(stale ? T.Opacity.stale : 1)
             .accessibilityElement()
             .accessibilityLabel(accessibilityText ?? "")
@@ -1174,9 +1176,7 @@ struct Runway: View {
 
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize) {
         let w = size.width, h = size.height
-        // The plot: right of History's scale gutter, else the whole width.
-        let x0: CGFloat = evenPace ? T.Runway.scaleGutter : 0
-        func x(_ f: Double) -> CGFloat { x0 + CGFloat(min(max(f, 0), 1)) * (w - x0) }
+        func x(_ f: Double) -> CGFloat { CGFloat(min(max(f, 0), 1)) * w }
         func y(_ p: Double) -> CGFloat { h - 1 - CGFloat(min(max(p, 0), 1)) * (h - T.Runway.topRoom - 1) }
         let top = y(1)
         func line(_ a: CGPoint, _ b: CGPoint, _ c: Color, _ width: CGFloat, dash: [CGFloat] = []) {
@@ -1190,34 +1190,20 @@ struct Runway: View {
         // The panel names the dotted line where it starts, so the height reads as the share used. The line there is
         // always low (a window starts near 0), so the word has the corner to itself, unless now is still in that corner
         // (just after a reset): then the word stands right of the now line and its dot, and the dotted line runs on
-        // either side of it. History has its gutter instead.
-        var capStart = x0
-        if !evenPace {
-            let text = ctx.resolve(Text("100%").font(T.Font.axis).foregroundColor(T.text3))
-            let s = text.measure(in: size)
-            let mid = max(top + 0.5, s.height / 2)
-            let clear = x(now) + T.Runway.dot + T.Runway.scaleGap
-            let labelX: CGFloat = x(now) - T.Runway.dot < s.width + T.Runway.scaleGap ? clear : 0
-            ctx.draw(text, in: CGRect(x: labelX, y: mid - s.height / 2, width: s.width, height: s.height))
-            if labelX > 0, labelX - T.Runway.scaleGap > 0 {
-                line(CGPoint(x: 0, y: top + 0.5), CGPoint(x: labelX - T.Runway.scaleGap, y: top + 0.5), T.text3, T.hairline,
-                     dash: T.Runway.capDash)
-            }
-            capStart = labelX + s.width + T.Runway.scaleGap
+        // either side of it.
+        let text = ctx.resolve(Text("100%").font(T.Font.axis).foregroundColor(T.text3))
+        let s = text.measure(in: size)
+        let mid = max(top + 0.5, s.height / 2)
+        let clear = x(now) + T.Runway.dot + T.Runway.scaleGap
+        let labelX: CGFloat = x(now) - T.Runway.dot < s.width + T.Runway.scaleGap ? clear : 0
+        ctx.draw(text, in: CGRect(x: labelX, y: mid - s.height / 2, width: s.width, height: s.height))
+        if labelX > 0, labelX - T.Runway.scaleGap > 0 {
+            line(CGPoint(x: 0, y: top + 0.5), CGPoint(x: labelX - T.Runway.scaleGap, y: top + 0.5), T.text3, T.hairline,
+                 dash: T.Runway.capDash)
         }
+        let capStart = labelX + s.width + T.Runway.scaleGap
         line(CGPoint(x: capStart, y: top + 0.5), CGPoint(x: w, y: top + 0.5), T.text3, T.hairline, dash: T.Runway.capDash)
-        line(CGPoint(x: x0, y: h - 0.5), CGPoint(x: w, y: h - 0.5), T.hairStrong, T.hairline)
-        if evenPace {
-            line(CGPoint(x: x0, y: y(0.5) + 0.5), CGPoint(x: w, y: y(0.5) + 0.5), T.hair, T.hairline)
-            line(CGPoint(x: x0, y: y(0)), CGPoint(x: w, y: top), T.text3, T.hairline, dash: T.Runway.capDash)
-            // In the gutter, right-aligned, each centred on its line (100% kept inside the top).
-            for (p, label) in [(1.0, "100%"), (0.5, "50%")] {
-                let text = ctx.resolve(Text(label).font(T.Font.axis).foregroundColor(T.text3))
-                let s = text.measure(in: size)
-                let mid = min(max(y(p) + 0.5, s.height / 2), h - s.height / 2)
-                ctx.draw(text, in: CGRect(x: x0 - T.Runway.scaleGap - s.width, y: mid - s.height / 2, width: s.width, height: s.height))
-            }
-        }
+        line(CGPoint(x: 0, y: h - 0.5), CGPoint(x: w, y: h - 0.5), T.hairStrong, T.hairline)
         for d in dayTicks where d > 0 && d < 1 {
             line(CGPoint(x: x(d), y: h - T.Runway.dayTick), CGPoint(x: x(d), y: h), T.hairStrong, T.hairline)
         }
