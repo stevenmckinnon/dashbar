@@ -15,11 +15,14 @@ mkdir -p "$OUT"
 # It can't draw native controls (the footer's gear menu shows a placeholder), so the video crops above the footer.
 # -panelTab is an argument default: the tab for this run only, never saved.
 export DASHBAR_SNAPSHOT_SCALE=4
-"$BIN" --snapshot "$OUT/overview.png" --demo --dark -panelTab overview
+# Clock times are drawn in the panel, so shoot it as if in the afternoon: no reset then falls after midnight.
+# TZ is any zone where it is afternoon now; left as it is when not given.
+[ -n "${SHOT_TZ:-}" ] && export TZ="$SHOT_TZ"
+DASHBAR_TAB=overview "$BIN" --snapshot "$OUT/overview.png" --demo --dark -panelTab overview
 DASHBAR_TAB=servers "$BIN" --snapshot "$OUT/servers.png" --demo --dark -panelTab servers
 DASHBAR_DEMO_TICKED=2 DASHBAR_TAB=cleanup "$BIN" --snapshot "$OUT/cleanup.png" --demo --dark -panelTab cleanup
-# The limits scene draws its runways itself; this render is where its words and numbers come from.
-DASHBAR_DEMO_RUNS_OUT=early DASHBAR_TAB=agents "$BIN" --snapshot "$OUT/usage-runs-out.png" --demo --dark -panelTab agents
+# The limits scene draws its limits itself; this render (Claude's 5-hour opened) is where its words and numbers come from.
+DASHBAR_DEMO_RUNS_OUT=early DASHBAR_USAGE_LIMIT="claude|5-hour" DASHBAR_TAB=agents "$BIN" --snapshot "$OUT/usage-runs-out.png" --demo --dark -panelTab agents
 DASHBAR_DEMO_PERMISSION=1 "$BIN" --snapshot "$OUT/island-perm.png" --demo --island permission --dark
 unset DASHBAR_SNAPSHOT_SCALE
 "$BIN" --snapshot "$OUT/menubar.png" --demo --menubar all --dark

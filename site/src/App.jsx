@@ -207,7 +207,7 @@ function Tour() {
         <div className="film">
           <video ref={video} src="/launch.mp4" poster="/launch-poster.jpg" preload="none" playsInline muted
             controls={started} width="1920" height="1080"
-            aria-label="Dashbar's 30-second launch film. The menu bar icon turns to a raised hand; the notch opens on a permission prompt and Allow once is pressed. Then the Overview panel with every session by project, the Claude and Codex plan limits drawn as runways to their reset, Claude’s running out early and Codex’s on course, idle dev servers, 7 GB of caches you can rebuild, and the Dashbar window's History page." />
+            aria-label="Dashbar's 30-second launch film. The menu bar icon turns to a raised hand; the notch opens on a permission prompt and Allow once is pressed. Then the Overview panel with every session by project, the Claude and Codex plan limits as bars, Claude’s opened to show it running out before its reset, idle dev servers, 7 GB of caches you can rebuild, and the Dashbar window's History page." />
           {!started && (
             <button className="film-play" type="button" onClick={play}>
               <Play size={18} strokeWidth={2.25} aria-hidden="true" />Play<span className="sr-only"> the 30-second film</span>
@@ -308,7 +308,7 @@ function WindowSection() {
         <p>{`${WINDOW.before} `}<kbd>{WINDOW.shortcut}</kbd>{WINDOW.after}</p>
       </div>
       <div className="window-demo">
-        <div role="img" aria-label="A short animation of the Dashbar window. It opens on Overview: one agent working, then a table of every workspace by state, with the plan limits and today's figures under it. Clicking storefront-web opens its page: Claude is working, three subagents running and one done, a CPU trace of the last two minutes, uptime 52 minutes, CPU 12%, memory 1.11 GB and energy 3.1 watts. Then its subagents arrive, its session at 34% context, its dev server on port 3000, and the processes behind the numbers.">
+        <div role="img" aria-label="A short animation of the Dashbar window. It opens on Overview: one agent working, then every workspace by state, one line each, with the plan limits as bars under them. Pointing at storefront-web shows its details, and clicking it opens its page: Claude is working, with three subagents running and one done, a dev server on port 3000, and what it is using now: CPU 12%, memory 1.1 GB and energy 3.1 watts. Pointing at the dev server shows its details and Stop.">
           <div aria-hidden="true"><WindowDemo key={run} dark={dark} /></div>
         </div>
         <div className="caption-row">

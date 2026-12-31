@@ -137,7 +137,7 @@ function Sidebar({ page, clock }: { page: number; clock: string }) {
       <div className="in-side-foot">
         <BrandMark />
         <b>Dashbar</b>
-        <span className="in-side-count">0.14.0</span>
+        <span className="in-side-count">0.18.2</span>
         <span className="in-iconbtn" data-lucide><Settings strokeWidth={1.6} /></span>
       </div>
     </aside>
