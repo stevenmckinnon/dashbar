@@ -453,34 +453,6 @@ extension UI.Instrument {
         /// Above a sidebar section's label.
         static let sectionTop: CGFloat = 16
         static let footerHeight: CGFloat = 44
-
-        // The Overview table
-        static let columnHeader: CGFloat = 22
-        static let columnGap: CGFloat = 8
-        static let agentColumn: CGFloat = 84
-        static let forColumn: CGFloat = 64
-        static let contextColumn: CGFloat = 64
-        static let subagentsColumn: CGFloat = 72
-        static let serverColumn: CGFloat = 64
-        static let cpuColumn: CGFloat = 52
-        static let memoryColumn: CGFloat = 72
-        static let energyColumn: CGFloat = 60
-        /// The least the Workspace column keeps before Energy, then CPU, give way.
-        static let workspaceMin: CGFloat = 180
-        /// The context column's small level line.
-        static let contextLine: CGFloat = 40
-        static let contextLineHeight: CGFloat = 2
-        /// A prompt under its row starts this far in, past the number and the glyph.
-        static let promptIndent: CGFloat = 42
-
-        // Under the table
-        /// Between the plan limits' columns, and between them and Today.
-        static let lowerGap: CGFloat = 24
-        static let todayWidth: CGFloat = 232
-        /// The narrowest a compact runway gets before Plan limits drops to one column.
-        static let runwayMin: CGFloat = 264
-        static let todayLine: CGFloat = 24
-
     }
 
     /// The window's workspace and History pages (the mock's window Spec): widths, heights and gaps only.
@@ -526,6 +498,10 @@ extension UI.Instrument {
         static let limitPercent: CGFloat = 40
         static let limitReset: CGFloat = 176
         static let limitName: CGFloat = 240
+        /// Overview: between its groups, a row with its session under the name, and the port column.
+        static let groupGap: CGFloat = 32
+        static let twoLineRow: CGFloat = 46
+        static let portColumn: CGFloat = 80
         static let limitChart: CGFloat = 64
         /// The range control: 22 tall, radius 6, a strong hairline.
         static let rangeHeight: CGFloat = 22

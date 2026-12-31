@@ -79,7 +79,7 @@ struct UsagePage: View {
                     if b.rows.isEmpty {
                         // Something to set up, wait for or fix: always in view, after the tool it is about.
                         HStack(alignment: .firstTextBaseline, spacing: T.Step.s16) {
-                            UsageLimitName(tool: b.tool, account: b.account, limit: nil)
+                            LimitName(tool: b.tool, account: b.account, limit: nil)
                             UsageLimitsArea(block: b, now: now, notesOnly: true)
                         }
                         .frame(minHeight: P.limitRow)
@@ -226,7 +226,7 @@ struct UsagePage: View {
 }
 
 /// "Claude  Work · 5-hour": the tool in primary, the rest quieter.
-private struct UsageLimitName: View {
+private struct LimitName: View {
     let tool: InstrumentTool
     let account: String?
     let limit: String?
@@ -241,8 +241,69 @@ private struct UsageLimitName: View {
     }
 }
 
-/// One plan limit in a line: its name, how much is used with where it is heading by the reset behind it, the percentage,
-/// and when it resets or runs out. A click opens the runway: how it was used, and the forecast in words.
+/// A plan limit in one line, on Usage and Overview: its name, how much is used with where it is heading by the reset
+/// behind it, the percentage, and when it resets or runs out.
+struct LimitLine: View {
+    let tool: InstrumentTool
+    let account: String?
+    let label: String
+    let limit: RateLimit
+    let model: RunwayModel?
+    let now: Date
+    /// The widest name on the page (`UsageNameWidth`): every bar starts after it.
+    let nameColumn: CGFloat
+    let isLit: Bool
+    var note: String? = nil
+
+    private var stale: Bool { model?.staleSince != nil }
+    private var percent: Int { Int(max(0, limit.usedPercent).rounded()) }
+
+    var body: some View {
+        let words = UsageRules.limitWords(limit, verdict: model?.verdict, now: now)
+        return HStack(spacing: T.Step.s16) {
+            LimitName(tool: tool, account: account, limit: label)
+                .frame(maxWidth: P.limitName, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
+                .background { GeometryReader { g in Color.clear.preference(key: UsageNameWidth.self, value: g.size.width) } }
+                .frame(width: nameColumn > 0 ? nameColumn : nil, alignment: .leading)
+            Canvas { ctx, size in draw(&ctx, size) }.frame(height: P.limitBar).opacity(stale ? T.Opacity.stale : 1)
+            Text("\(percent)%").foregroundStyle(T.text).frame(width: P.limitPercent, alignment: .trailing)
+            Text(words.text)
+                .foregroundStyle(words.tone == .problem ? T.red : words.tone == .attention ? T.amber : T.text2)
+                .frame(width: P.limitReset, alignment: .trailing)
+        }
+        .font(T.Font.l3).monospacedDigit().lineLimit(1)
+        .frame(height: P.limitRow)
+        .background {
+            RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
+                .fill(isLit ? T.fillHover : Color.clear)
+                .padding(.horizontal, -T.Row.hoverInset)
+        }
+        .contentShape(Rectangle())
+        .help([model.map { $0.verdictText }, LimitBar.sourceNote(limit), note]
+            .compactMap { $0 }.joined(separator: "\n"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(InstrumentSpeech.expand([tool.name, account, label, "\(percent)% used", model?.verdictLead, words.text]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
+    }
+
+    /// The track is the whole limit: solid to what is used, faint on to the reset's forecast (amber if it runs out).
+    private func draw(_ ctx: inout GraphicsContext, _ size: CGSize) {
+        func bar(_ f: Double, _ color: Color) {
+            guard f > 0 else { return }
+            ctx.fill(Path(CGRect(x: 0, y: 0, width: size.width * min(f, 1), height: size.height)), with: .color(color))
+        }
+        ctx.clip(to: Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2))
+        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(T.hair))
+        if let end = model?.forecastEnd {
+            bar(end.y, (model?.isRunningOut == true ? T.amber : tool.color).opacity(T.Opacity.forecast))
+        }
+        let used = limit.usedPercent
+        bar(LimitBar.shownFraction(used), used >= 100 ? T.red : tool.color)
+    }
+}
+
+/// One plan limit's line (`LimitLine`). A click opens the runway: how it was used, and the forecast in words.
 private struct UsageLimitLine: View {
     let block: UsageBlock
     let row: UsageLimitRow
@@ -252,10 +313,6 @@ private struct UsageLimitLine: View {
     let isSelected: Bool
     let toggle: () -> Void
     @State private var hover = false
-
-    private var name: UsageLimitName { UsageLimitName(tool: block.tool, account: block.account, limit: row.label) }
-    private var stale: Bool { row.model?.staleSince != nil }
-    private var percent: Int { Int(max(0, row.limit.usedPercent).rounded()) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -274,47 +331,8 @@ private struct UsageLimitLine: View {
     }
 
     private var line: some View {
-        let words = UsageRules.limitWords(row.limit, verdict: row.model?.verdict, now: now)
-        return HStack(spacing: T.Step.s16) {
-            name
-                .frame(maxWidth: P.limitName, alignment: .leading)
-                .fixedSize(horizontal: true, vertical: false)
-                .background { GeometryReader { g in Color.clear.preference(key: UsageNameWidth.self, value: g.size.width) } }
-                .frame(width: nameColumn > 0 ? nameColumn : nil, alignment: .leading)
-            Canvas { ctx, size in draw(&ctx, size) }.frame(height: P.limitBar).opacity(stale ? T.Opacity.stale : 1)
-            Text("\(percent)%").foregroundStyle(T.text).frame(width: P.limitPercent, alignment: .trailing)
-            Text(words.text)
-                .foregroundStyle(words.tone == .problem ? T.red : words.tone == .attention ? T.amber : T.text2)
-                .frame(width: P.limitReset, alignment: .trailing)
-        }
-        .font(T.Font.l3).monospacedDigit().lineLimit(1)
-        .frame(height: P.limitRow)
-        .background {
-            RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
-                .fill(hover || isSelected ? T.fillHover : Color.clear)
-                .padding(.horizontal, -T.Row.hoverInset)
-        }
-        .contentShape(Rectangle())
-        .help([row.model.map { $0.verdictText }, LimitBar.sourceNote(row.limit), block.badge == nil ? nil : InstrumentTag.experimental]
-            .compactMap { $0 }.joined(separator: "\n"))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(InstrumentSpeech.expand([block.tool.name, block.account, row.label, "\(percent)% used", row.model?.verdictLead, words.text]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
-    }
-
-    /// The track is the whole limit: solid to what is used, faint on to the reset's forecast (amber if it runs out).
-    private func draw(_ ctx: inout GraphicsContext, _ size: CGSize) {
-        func bar(_ f: Double, _ color: Color) {
-            guard f > 0 else { return }
-            ctx.fill(Path(CGRect(x: 0, y: 0, width: size.width * min(f, 1), height: size.height)), with: .color(color))
-        }
-        ctx.clip(to: Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2))
-        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(T.hair))
-        if let end = row.model?.forecastEnd {
-            bar(end.y, (row.model?.isRunningOut == true ? T.amber : block.tool.color).opacity(T.Opacity.forecast))
-        }
-        let used = row.limit.usedPercent
-        bar(LimitBar.shownFraction(used), used >= 100 ? T.red : block.tool.color)
+        LimitLine(tool: block.tool, account: block.account, label: row.label, limit: row.limit, model: row.model, now: now,
+                  nameColumn: nameColumn, isLit: hover || isSelected, note: block.badge == nil ? nil : InstrumentTag.experimental)
     }
 
     private func detail(_ m: RunwayModel) -> some View {

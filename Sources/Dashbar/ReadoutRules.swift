@@ -334,9 +334,11 @@ enum ReadoutRules {
         return i.paused ? paused(r, i, format: format) : r
     }
 
-    /// The window's Overview readout: the same states, worded for a page with room for a full sentence.
+    /// The window's Overview readout: the same states, worded for a page with room for a full sentence. No cells: the
+    /// list, the sidebar and Plan limits on the same page say those things.
     static func windowOverview(_ i: OverviewInput, now: Date, format: ReadoutFormat = .current) -> Readout {
-        let r = overviewLive(i, now: now, format: format, window: true)
+        var r = overviewLive(i, now: now, format: format, window: true)
+        r.cells = []
         return i.paused ? paused(r, i, format: format) : r
     }
 
@@ -445,15 +447,18 @@ enum ReadoutRules {
                 ?? Readout.Cell(label: "Server", value: "—")
             cells = [agentCell, waitingCell(waited), contextCell, serverCell]
             let host = i.host ?? "its session"
+            // The prompt under its row says where to answer, so with others at work the line is about them.
+            let n = workingCount(i)
+            let others = n == 0 ? nil : n == 1 ? "One other agent is working." : "\(Words.number(n, capitalized: true)) other agents are working."
             switch o.kind {
             case .permission(let action):
-                sentence = window ? .init(line1: "\(ws) wants to \(Words.lowerFirst(action)).", line2: "Answer here, or in \(host).")
+                sentence = window ? .init(line1: "\(ws) wants to \(Words.lowerFirst(action)).", line2: others ?? "Answer here, or in \(host).")
                                   : .init(line1: "\(ws) wants", line2: "to \(Words.lowerFirst(action)).")
             case .question:
-                sentence = window ? .init(line1: "\(ws) is waiting for input.", line2: "Answer it in \(host).")
+                sentence = window ? .init(line1: "\(ws) is waiting for input.", line2: others ?? "Answer it in \(host).")
                                   : .init(line1: "\(ws) asks", line2: "you a question.")
             case .needsPermission:
-                sentence = window ? .init(line1: "\(ws) needs your permission.", line2: "Answer it in \(host).")
+                sentence = window ? .init(line1: "\(ws) needs your permission.", line2: others ?? "Answer it in \(host).")
                                   : .init(line1: "\(ws) needs", line2: "your permission.")
             }
         } else {
@@ -462,18 +467,10 @@ enum ReadoutRules {
             sentence = .init(line1: line1, line2: "\(ws) has waited longest.")
             let questions = i.asks.filter { $0.kind == .question }.count
             let workspaces = Set(i.asks.map(\.workspace)).count
-            if window {
-                // Only prompts Dashbar can answer count as answerable here.
-                let here = i.asks.filter { if case .permission = $0.kind { return true }; return false }.count
-                cells = [Readout.Cell(label: "Oldest", value: o.agent, tool: o.tool), waitingCell(waited),
-                         Readout.Cell(label: "Answer here", value: "\(here)", note: "of \(i.asks.count)"),
-                         Readout.Cell(label: "Workspaces", value: "\(workspaces)")]
-            } else {
-                cells = [Readout.Cell(label: "Oldest waited", value: Words.waited(waited)),
-                         Readout.Cell(label: "Workspaces", value: "\(workspaces)"),
-                         Readout.Cell(label: "Permissions", value: "\(i.asks.count - questions)"),
-                         Readout.Cell(label: "Questions", value: "\(questions)")]
-            }
+            cells = [Readout.Cell(label: "Oldest waited", value: Words.waited(waited)),
+                     Readout.Cell(label: "Workspaces", value: "\(workspaces)"),
+                     Readout.Cell(label: "Permissions", value: "\(i.asks.count - questions)"),
+                     Readout.Cell(label: "Questions", value: "\(questions)")]
         }
         return Readout(sentence: sentence, figure: figure, cells: cells, band: band)
     }
@@ -1168,7 +1165,7 @@ extension ReadoutRules {
     }
 }
 
-// MARK: - The Dashbar window: its sidebar, table and Today column
+// MARK: - The Dashbar window: its sidebar and Overview's rows
 
 extension ReadoutRules {
     enum WindowWords {
@@ -1177,63 +1174,46 @@ extension ReadoutRules {
         static let noneRunning = "None running"
         static let noneMatch = "None match"
         static let planLimits = "Plan limits"
-        static let today = "Today"
         static let usageLink = "Usage ›"
-        static let historyLink = "History ›"
-        static let noAgent = "no agent"
-        /// The Overview table's column titles after "#" and the Workspace column.
-        static let agent = "Agent", forTime = "For", context = "Context", subagents = "Subagents", server = "Server"
-        static let cpu = "CPU", memory = "Memory", energy = "Energy"
+        /// A workspace with dev servers and no agent.
+        static let serverOnly = "Server only"
     }
 
-    /// The Overview table's Workspace column title, each number with what it counts: "6 workspaces · 7 sessions",
-    /// "1 workspace · 1 session".
-    static func windowTableHeading(workspaces: Int, sessions: Int) -> String {
-        "\(workspaces) \(workspaces == 1 ? "workspace" : "workspaces") · \(sessions) \(sessions == 1 ? "session" : "sessions")"
+    /// A row's second line: the lead session's title, then what must not be cut short (its account, its subagents).
+    static func windowCaption(title: String, subagentsRunning n: Int, account: String?) -> (text: String, tail: String?) {
+        let tail = [account, n > 0 ? "\(n) \(n == 1 ? "subagent" : "subagents")" : nil].compactMap { $0 }
+        return (title, tail.isEmpty ? nil : "· " + tail.joined(separator: " · "))
     }
 
-    /// Which of the window table's optional columns fit: Energy goes first, then CPU, so the Workspace column keeps at
-    /// least `minWorkspace` points. `fixed` is every other column's width with its gap; `cpu` and `energy` theirs.
-    static func windowColumns(content: Double, fixed: Double, cpu: Double, energy: Double,
-                              minWorkspace: Double) -> (cpu: Bool, energy: Bool) {
-        if content - fixed - cpu - energy >= minWorkspace { return (true, true) }
-        if content - fixed - cpu >= minWorkspace { return (true, false) }
-        return (false, false)
+    /// What a row adds while the pointer or the keyboard is on it: "Claude Sonnet · context 6% · CPU 2% · 610 MB". A
+    /// figure Dashbar doesn't have is left out. `what` is the agent, or a server's command; `cpu` is a share (0.02).
+    static func windowRowDetail(what: String?, context: Int?, others: String?, cpu: Double?, memory: UInt64?) -> String {
+        let who = [what?.replacingOccurrences(of: " · ", with: " "), others].compactMap { $0 }.joined(separator: " ")
+        return [who.isEmpty ? nil : who, context.map { "context \($0)%" }, cpu.map { "CPU \(UsageText.percent($0))%" },
+                memory.map { Fmt.bytes($0) }].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// The Agent column's second line: the app the lead agent runs in, or the workspace's other agents ("+ Codex, idle"
-    /// for one, "+ 2 idle" when they share a state, "+ 2 more" otherwise). Each other agent is (tool name, state word).
-    static func windowAgentNote(host: String?, others: [(tool: String, state: String)]) -> String? {
-        guard let first = others.first else { return host }
+    /// A context window that is filling up is said without pointing at the row: amber from 70%, red from 85%.
+    static func windowContextNote(_ fraction: Double?) -> (text: String, tone: UsageRules.LimitTone)? {
+        guard let f = fraction, ContextRing.level(f) != .fine else { return nil }
+        return ("context \(Int((f * 100).rounded()))%", ContextRing.level(f) == .filling ? .attention : .problem)
+    }
+
+    /// The workspace's agents beside the one its row leads with: "+ Codex, idle" for one, "+ 2 idle", or "+ 2 more" when
+    /// their states differ.
+    static func windowOthers(_ others: [(tool: String, state: String)]) -> String? {
+        guard let first = others.first else { return nil }
         if others.count == 1 { return "+ \(first.tool), \(first.state)" }
         if others.allSatisfy({ $0.state == first.state }) { return "+ \(others.count) \(first.state)" }
         return "+ \(others.count) more"
     }
 
-    /// An agent's state in the Agent column's note: "needs you", "working", "idle" (a recent finish is idle there).
+    /// An agent's state in `windowOthers`: "needs you", "working", "idle" (a recent finish is idle there).
     static func agentStateWord(_ s: OverviewInput.AgentState) -> String {
         switch s {
         case .needsYou: return "needs you"
         case .working: return "working"
         case .finished, .idle: return "idle"
-        }
-    }
-
-    /// The Subagents column: "3" with "running", and "+1 done" under it; nil when there are none either way.
-    static func windowSubagents(running: Int, done: Int) -> (value: String, unit: String, note: String?)? {
-        switch (running, done) {
-        case (0, 0): return nil
-        case (0, _): return ("\(done)", "done", nil)
-        default: return ("\(running)", "running", done > 0 ? "+\(done) done" : nil)
-        }
-    }
-
-    /// The Server column: one port to open, "12 ports" for more, or nothing.
-    static func windowServer(ports: [Int]) -> (port: Int?, text: String?) {
-        switch ports.count {
-        case 0: return (nil, nil)
-        case 1: return (ports[0], nil)
-        default: return (nil, "\(ports.count) ports")
         }
     }
 
@@ -1250,54 +1230,5 @@ extension ReadoutRules {
             guard let first = ports.first else { return "" }
             return ":\(first)" + (ports.count > 1 ? " +\(ports.count - 1)" : "")
         }
-    }
-
-    /// A compact runway's reset, for the window's two columns of plan limits: "resets in 2h 11m" within a day,
-    /// "resets Sun 12:31" after (the full "resets 16:43 · in 2h 11m" stays in the panel and on Usage). Empty stays empty
-    /// (the verdict already says when it resets).
-    static func compactReset(_ full: String, resetsAt: Date?, now: Date, format: ReadoutFormat = .current) -> String {
-        guard !full.isEmpty, let resetsAt else { return full }
-        let left = resetsAt.timeIntervalSince(now)
-        if left < 86400 { return "resets in \(Words.minutes(left))" }
-        return "resets \(format.dayAndTime(resetsAt))"
-    }
-
-    /// The window's Overview "Today" column.
-    struct TodayInput {
-        var tokens = 0
-        var sessions = 0
-        /// Nil leaves the line out (cost hidden in Settings).
-        var cost: Double? = nil
-        var subagentShare: Double? = nil
-        var servers = 0
-        var serverMemory: UInt64 = 0
-        /// Nil until the clean-up scan has measured.
-        var rebuildable: UInt64? = nil
-        /// The largest folder, named as the Clean-up tab names it ("Xcode") with its size.
-        var largest: (name: String, size: UInt64)? = nil
-    }
-
-    enum TodayLine: Equatable { case tokens, cost, subagents, servers, rebuildable }
-
-    /// One line each: tokens (with the sessions), the estimated cost, the subagents' share, the dev servers (with their
-    /// memory) and what can be rebuilt (with the largest). A figure not known yet is a dash, never a zero.
-    static func windowToday(_ t: TodayInput) -> [(line: TodayLine, cell: Readout.Cell)] {
-        var out: [(line: TodayLine, cell: Readout.Cell)] = []
-        let (v, u) = Words.splitUnit(Fmt.tokens(t.tokens))
-        out.append((.tokens, Readout.Cell(label: "Tokens", value: v, unit: u,
-                                         note: "\(t.sessions) \(t.sessions == 1 ? "session" : "sessions")")))
-        if let cost = t.cost { out.append((.cost, Readout.Cell(label: UsageRules.costLabel, value: UsageRules.estimate(cost)))) }
-        out.append((.subagents, t.subagentShare.map { Readout.Cell(label: "Subagents' share", value: "\(Int(($0 * 100).rounded()))", unit: "%") }
-                    ?? Readout.Cell(label: "Subagents' share", value: "—")))
-        out.append((.servers, Readout.Cell(label: "Servers ›", value: "\(t.servers)",
-                                          note: t.servers > 0 && t.serverMemory > 0 ? Fmt.bytes(t.serverMemory) : nil)))
-        if let r = t.rebuildable {
-            let (rv, ru) = Fmt.bytesSplit(r)
-            out.append((.rebuildable, Readout.Cell(label: "Rebuildable ›", value: r == 0 ? "0" : rv, unit: r == 0 ? "GB" : ru,
-                                                   note: r == 0 ? nil : t.largest.map { "\($0.name) \(Fmt.diskBytes($0.size))" })))
-        } else {
-            out.append((.rebuildable, Readout.Cell(label: "Rebuildable ›", value: "—")))
-        }
-        return out
     }
 }

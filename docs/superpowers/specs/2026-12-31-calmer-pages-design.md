@@ -48,6 +48,20 @@ Approved from its mockup on 31 December 2026. It answers: will a limit run out, 
 
 The menu bar panel's Usage tab is not changed.
 
+## Overview (the window's page)
+
+Approved from its mockup on 31 December 2026. It answers: does anything need me, and what is running?
+
+- **Top:** the sentence and its figure (with the countdown while a prompt waits). No row of stats, and no counts in the
+  toolbar, which said the same.
+- **Workspaces by state:** the panel's groups. A row is the name, its session, its port and how long. Agent, context, CPU and
+  memory show while the pointer or the keyboard is on it. A context window from 70% full shows without that.
+- **Quick actions** are the row's right-click menu; on a touch Mac they stay as buttons. No tool icons in the rows: the
+  sidebar has them, and the details name the tool.
+- **Prompts** are answered exactly as before, under their row.
+- **Plan limits:** each account's tightest limit, drawn as on Usage. A click opens Usage.
+- **Gone:** the table's columns and "Today", which Usage, Servers and Clean-up already say, with its setting.
+
 ## Approaches considered
 
 - **Cut and fold on the same page (chosen).** Everything worth keeping is one click or a hover away.
@@ -65,4 +79,4 @@ in the `UI.Instrument` tokens.
 2. The page (`HistoryView.swift`), then remove what only it used.
 3. README, agent notes and render flags; check light, dark, narrow, one tool, 7 days, a picked day and no limits.
 
-Usage is done. Overview, the workspace pages and the panel follow, each with its own mockup first.
+Usage and Overview are done. The workspace pages and the panel follow, each with its own mockup first.

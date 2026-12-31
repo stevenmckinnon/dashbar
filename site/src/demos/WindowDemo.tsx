@@ -1,15 +1,15 @@
 import { Braces, ChartColumn, CircleStop, Copy, Cpu, Folder, Globe, LayoutGrid, Package, PanelLeft, Pause, Pin, RotateCw, Search, Server, Settings, Sparkles, SquareTerminal } from 'lucide-react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Count, Stage, type Act } from '../stageshow/kit'
 import {
-  ActionPill, BrandMark, Chevron, Glyph, GroupHeading, Hairline, LevelLine, Readout, Row, RunwayBlock, Trace, TraceBand, TrafficLights,
-  tightUnit, type RunwaySpec, type Tool,
+  ActionPill, BrandMark, Glyph, GroupHeading, Hairline, LevelLine, Readout, Row, Trace, TraceBand, TrafficLights,
+  tightUnit, type Tool,
 } from './Instrument'
 import './window-demo.css'
 
 // The Dashbar window in its Instrument design: the sidebar (pages, then the running workspaces), the toolbar and the
-// page. It opens on Overview, one wide table of workspaces by state, with the plan limits and today's figures under it.
-// A click on storefront-web opens its page: the CPU trace draws in, the figures roll, its subagents and then the
+// page. It opens on Overview, the workspaces by state with the tightest plan limits under them. The pointer reaches
+// storefront-web and its row shows its details; a click opens its page: the CPU trace draws in, the figures roll, its subagents and then the
 // processes behind the numbers arrive. That last frame is also the poster.
 //
 // Every word is copied from the app's own demo data (`--snapshot --demo --app`, DASHBAR_APP_PAGE=overview and
@@ -20,6 +20,8 @@ type S = {
   page: number
   /** Seconds past 4:11 on the working agent's clock */
   tick: number
+  /** The pointer is on storefront-web's row, which shows its details */
+  lit: boolean
   /** The workspace page's trace and figures */
   drawn: boolean
   /** How many subagent lines, then process rows, have arrived */
@@ -27,8 +29,8 @@ type S = {
   procs: number
 }
 
-const initial: S = { page: 0, tick: 0, drawn: false, subs: 0, procs: 0 }
-const POSTER: S = { page: 1, tick: 1, drawn: true, subs: 4, procs: 6 }
+const initial: S = { page: 0, tick: 0, lit: false, drawn: false, subs: 0, procs: 0 }
+const POSTER: S = { page: 1, tick: 1, lit: false, drawn: true, subs: 4, procs: 6 }
 const REST = { wide: { x: 1000, y: 690 }, compact: { x: 380, y: 420 } }
 
 async function script(a: Act<S>) {
@@ -36,9 +38,10 @@ async function script(a: Act<S>) {
   await a.set({ tick: 1 })
   await a.wait(500)
   await a.move('ws-row')
-  await a.wait(200)
+  await a.set({ lit: true })
+  await a.wait(900)
   await a.click()
-  await a.set({ page: 1 })
+  await a.set({ page: 1, lit: false })
   await a.wait(350)
   await a.set({ drawn: true })
   await a.wait(1000)
@@ -73,7 +76,7 @@ export function WindowDemo({ dark = false }: { dark?: boolean }) {
               <div className="wd-main">
                 <Toolbar page={s.page} compact={compact} />
                 <div className="wd-body">
-                  <div className="wd-pane" data-on={s.page === 0 || undefined}><Overview clock={clock} compact={compact} /></div>
+                  <div className="wd-pane" data-on={s.page === 0 || undefined}><Overview clock={clock} lit={s.lit} /></div>
                   <div className="wd-pane" data-on={s.page === 1 || undefined}><Workspace s={s} clock={clock} compact={compact} /></div>
                 </div>
               </div>
@@ -154,7 +157,8 @@ function Toolbar({ page, compact }: { page: number; compact: boolean }) {
           <small>/Users/demo/Development/storefront-web · checkout-flow</small>
         </div>
       </div>
-      <span className="in-counts"><span data-tone="working">1 working</span></span>
+      {/* Overview's own sentence says it, so its toolbar doesn't */}
+      <span className="in-counts wd-counts" data-on={page === 1 || undefined}><span data-tone="working">1 working</span></span>
       <span className="in-iconbar">
         <span className="in-iconbtn" data-lucide><Pause fill="currentColor" strokeWidth={0} style={{ width: 18, height: 18 }} /></span>
         <span className="in-iconbtn" data-lucide><RotateCw strokeWidth={1.9} /></span>
@@ -166,165 +170,71 @@ function Toolbar({ page, compact }: { page: number; compact: boolean }) {
 
 /* ---------- Overview ---------- */
 
-/** A figure with its unit after a thin space, as the window's columns draw them; a percent sign sits tight ("34%"). */
-function Fig({ v, u }: { v: string; u?: string }) {
-  return <span className="wd-fig">{v}{u && <small>{tightUnit(u) ? '' : ' '}{u}</small>}</span>
-}
-const DASH = <span className="wd-dash">—</span>
-
-type OverviewRow = {
-  n: number; tool: Tool; name: string; inline?: string; agent: string; agentNote?: string; for: string
-  context?: number; server?: number; cpu: string; mem: string; energy: string
-}
-
-const IDLE: OverviewRow[] = [
-  { n: 2, tool: 'claude', name: 'billing-api', inline: 'Fix flaky invoice export test', agent: 'Claude · Opus', for: '38m', context: 12, server: 4000, cpu: '0.3', mem: '512', energy: '0.20' },
-  { n: 3, tool: 'claude', name: 'docs-site', inline: 'Write docs for the plugin API', agent: 'Claude · Sonnet', for: '1h 35m', context: 6, server: 5173, cpu: '2', mem: '610', energy: '0.60' },
-  { n: 4, tool: 'claude', name: 'notes-ios', inline: 'Migrate settings screen to SwiftUI', agent: 'Claude · Opus', for: '2h 50m', context: 20, cpu: '0.1', mem: '296', energy: '0.05' },
-  { n: 5, tool: 'server', name: 'ml-notebooks', inline: 'python jupyter-lab', agent: 'no agent', for: '—', cpu: '0.2', mem: '262', energy: '0.04' },
+/** An idle workspace on one line: its name, its session, its port and how long (`WindowOverviewRow`). */
+const IDLE: { name: string; session: string; port?: number; for?: string }[] = [
+  { name: 'billing-api', session: 'Fix flaky invoice export test', port: 4000, for: '38m' },
+  { name: 'docs-site', session: 'Write docs for the plugin API', port: 5173, for: '1h 35m' },
+  { name: 'notes-ios', session: 'Migrate settings screen to SwiftUI', for: '2h 50m' },
+  { name: 'ml-notebooks', session: 'Server only', port: 8888 },
 ]
 
-/** The columns after the Workspace column (`WindowColumns`): Agent 84, For 64, Context 64, Subagents 72, Server 64,
- *  CPU 52, Memory 72, Energy 60, each 8 after the one before. */
-function Columns({ agent, forTime, context, subagents, server, cpu, memory, energy }: Record<'agent' | 'forTime' | 'context' | 'subagents' | 'server' | 'cpu' | 'memory' | 'energy', ReactNode>) {
-  return (
-    <>
-      <span className="wd-c wd-c-agent">{agent}</span>
-      <span className="wd-c wd-c-for">{forTime}</span>
-      <span className="wd-c wd-c-ctx">{context}</span>
-      <span className="wd-c wd-c-sub">{subagents}</span>
-      <span className="wd-c wd-c-srv">{server}</span>
-      <span className="wd-c wd-c-cpu">{cpu}</span>
-      <span className="wd-c wd-c-mem">{memory}</span>
-      <span className="wd-c wd-c-nrg">{energy}</span>
-    </>
-  )
-}
+/** Each account's tightest limit (`LimitLine`): what is used, and where it is heading by the reset behind it. */
+const LIMITS: { tool: Tool; name: string; window: string; used: number; forecast: number; resets: string }[] = [
+  { tool: 'claude', name: 'Claude', window: '5-hour', used: 55, forecast: 98, resets: 'resets in 2h 11m' },
+  { tool: 'codex', name: 'Codex', window: 'Weekly', used: 34, forecast: 82, resets: 'resets Mon 17:12' },
+]
 
-function Overview({ clock, compact }: { clock: string; compact: boolean }) {
+function Overview({ clock, lit }: { clock: string; lit: boolean }) {
   return (
     <>
       <div className="wd-readout">
-        <Readout
-          line1="One agent working." line2="Nothing needs you."
-          figure={{ value: clock, caption: 'in storefront-web', tone: 'working' }}
-          cells={[
-            { label: 'Subagents', value: '3', unit: 'running' },
-            { label: 'Idle agents', value: '3' },
-            { label: 'Servers', value: '4' },
-            { label: 'Claude 5-hour', value: '55', unit: '%' },
-          ]}
-        />
+        <Readout line1="One agent working." line2="Nothing needs you." figure={{ value: clock, caption: 'in storefront-web', tone: 'working' }} />
       </div>
-      <div className="wd-page">
-        <div className="in-colhead wd-orow-cols">
-          <span className="wd-c-n">#</span>
-          <span className="wd-c-ws">5 workspaces · 4 sessions</span>
-          <Columns agent="Agent" forTime="For" context="Context" subagents="Subagents" server="Server" cpu="CPU" memory="Memory" energy="Energy" />
-        </div>
-        <div className="in-group">
-          <GroupHeading title="Working" count={1} tone="working" />
-          <div className="wd-orow" data-target="ws-row">
-            <span className="in-row-n">01</span>
-            <span className="in-row-glyph"><Glyph tool="claude" /></span>
-            <div className="wd-c-ws">
-              <div className="in-row-line"><span className="in-row-title">storefront-web</span><Chevron /></div>
-              <div className="in-row-caption"><span>Add Stripe checkout and webhooks</span><span className="in-plus">+3 subagents</span></div>
-            </div>
-            <Columns
-              agent={<><b>Claude · Sonnet</b><small>Terminal</small></>}
-              forTime={<span className="wd-fig">{clock}</span>}
-              context={<><Fig v="34" u="%" /><LevelLine fraction={0.34} width={40} /></>}
-              subagents={<><span className="wd-fig"><em>3</em><small> running</small></span><small>+1 done</small></>}
-              server={<span className="in-port">:3000</span>}
-              cpu={<Fig v="12" u="%" />} memory={<Fig v="1.1" u="GB" />} energy={<Fig v="3.1" u="W" />}
-            />
+      <div className="wd-page wd-groups">
+        <div>
+          <div className="wd-h" data-tone="working">Working</div>
+          <div className="wd-orow" data-two-line data-lit={lit || undefined} data-target="ws-row">
+            <div className="wd-o-words"><b>storefront-web</b><span>Add Stripe checkout and webhooks · 3 subagents</span></div>
+            <span className="wd-o-detail">Claude Sonnet · context 34% · CPU 12% · 1.1 GB</span>
+            <span className="wd-o-port">:3000</span>
+            <span className="wd-o-for">{clock}</span>
           </div>
         </div>
-        <div className="in-group">
-          <GroupHeading title="Idle" count={3} rule />
+        <div>
+          <div className="wd-h">Idle</div>
           {IDLE.map((r) => (
-            <div key={r.name} className="wd-orow" data-compact>
-              <span className="in-row-n">{String(r.n).padStart(2, '0')}</span>
-              <span className="in-row-glyph"><Glyph tool={r.tool} /></span>
-              <div className="wd-c-ws">
-                <div className="in-row-line"><span className="in-row-title">{r.name}</span><span className="in-row-inline">{r.inline}</span><Chevron /></div>
-              </div>
-              <Columns
-                agent={<b data-none={r.tool === 'server' || undefined}>{r.agent}</b>}
-                forTime={r.for === '—' ? DASH : <span className="wd-fig" data-quiet>{r.for}</span>}
-                context={r.context !== undefined ? <Fig v={String(r.context)} u="%" /> : DASH}
-                subagents={DASH}
-                server={r.server ? <span className="in-port">:{r.server}</span> : DASH}
-                cpu={<Fig v={r.cpu} u="%" />} memory={<Fig v={r.mem} u="MB" />} energy={<Fig v={r.energy} u="W" />}
-              />
+            <div key={r.name} className="wd-orow">
+              <div className="wd-o-words"><b>{r.name}</b><span>{r.session}</span></div>
+              <span className="wd-o-port">{r.port && `:${r.port}`}</span>
+              <span className="wd-o-for">{r.for}</span>
             </div>
           ))}
+          <div className="wd-also">Also running: Codex</div>
         </div>
-        <div className="wd-also">Also running: Codex</div>
-        <LowerBand compact={compact} />
+        <div>
+          <div className="wd-h">Plan limits<span>Usage ›</span></div>
+          <div className="wd-limits">
+            {LIMITS.map((l) => (
+              <div key={l.name} className="wd-limit" style={{ '--wd-tool': `var(--in-${l.tool})` } as CSSProperties}>
+                <span className="wd-l-name">{l.name}<small>{l.window}</small></span>
+                <span className="wd-l-bar"><i style={{ width: `${l.forecast}%` }} /><b style={{ width: `${l.used}%` }} /></span>
+                <span className="wd-l-used">{l.used}%</span>
+                <span className="wd-l-resets">{l.resets}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </>
-  )
-}
-
-/* Overview's plan limits (every window, two columns) and Today */
-
-const CLAUDE_5H: RunwaySpec = {
-  points: [[0, 0.01], [0.12, 0.16], [0.28, 0.22], [0.39, 0.43], [0.5, 0.54], [0.562, 0.55]],
-  now: 0.562, forecast: 0.98,
-}
-const CLAUDE_WEEKLY: RunwaySpec = {
-  points: [[0, 0], [0.04, 0], [0.089, 0.08], [0.187, 0.08], [0.23, 0.14], [0.273, 0.17], [0.328, 0.17], [0.371, 0.26], [0.403, 0.32], [0.485, 0.32], [0.501, 0.38]],
-  now: 0.501, forecast: 0.76, dayTicks: [0.129, 0.271, 0.414, 0.557, 0.701, 0.844, 0.987],
-}
-const CODEX_5H: RunwaySpec = {
-  points: [[0, 0.02], [0.1, 0.08], [0.2, 0.14], [0.28, 0.19], [0.322, 0.21]],
-  now: 0.322, forecast: 0.66,
-}
-const CODEX_WEEKLY: RunwaySpec = {
-  points: [[0, 0], [0.099, 0], [0.117, 0.14], [0.242, 0.14], [0.266, 0.31], [0.415, 0.34]],
-  now: 0.415, forecast: 0.82, dayTicks: [0, 1, 2, 3, 4, 5, 6].map((k) => 0.042 + k / 7),
-}
-
-const TODAY: [string, ReactNode][] = [
-  ['Tokens', <><Fig v="162" u="M" /><small>{'  '}6 sessions</small></>],
-  ['At API prices', <span className="wd-fig">≈ $59</span>],
-  ["Subagents' share", <Fig v="25" u="%" />],
-  ['Servers ›', <><span className="wd-fig">4</span><small>{'  '}980 MB</small></>],
-  ['Rebuildable ›', <><Fig v="7.0" u="GB" /><small>{'  '}Xcode 2.3 GB</small></>],
-]
-
-function LowerBand({ compact }: { compact: boolean }) {
-  // Two columns of runways (636 − 24) / 2 = 306 wide beside Today's 232; one column of 432 in the compact stage
-  const w = compact ? 432 : 306
-  // The app's verdict drops its middle words when the row can't hold them whole (`RunwayVerdict`'s ViewThatFits):
-  // a 306-wide column keeps only "On course", the compact stage's 432 has room for "· about 98% used at reset".
-  const rest = (words: string) => (compact ? words : '')
-  return (
-    <div className="wd-lower">
-      <div className="wd-limits">
-        <div className="wd-band-h"><b>Plan limits</b><span>Usage ›</span></div>
-        <div className="wd-runways">
-          <RunwayBlock tool="claude" name="Claude" window="5-hour" used={55} spec={CLAUDE_5H} width={w}
-            verdict={{ lead: 'On course', rest: rest(' · about 98% used at reset'), reset: 'resets in 2h 11m' }} />
-          <RunwayBlock tool="claude" name="Claude" window="Weekly" used={38} spec={CLAUDE_WEEKLY} width={w}
-            verdict={{ lead: 'On course', rest: rest(' · about 76% used at reset'), reset: 'resets Mon 02:48' }} />
-          <RunwayBlock tool="codex" name="Codex" window="5-hour" used={21} spec={CODEX_5H} width={w}
-            verdict={{ lead: 'On course', rest: rest(' · about 66% used at reset'), reset: 'resets in 3h 23m' }} />
-          <RunwayBlock tool="codex" name="Codex" window="Weekly" used={34} spec={CODEX_WEEKLY} width={w}
-            verdict={{ lead: 'On course', rest: rest(' · about 82% used at reset'), reset: 'resets Mon 17:12' }} />
-        </div>
-      </div>
-      <div className="wd-today">
-        <div className="wd-band-h"><b>Today</b><span>History ›</span></div>
-        {TODAY.map(([label, value]) => <div key={label} className="wd-today-line"><span>{label}</span><span>{value}</span></div>)}
-      </div>
-    </div>
   )
 }
 
 /* ---------- storefront-web's page ---------- */
+
+/** A figure with its unit after a thin space, as the sessions table draws them; a percent sign sits tight ("34%"). */
+function Fig({ v, u }: { v: string; u?: string }) {
+  return <span className="wd-fig">{v}{u && <small>{tightUnit(u) ? '' : ' '}{u}</small>}</span>
+}
 
 const N = 40   // samples: two minutes at the 3 s refresh, as Demo.swift fills them
 const CPU_TRACE = Array.from({ length: N }, (_, i) => 0.12 * (i === N - 1 ? 1 : 0.75 + 0.35 * Math.sin(i / 3) + (i % 9 === 4 ? 0.9 : 0)))

@@ -21,6 +21,10 @@ struct OverviewLimitRow: Identifiable {
     /// "Claude", "Codex": what the readout's cells call it.
     let toolName: String
     let limit: RateLimit?
+    /// "Work", "Personal": the account, when there is more than one.
+    var account: String? {
+        name.hasPrefix(toolName + " · ") ? String(name.dropFirst(toolName.count + 3)) : nil
+    }
     /// The plan history series its readings are kept under, when it has one.
     let series: PlanHistory.Series?
     var note: Note? = nil
@@ -140,17 +144,15 @@ private struct UsageLink: View {
     }
 }
 
-/// One account's runway, or its note. The Dashbar window's Overview draws its runways with it too.
+/// One account's runway, or its note. The Dashbar window's Overview draws its notes with it.
 struct OverviewLimitView: View {
     @EnvironmentObject var store: Store
     let row: OverviewLimitRow
     let now: Date
-    /// The window's narrower columns: the reset said shorter (`ReadoutRules.compactReset`).
-    var compact = false
 
     var body: some View {
         if let limit = row.limit {
-            if let m = row.runway(store, now: now).map({ shortened($0, limit) }) {
+            if let m = row.runway(store, now: now) {
                 RunwayBlock(title: RunwayTitle(tool: row.tool, name: row.name, window: PlanStrip.shortLabel(limit),
                                                usedPercent: Int(max(0, limit.usedPercent).rounded()), tone: tone(m)),
                             runway: Runway(points: m.points.map { RunwayPoint(elapsed: $0.x, used: $0.y) }, now: m.current.x,
@@ -167,13 +169,6 @@ struct OverviewLimitView: View {
         } else if let note = row.note {
             noteView(note)
         }
-    }
-
-    private func shortened(_ m: RunwayModel, _ limit: RateLimit) -> RunwayModel {
-        guard compact else { return m }
-        var m = m
-        m.resetText = ReadoutRules.compactReset(m.resetText, resetsAt: limit.resetsAt, now: now)
-        return m
     }
 
     private func tone(_ m: RunwayModel) -> RunwayTone {

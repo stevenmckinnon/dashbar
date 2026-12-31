@@ -290,20 +290,26 @@ import Testing
         r = ReadoutRules.windowOverview(three, now: now, format: fmt)
         #expect(lines(r) == ["Three agents need you.", "billing-api has waited longest."])
         #expect(r.figure.caption == "left on the oldest, in billing-api" && r.figure.emphasis == "billing-api")
-        #expect(cells(r) == ["Oldest=Claude · Opus", "Waiting=34s", "Answer here=2 (of 3)", "Workspaces=2"])
         #expect(ReadoutRules.headerCounts(three, showsIdle: false).map(\.text) == ["3 need you"])
 
         let working = OverviewInput(agents: workingAgents, subagentsRunning: 3, servers: 4, limits: limits)
         r = ReadoutRules.windowOverview(working, now: now, format: fmt)
         #expect(lines(r) == ["Two agents working.", "Nothing needs you."])
-        #expect(cells(r) == ["Subagents=3 running", "Idle agents=3", "Servers=4", "Claude 5-hour=55 %"])
+        #expect(cells(r).isEmpty)   // the list, the sidebar and Plan limits say it
+
+        // One waiting while others work: the second line is about them, since the prompt says where to answer.
+        i.agents = workingAgents
+        r = ReadoutRules.windowOverview(i, now: now, format: fmt)
+        #expect(lines(r) == ["billing-api is waiting for input.", "Two other agents are working."])
+        i.agents = [agent("w", "storefront-web", .working, 60)]
+        r = ReadoutRules.windowOverview(i, now: now, format: fmt)
+        #expect(lines(r)[1] == "One other agent is working.")
 
         let quiet = OverviewInput(agents: [agent("a", "docs-site", .idle, 600)], servers: 4, limits: limits, tokensToday: 162_000_000)
         r = ReadoutRules.windowOverview(quiet, now: now, format: fmt)
         #expect(lines(r) == ["All quiet.", "Every agent is idle."])
         // As the panel's quiet figure: the time since the last agent finished, never a bare "0 working".
         #expect(r.figure.value == "10:00" && r.figure.caption == "since docs-site finished" && r.figure.emphasis == "docs-site")
-        #expect(cells(r) == ["Claude 5-hour=55 %", "Codex Weekly=34 %", "Servers=4", "Tokens today=162 M"])
         r = ReadoutRules.windowOverview(OverviewInput(tokensToday: 162_000_000), now: now, format: fmt)
         #expect(lines(r) == ["No agents running.", "They show here when one starts."])
     }
@@ -312,16 +318,12 @@ import Testing
     @Test func aPermissionWithoutTheHookIsAnsweredInTheSession() {
         let ask = Ask(id: "q:s", sessionID: "s", workspace: "billing-api", kind: .needsPermission, agent: "Claude · Opus", tool: "claude",
                       asked: ago(40), expires: nil)
-        var i = OverviewInput(agents: [agent("s", "billing-api", .needsYou, 40)], asks: [ask], host: "Terminal")
+        let i = OverviewInput(agents: [agent("s", "billing-api", .needsYou, 40)], asks: [ask], host: "Terminal")
         var r = ReadoutRules.overview(i, now: now, format: fmt)
         #expect(lines(r) == ["billing-api needs", "your permission."])
         #expect(r.band == nil)   // no countdown: Dashbar doesn't hold the prompt
         r = ReadoutRules.windowOverview(i, now: now, format: fmt)
         #expect(lines(r) == ["billing-api needs your permission.", "Answer it in Terminal."])
-        // Only prompts Dashbar can answer count as answerable here.
-        i.asks = [ask, permission("p", session: "t", "storefront-web", waited: 20, wait: 60)]
-        r = ReadoutRules.windowOverview(i, now: now, format: fmt)
-        #expect(cells(r).contains("Answer here=1 (of 2)"))
     }
 
     // MARK: Usage

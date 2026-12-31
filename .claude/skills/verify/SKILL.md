@@ -35,6 +35,7 @@ DASHBAR_DEMO_QUIET=1 Dashbar --snapshot out.png --demo     # a quiet moment: all
 DASHBAR_DEMO_QUIET=long Dashbar --snapshot out.png --demo  # the same, with every agent idle 30m or more (nothing under Just finished)
 DASHBAR_DEMO_IDLE=1 DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Codex unused today: its Usage block folds to its heading
 DASHBAR_DEMO_SHARE=over DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Claude's Weekly past today's share
+DASHBAR_OVERVIEW_ROW=docs-site DASHBAR_APP_PAGE=overview Dashbar --snapshot out.png --demo --app  # the window's Overview with that workspace's row as if pointed at
 DASHBAR_USAGE_RANGE=7d DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # the Usage range: today, 7d or 14d (in memory only)
 DASHBAR_USAGE_OPEN=claude DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # that block's Today row opened (claude, codex, google, opencode, copilot)
 DASHBAR_APP_PAGE=agents DASHBAR_USAGE_LIMIT="claude|Weekly" DASHBAR_USAGE_TOOLS=1 Dashbar --snapshot out.png --demo --app  # the window's Usage page with that limit's forecast open, and each tool's figures
@@ -68,7 +69,7 @@ DASHBAR_APP_PAGE=history DASHBAR_HISTORY_DAY=3 DASHBAR_HISTORY_DAYS=1 Dashbar --
 DASHBAR_APP_WIDTH=980 Dashbar --snapshot out.png --demo --app  # the window at its narrowest (1,100 by default)
 DASHBAR_DEMO_ACCOUNTS=2 Dashbar --snapshot out.png --demo   # two Claude Code accounts, labelled
 DASHBAR_DEMO_STATUSLINE=1 Dashbar --snapshot out.png --demo # Claude plan limits read from the status line
-DASHBAR_DEMO_WORST=1 DASHBAR_DEMO_PERMISSION=1 Dashbar --snapshot out.png --demo --hosted  # worst case: 10 sessions, a server on 12 ports, a long command, 4 prompts
+DASHBAR_DEMO_WORST=1 DASHBAR_DEMO_PERMISSION=1 Dashbar --snapshot out.png --demo --hosted  # worst case: 10 sessions, 2 context windows filling up, a server on 12 ports, a long command, 4 prompts
 DASHBAR_ISLAND_HEIGHT=1000 DASHBAR_DEMO_WORST=1 DASHBAR_DEMO_PERMISSION=1 Dashbar --snapshot out.png --demo --island list  # a tall island, uncropped
 DASHBAR_SNAPSHOT_SCALE=4 Dashbar --snapshot out.png --demo --dark   # offline panel (and --island) at 4x, sharp enough to scale up in video; not --hosted
 Dashbar --snapshot x --demo --app --onscreen   # the window on screen for 8s (prints its number) for `screencapture -o -l`, which draws Liquid Glass and the sidebar's icons (the offline --app render garbles them: use this for published pictures)

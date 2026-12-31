@@ -390,9 +390,9 @@ struct WeightedColumns: Layout {
 /// Every readout drawn from its rules' `Readout` (`ReadoutRules`): the one wrapper the panel's five tabs and the window's
 /// pages use. The figure's emphasised lead, the tone and the cells are mapped once here.
 struct RulesReadout<Band: View>: View {
-    /// What a cell's note becomes: appended to the value (the panel's narrow cells), the value's quiet unit (the window's
-    /// Overview), its own tertiary text after the unit (the window's other pages), or left out.
-    enum Notes { case appended, unit, separate, dropped }
+    /// What a cell's note becomes: appended to the value (the panel's narrow cells), its own tertiary text after the unit
+    /// (the window's pages), or left out.
+    enum Notes { case appended, separate, dropped }
 
     let readout: Readout
     /// The trace's start tag, and what VoiceOver hears for it.
@@ -451,7 +451,6 @@ struct RulesReadout<Band: View>: View {
                                    color: c.isLink ? T.link : nil, spokenLabel: c.spokenLabel)
             switch notes {
             case .appended: if let n = c.note { cell.value += " " + n }
-            case .unit: if c.unit == nil, let n = c.note { cell.unit = n } else { cell.note = c.note }
             case .separate: cell.note = c.note
             case .dropped: break
             }
@@ -707,11 +706,12 @@ struct GroupHeading: View {
     }
 }
 
-/// A section's heading on a calm page (History): the space above it separates it, so it needs no hairline or column note.
+/// A section's heading on a calm page: the space above it separates it, so it needs no hairline or column note.
 struct PageHeading: View {
     let title: String
+    var color: Color = T.text
     var body: some View {
-        Text(title).font(T.Font.l3Bold).foregroundStyle(T.text).lineLimit(1).accessibilityAddTraits(.isHeader)
+        Text(title).font(T.Font.l3Bold).foregroundStyle(color).lineLimit(1).accessibilityAddTraits(.isHeader)
     }
 }
 

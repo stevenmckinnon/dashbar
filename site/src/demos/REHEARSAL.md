@@ -100,13 +100,14 @@ Updated for the app as of the permission prompts, cost and History work: the age
 - **Story, as before:** opens on Overview, the cursor clicks storefront-web, its page fills in (the CPU trace draws,
   the figures roll), then its subagents and the processes behind the numbers arrive (poster). Now on the real window at
   the app's points (1160 × 760, the stage's size): sidebar (Filter, the six pages with their counts, Workspaces), toolbar,
-  Overview's table by state with the plan limits and Today under it, and the workspace page (readout with its trace,
+  Overview (the workspaces by state, storefront-web's details while the pointer is on it, the tightest plan limits), and the workspace page (readout with its trace,
   action row, sessions with subagents, dev server, Recent, Clean-up, Processes). Every word is copied from
   `--snapshot --demo --app` renders of `overview` and `storefront-web` at `DASHBAR_APP_WIDTH=1160`.
 - **Shared layer:** a "Window" section at the end of `instrument.css` and `Instrument.tsx` (sidebar, toolbar, trace
   band, column header, action pill, level line, brand mark, traffic lights). It no longer uses the legacy card parts.
 - **Compact** (below 560): a 480-wide window with the sidebar collapsed (the lights over the toolbar, as the app draws
-  it), the tables kept to the name and For columns, the lower bands in one column. The app has no window this narrow.
+  it), Overview's rows without their hover details, the workspace page's table kept to the name and For columns and its
+  lower band in one column. The app has no window this narrow.
 - Checked in headless Chrome: side-by-sides with the app renders at the same scale, light and dark, for both pages; the
   page at 390, 905, 1000, 1180 and 1280 with no horizontal overflow; Replay restarts; reduced motion shows the poster.
   The film gate was not run.

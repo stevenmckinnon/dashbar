@@ -421,15 +421,22 @@ struct LooseServers: View {
     @ObservedObject private var settings = AppSettings.shared
     let query: String
     var rule = true
+    /// The window's Overview: a plain heading, and rows without the panel's number and glyph columns.
+    var calm = false
 
     var body: some View {
         let groups = self.groups
         if settings.showServers || !query.isEmpty, !groups.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                GroupHeading(title: "Outside projects", count: groups.count, column: "memory", rule: rule)
-                ForEach(groups, id: \.first!.id) { LooseServerRow(listeners: $0) }
+                if calm {
+                    PageHeading(title: "Outside projects").padding(.bottom, T.Step.s8)
+                } else {
+                    GroupHeading(title: "Outside projects", count: groups.count, column: "memory", rule: rule)
+                }
+                ForEach(groups, id: \.first!.id) { LooseServerRow(listeners: $0, glyph: calm ? .none : .tool(.server)) }
+                    .padding(.leading, calm ? -(T.Row.number + T.Row.glyph) : 0)
             }
-            .padding(.bottom, T.Group.bottom)
+            .padding(.bottom, calm ? 0 : T.Group.bottom)
         }
     }
 
@@ -452,12 +459,13 @@ struct LooseServers: View {
 private struct LooseServerRow: View {
     @EnvironmentObject var store: Store
     let listeners: [Listener]
+    var glyph: RowGlyph = .tool(.server)
     @State private var confirm = false
 
     var body: some View {
         let l = listeners[0]
         let ports = OverviewRules.shownPorts(listeners.map(\.port))
-        InstrumentRow(glyph: .tool(.server), title: l.title, inline: l.isDocker ? nil : l.hint,
+        InstrumentRow(glyph: glyph, title: l.title, inline: l.isDocker ? nil : l.hint,
                       inlineLinks: AnyView(HStack(spacing: 0) {
                           ForEach(ports.shown, id: \.self) { p in PortLink(port: p) { Launcher.browse(port: p) } }
                           if ports.more > 0 { Text(verbatim: "+\(ports.more)").font(T.Font.l2).foregroundStyle(T.text3) }
