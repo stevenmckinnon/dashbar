@@ -73,18 +73,14 @@
                       .in-side-count [data-mono], .in-side-dot green) and .in-side-head ("Workspaces 5", 16 above) ·
                       .in-side-foot (44, hairline above: .in-brandmark, "Dashbar", version, gear).
    .in-toolbar        52 tall, 24 margin, hairline under: .in-iconbtn (sidebar), .in-toolbar-title (b 15 semibold, small
-                      l1 mono path), then .in-counts and .in-iconbar as the panel's header.
+                      l1 mono path), then .in-iconbar as the panel's header.
    .in-band           A readout's trace band inside .in-readout: .in-band-tags ("CPU, 2 min ago" … "now"), then .in-trace.
    .in-trace          A small line drawing (<Trace>): .in-trace-line, .in-trace-dot; [data-drawn="false"] draws it in.
-   .in-cell-note      Words after a cell's value ("since 13:56", "peak 24%"), l2 secondary, 8 after it.
-   .in-colhead        A table's column header, 22 tall, l1 tertiary, hairlines above and below.
-   .in-action         The workspace page's action pill: 12 pt glyph and an l2 word, secondary; [data-link] blue.
-   .in-level          A level line (2 tall track; [data-thin] a 1 pt hairline track) with an <i> fill.
+   .in-action         The workspace page's action pill: an l2 word, secondary.
 
    FEATURE PARTS (the "Feature parts" section at the end of this file; React parts at the end of Instrument.tsx)
                       The System tab's CPU band is the Window section's <TraceBand> (with range 0…100), its metric
-                      drawings <Trace className="in-metric-viz"> and <ShareLine> (the System tab's own level line,
-                      a different part from the window's .in-level).
+                      drawings <Trace className="in-metric-viz"> and <ShareLine> (the System tab's own level line).
    .in-band[data-ruler]  The Window section's .in-band holding <CountdownRuler> (a prompt's 60 s): .in-band-tags "asked" …
                       "then in the session", and .in-band-now (amber, semibold) riding the playhead.
    .in-spacer         A flexible gap in a row of pills (flex 1).
@@ -556,7 +552,7 @@
 
 /* ============================================================================================================
    Window: the Dashbar window's shell and page parts (UI.Instrument.Window and .Page). React parts at the end of
-   Instrument.tsx (TrafficLights, BrandMark, Trace, TraceBand, ActionPill, LevelLine).
+   Instrument.tsx (TrafficLights, BrandMark, Trace, TraceBand, ActionPill).
    ============================================================================================================ */
 
 /* Window.sidebar: one step off the page surface */
@@ -692,24 +688,10 @@
 .in-trace-dot { fill: var(--in-text); transition: opacity 0.3s ease 0.9s; }
 .in-trace[data-drawn="false"] .in-trace-line { stroke-dashoffset: 1; transition: none; }
 .in-trace[data-drawn="false"] .in-trace-dot { opacity: 0; transition: none; }
-.in-cell-note { margin-left: 8px; font-size: var(--in-l2); color: var(--in-text2); overflow: hidden; text-overflow: ellipsis; }
-
-/* ---------- Tables: the column header (22, l1 tertiary, hairlines above and below) ---------- */
-.in-colhead {
-  height: 22px;
-  display: flex;
-  align-items: center;
-  font-size: var(--in-l1);
-  color: var(--in-text3);
-  white-space: nowrap;
-  box-shadow: inset 0 1px 0 var(--in-hair), inset 0 -1px 0 var(--in-hair);
-}
-
-/* ---------- The workspace page's action pills (24 tall, 8 inside, 12 pt glyph) ---------- */
+/* ---------- The workspace page's action pills (24 tall, 8 inside, words only) ---------- */
 .in-action {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   height: 24px;
   padding: 0 8px;
   border-radius: 999px;
@@ -717,14 +699,6 @@
   color: var(--in-text2);
   white-space: nowrap;
 }
-.in-action svg { flex: none; width: 14px; height: 14px; }
-.in-action[data-link] { color: var(--in-link); }
-
-/* ---------- Level lines ---------- */
-.in-level { position: relative; display: block; flex: none; height: 2px; border-radius: 1px; background: var(--in-hair-strong); }
-.in-level i { position: absolute; left: 0; top: 0; height: 2px; border-radius: 1px; background: var(--in-text2); }
-.in-level[data-thin] { height: 1px; }
-.in-level[data-thin] i { top: -0.5px; }
 
 /* ============================================================================================================
    Feature parts: the pieces the feature demos need beyond the hero's (documented at the top under FEATURE PARTS).

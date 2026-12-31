@@ -40,8 +40,6 @@
     transition: opacity 0.2s ease;
   }
   .wd-titles .in-toolbar-title[data-on] { opacity: 1; transition: opacity 0.3s ease 0.05s; }
-  .wd-counts { opacity: 0; transition: opacity 0.2s ease; }
-  .wd-counts[data-on] { opacity: 1; }
   .wd-toolbar-lights { flex: none; width: 64px; margin-left: -4px; }
 
   .wd-body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
@@ -63,18 +61,6 @@
   /* The readout keeps the panel's 16 gutter; 8 more puts it on the page's 24 margin, as `windowReadout()` does */
   .wd-readout { padding: 0 8px; }
   .wd-page { padding: 0 24px; }
-
-  /* Figures in the tables: f1 with tabular digits, the unit l2 tertiary after a thin space */
-  .wd-fig {
-    height: 18px;
-    display: flex;
-    align-items: center;
-    font-size: var(--in-f1);
-    font-variant-numeric: tabular-nums;
-    color: var(--in-text);
-    white-space: pre;
-  }
-  .wd-fig small { font-size: var(--in-l2); color: var(--in-text3); }
 
   /* ---------- Overview: groups 32 apart; a row is words · details (on hover) · port 80 · time 64, 16 apart ---------- */
   .wd-groups { padding-top: 12px; display: flex; flex-direction: column; gap: 32px; }
@@ -141,108 +127,35 @@
   .wd-l-used, .wd-l-resets { text-align: right; }
   .wd-l-resets { color: var(--in-text2); }
 
-  /* ---------- A workspace's page ---------- */
-  /* The action row, 36 tall, 24 under the readout's hairline to its pills; the first word on the page's edge */
-  .wd-actions { height: 36px; margin: 18px -8px 0; display: flex; align-items: center; gap: 2px; }
-  .wd-stop { margin-left: auto; }
+  /* ---------- A workspace's page: the actions, words only on the page's edge, then groups as Overview's ---------- */
+  .wd-actions { margin: 0 -8px; display: flex; align-items: center; gap: 2px; }
+  .wd-ws { padding-top: 24px; }
+  .wd-orow b.wd-session { font-weight: 500; }
+  .wd-o-words .wd-link { color: var(--in-link); font-variant-numeric: tabular-nums; }
+  .wd-o-act { margin-left: -2px; }
 
-  /* Sessions: # (number and glyph) · Session · Agent 168 · Context 64 · For 64 */
-  .wd-srow { display: flex; align-items: flex-start; }
-  .in-colhead.wd-srow { align-items: center; }
-  .wd-s-n { flex: none; width: 42px; }
-  .wd-s-title { flex: 1; min-width: 0; }
-  .wd-s-agent {
-    flex: none;
-    width: 168px;
-    margin-left: 8px;
-    display: flex;
-    flex-direction: column;
-    white-space: nowrap;
-  }
-  .wd-s-ctx, .wd-s-for { flex: none; width: 64px; display: flex; flex-direction: column; align-items: flex-end; }
-  .wd-session { padding: 4px 0; }
-  .wd-session .wd-s-agent b { height: 18px; line-height: 18px; font-size: var(--in-l2); color: var(--in-text2); }
-  .wd-session .wd-s-agent small { height: 15px; line-height: 15px; font-size: var(--in-l2); color: var(--in-text3); }
-  .wd-session .wd-s-ctx .in-level { margin-top: 2px; }
-  .wd-session .wd-s-num { width: 24px; }
-
-  /* A subagent under its session: on a tree line, a square (green running, grey done), its task; type, model and
-     tokens over the Agent and Context columns; how long it has run */
-  .wd-sub { height: 24px; align-items: center; font-size: var(--in-l2); }
-  .wd-sub .wd-s-title {
-    position: relative;
-    align-self: stretch;
+  /* A subagent under its session: a green square, its task, how long it has run; the finished ones folded */
+  .wd-sub {
+    height: 30px;
+    padding-left: 16px;
     display: flex;
     align-items: center;
     gap: 8px;
-    padding-left: 15px;
-    color: var(--in-text);
+    font-size: var(--in-l3);
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
-  .wd-sub .wd-s-title::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 1px; background: var(--in-hair); }
-  .wd-sub .wd-s-title i { flex: none; width: 5px; height: 5px; border-radius: 1px; background: var(--in-green); }
-  .wd-s-detail {
-    flex: none;
-    width: 232px;
-    margin-left: 8px;
-    color: var(--in-text2);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .wd-s-detail small { font-size: inherit; color: var(--in-text3); }
-  .wd-sub .wd-s-for { color: var(--in-text2); font-variant-numeric: tabular-nums; }
-  .wd-sub[data-done] .wd-s-title,
-  .wd-sub[data-done] .wd-s-for { color: var(--in-text3); }
-  .wd-sub[data-done] .wd-s-title i { background: var(--in-text3); }
+  .wd-sub i { flex: none; width: 5px; height: 5px; border-radius: 1px; background: var(--in-green); }
+  .wd-sub span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .wd-sub small { font-size: inherit; font-variant-numeric: tabular-nums; color: var(--in-text2); }
+  .wd-fold { height: 30px; display: flex; align-items: center; gap: 8px; font-size: var(--in-l3); color: var(--in-text2); }
 
-  /* The lower band: dev server, recent and clean-up beside the processes, 24 apart, 12 under a hairline */
-  .wd-ws-lower { display: flex; gap: 24px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--in-hair); }
-  .wd-ws-left, .wd-ws-right { flex: 1 1 0; min-width: 0; }
-  .wd-recent { height: 24px; display: flex; align-items: center; gap: 8px; }
-  .wd-recent span { flex: 1; font-size: var(--in-l3); color: var(--in-text2); }
-  .wd-recent b { min-width: 128px; text-align: right; font-size: var(--in-f1); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .wd-folder { color: var(--in-text2); }
-  .wd-recent .in-trace { overflow: hidden; }   /* the app's Canvas clips the end dot at the edge */
-  .wd-folder svg { width: 13px; height: 13px; }
-  .wd-cleanup-note {
-    padding: 4px 0;
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    font-size: var(--in-l2);
-    line-height: var(--in-l2-line);
-    color: var(--in-text3);
-  }
-  .wd-cleanup-note > span:first-child { flex: 1; }
-  .wd-cleanup-note .in-pill { color: var(--in-text); }
+  /* CPU, memory and energy: a label, a figure and its trace, three across, 24 apart */
+  .wd-using { margin: 8px 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+  .wd-using > div { display: flex; flex-direction: column; gap: 2px; }
+  .wd-using small { font-size: var(--in-l2); line-height: 14px; color: var(--in-text2); }
+  .wd-using b { font-size: 17px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: pre; }
 
-  .wd-proc-head {
-    height: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    font-size: var(--in-l1);
-    color: var(--in-text3);
-    box-shadow: inset 0 -1px 0 var(--in-hair);
-  }
-  .wd-proc-head span:nth-child(2) { width: 56px; text-align: right; }
-  .wd-proc-head span:nth-child(3) { width: 72px; text-align: right; }
-  .wd-proc { height: 24px; display: flex; align-items: center; font-size: var(--in-f1); font-variant-numeric: tabular-nums; color: var(--in-text2); }
-  /* A hairline of its own between rows, as the app stacks them (24 + 1) */
-  .wd-proc + .wd-proc { height: 25px; border-top: 1px solid var(--in-hair); }
-  .wd-proc > span:first-child { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
-  .wd-proc b { font-family: var(--in-mono-font); font-size: var(--in-l2); font-weight: 400; color: var(--in-text); }
-  .wd-proc small { font-size: var(--in-l1); color: var(--in-text3); }
-  .wd-proc > span:nth-child(3) { width: 56px; text-align: right; }
-  .wd-proc > span:nth-child(4) { width: 72px; text-align: right; }
-
-  .wd-foot-note { margin: 12px 0 0; font-size: var(--in-l2); line-height: var(--in-l2-line); color: var(--in-text3); }
-
-  /* Arrivals: subagent lines, then process rows */
+  /* Arrivals: subagent lines */
   .wd-arrive {
     opacity: 0;
     transform: translateY(6px);
@@ -251,22 +164,14 @@
   .wd-arrive[data-show] { opacity: 1; transform: none; }
 
   /* ---------- Compact: the window without its sidebar (the lights over the toolbar, as the app draws it collapsed),
-     its rows kept to what fits, the workspace page's lower band in one column ---------- */
+     its rows kept to what fits ---------- */
   .wd-window[data-layout="compact"] {
-    .in-toolbar .in-counts,
-    .wd-o-detail,
-    .wd-wide-only,
-    .in-cell-note,
-    .wd-s-agent,
-    .wd-s-ctx,
-    .wd-s-detail { display: none; }
-    .wd-ws-lower { flex-direction: column; gap: 0; }
+    .wd-o-detail { display: none; }
     .wd-o-port { width: 40px; }
     .wd-limits { grid-template-columns: max-content minmax(0, 1fr) 40px max-content; }
-    .wd-ws-right { padding-top: 12px; }
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wd .wd-pane, .wd .wd-arrive, .wd .in-toolbar-title, .wd .wd-counts { transition: none; }
+  .wd .wd-pane, .wd .wd-arrive, .wd .in-toolbar-title { transition: none; }
 }

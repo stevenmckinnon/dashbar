@@ -291,7 +291,7 @@ export const PANEL_TABS = ['Overview', 'Usage', 'Servers', 'System', 'Clean-up']
 
 /* ============================================================================================================
    Window: the Dashbar window's own parts (UI.Instrument.Window and .Page in DesignTokens.swift; Trace, TraceBand,
-   WindowColumnHeader and WindowActionPill in Instrument.swift and WorkspaceDetail.swift). Classes in the "Window"
+   WindowActionPill in Instrument.swift and WorkspaceDetail.swift). Classes in the "Window"
    section of instrument.css.
    ============================================================================================================ */
 
@@ -360,16 +360,9 @@ export function TraceBand({ values, width, start, end = 'now', drawn, range }: {
   )
 }
 
-/** The workspace page's action pill (`WindowActionPill`): a 12 pt glyph and a word, secondary; blue when it opens a
- *  page in the browser. */
-export function ActionPill({ icon, title, link, className }: { icon: ReactNode; title: string; link?: boolean; className?: string }) {
-  return <span className={className ? `in-action ${className}` : 'in-action'} data-link={link || undefined}>{icon}{title}</span>
-}
-
-/** A level line: a 2 pt fill of `fraction` on a 2 pt track (a session's context), or on a 1 pt hairline with `thin`
- *  (Processes' CPU). */
-export function LevelLine({ fraction, width, thin }: { fraction: number; width: number; thin?: boolean }) {
-  return <span className="in-level" data-thin={thin || undefined} style={{ width }}><i style={{ width: `${Math.min(Math.max(fraction, 0), 1) * 100}%` }} /></span>
+/** The workspace page's action pill (`WindowActionPill`): a word, secondary. */
+export function ActionPill({ title }: { title: string }) {
+  return <span className="in-action">{title}</span>
 }
 
 /* ============================================================================================================
@@ -412,8 +405,7 @@ export function CountdownRuler({ waited, total, endLabel, width = 388 }: { waite
   )
 }
 
-/** A share as a line: the System tab's own level line (PanelSystem.swift's private `LevelLine`, not the window's
- *  context line above): the strong hairline track, the share drawn over it in secondary, centred in a 64 × 18 box. */
+/** A share as a line: the System tab's own level line (PanelSystem.swift's private `LevelLine`): the strong hairline track, the share drawn over it in secondary, centred in a 64 × 18 box. */
 export function ShareLine({ fraction, width = 64, height = 18, className }: { fraction: number; width?: number; height?: number; className?: string }) {
   const y = height / 2
   return (

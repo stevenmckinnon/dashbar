@@ -430,8 +430,6 @@ extension UI.Instrument {
         static let toolbarHeight: CGFloat = 52
         /// The page's side margin (the panel's gutter is 16).
         static let margin: CGFloat = 24
-        /// From the readout's hairline to what follows it on a workspace's page (the action row's pills).
-        static let belowReadout: CGFloat = 24
         /// The page title: the macOS window-title size, the only new type size.
         static let title: CGFloat = 15
         static let titleFont = SwiftUI.Font.system(size: title, weight: .semibold)
@@ -457,31 +455,19 @@ extension UI.Instrument {
 
     /// The window's workspace and History pages (the mock's window Spec): widths, heights and gaps only.
     enum Page {
-        /// Between side-by-side columns (the workspace page's lower band, History's Claude | Codex).
+        /// Between side-by-side columns (the workspace page's CPU, memory and energy).
         static let columnGap: CGFloat = Step.s24
         /// Column headers over the window's tables.
         static let columnHeader: CGFloat = 22
-        /// The workspace page's sessions table: Agent, Context and For.
-        static let agentColumn: CGFloat = 168
-        static let contextColumn: CGFloat = 64
+        /// How long a workspace, session or server has been in its state.
         static let forColumn: CGFloat = 64
-        /// Between table columns.
-        static let columnSpacing: CGFloat = Step.s8
-        /// A session's context bar under its percentage.
-        static let contextBar = CGSize(width: 24, height: 2)
-        /// A subagent's state square, and its tree line's inset.
+        /// A subagent's state square.
         static let subagentMark: CGFloat = 5
         /// The corner of a subagent's state square.
         static let subagentCorner: CGFloat = 1
-        /// The action row under the workspace readout.
-        static let actionRow: CGFloat = 36
-        static let actionGlyph: CGFloat = 12
-        /// Processes: the CPU level line, CPU %, memory.
-        static let levelLine: CGFloat = 48
+        /// Processes: CPU %, memory.
         static let cpuColumn: CGFloat = 56
         static let memoryColumn: CGFloat = 72
-        /// A small trace in a 24-tall line (the workspace's memory and energy).
-        static let lineTrace = CGSize(width: 64, height: 12)
         /// A calm page (History): between its sections, and a one-line row in one.
         static let sectionGap: CGFloat = 40
         static let calmRow: CGFloat = 30
@@ -498,11 +484,14 @@ extension UI.Instrument {
         static let limitPercent: CGFloat = 40
         static let limitReset: CGFloat = 176
         static let limitName: CGFloat = 240
+        static let limitChart: CGFloat = 64
         /// Overview: between its groups, a row with its session under the name, and the port column.
         static let groupGap: CGFloat = 32
         static let twoLineRow: CGFloat = 46
         static let portColumn: CGFloat = 80
-        static let limitChart: CGFloat = 64
+        /// The workspace page: CPU, memory and energy, each a figure over its trace.
+        static let usingFont = SwiftUI.Font.system(size: 17, weight: .medium).monospacedDigit()
+        static let usingTrace: CGFloat = 20
         /// The range control: 22 tall, radius 6, a strong hairline.
         static let rangeHeight: CGFloat = 22
         static let rangeRadius: CGFloat = 6

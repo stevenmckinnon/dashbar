@@ -97,17 +97,16 @@ Updated for the app as of the permission prompts, cost and History work: the age
 
 ## The window demo rebuilt in Instrument (`WindowDemo.tsx`)
 
-- **Story, as before:** opens on Overview, the cursor clicks storefront-web, its page fills in (the CPU trace draws,
-  the figures roll), then its subagents and the processes behind the numbers arrive (poster). Now on the real window at
+- **Story, as before:** opens on Overview, the cursor clicks storefront-web, its page fills in (the figures roll
+  and their traces draw), its subagents arrive, and the pointer rests on the dev server for its details and Stop, then leaves (poster). Now on the real window at
   the app's points (1160 × 760, the stage's size): sidebar (Filter, the six pages with their counts, Workspaces), toolbar,
-  Overview (the workspaces by state, storefront-web's details while the pointer is on it, the tightest plan limits), and the workspace page (readout with its trace,
-  action row, sessions with subagents, dev server, Recent, Clean-up, Processes). Every word is copied from
+  Overview (the workspaces by state, storefront-web's details while the pointer is on it, the tightest plan limits), and the workspace page (readout, actions,
+  session with subagents, dev server, Using now, Clean-up). Every word is copied from
   `--snapshot --demo --app` renders of `overview` and `storefront-web` at `DASHBAR_APP_WIDTH=1160`.
 - **Shared layer:** a "Window" section at the end of `instrument.css` and `Instrument.tsx` (sidebar, toolbar, trace
-  band, column header, action pill, level line, brand mark, traffic lights). It no longer uses the legacy card parts.
+  band, action pill, brand mark, traffic lights). It no longer uses the legacy card parts.
 - **Compact** (below 560): a 480-wide window with the sidebar collapsed (the lights over the toolbar, as the app draws
-  it), Overview's rows without their hover details, the workspace page's table kept to the name and For columns and its
-  lower band in one column. The app has no window this narrow.
+  it), Overview's rows, and the workspace page's, without their hover details. The app has no window this narrow.
 - Checked in headless Chrome: side-by-sides with the app renders at the same scale, light and dark, for both pages; the
   page at 390, 905, 1000, 1180 and 1280 with no horizontal overflow; Replay restarts; reduced motion shows the poster.
   The film gate was not run.
@@ -129,7 +128,7 @@ Updated for the app as of the permission prompts, cost and History work: the age
   Merged with the window demo's layer, each part is defined once: the System tab's CPU band is the window's
   `TraceBand` (with an optional `range`), its metric drawings the window's `Trace` (with an optional `className`), the
   countdown ruler sits in the window's `.in-band` (`[data-ruler]` for its riding "now"), and the System tab's own level
-  line is `ShareLine` (the window's `LevelLine` is a different part of the app). The readout cells' dividers moved to
+  line is `ShareLine`. The readout cells' dividers moved to
   the app's places for every demo (`.in-cell` bases of 12 and 10, formerly a window-only fix).
 - `legacy-cards.tsx` / `legacy-cards.css` and their re-export from `DashbarDemo.tsx` are deleted: nothing used them.
 - Checked in headless Chrome: side-by-sides with the app at the same scale, light and dark; each demo filmed from a

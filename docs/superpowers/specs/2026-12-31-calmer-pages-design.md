@@ -62,6 +62,20 @@ Approved from its mockup on 31 December 2026. It answers: does anything need me,
 - **Plan limits:** each account's tightest limit, drawn as on Usage. A click opens Usage.
 - **Gone:** the table's columns and "Today", which Usage, Servers and Clean-up already say, with its setting.
 
+## A workspace's page
+
+Approved from its mockup on 31 December 2026. It answers: what is happening here, and how do I get to it?
+
+- **Top:** the sentence and how long. With no agent, "No agent here. One dev server running." and the server's uptime. No
+  row of stats, and no counts in the toolbar unless the sidebar, which shows the other workspaces' states, is hidden.
+- **Actions:** the apps, Finder and Copy path, in words. A server's port and Stop are on the server's own row.
+- **Sessions by state:** a title, and its running subagents. Agent, context, app and tokens show on hover; a context window
+  from 70% full shows without that. Finished subagents fold into "1 done". A time shows only with more than one session.
+- **Using now:** CPU, memory and energy, each a figure over its trace; peaks and averages on hover. Nothing shows until
+  something is measured. The processes start closed.
+- **Clean-up:** one line for all its folders. One folder at a time is done on the Clean-up page.
+- **Prompts** are answered exactly as before. A touch Mac always shows the rows' details and actions.
+
 ## Approaches considered
 
 - **Cut and fold on the same page (chosen).** Everything worth keeping is one click or a hover away.
@@ -79,4 +93,4 @@ in the `UI.Instrument` tokens.
 2. The page (`HistoryView.swift`), then remove what only it used.
 3. README, agent notes and render flags; check light, dark, narrow, one tool, 7 days, a picked day and no limits.
 
-Usage and Overview are done. The workspace pages and the panel follow, each with its own mockup first.
+Usage, Overview and the workspace pages are done. The panel follows, with its own mockup first.

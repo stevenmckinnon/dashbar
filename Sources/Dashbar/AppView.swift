@@ -542,8 +542,8 @@ private struct WindowToolbar: View {
             }
             .help(subtitle ?? "")
             Spacer(minLength: T.Step.s8)
-            // Overview's own first line says it.
-            if page != .tab(.overview) {
+            // Overview's own first line says it, and beside a workspace's page the sidebar does.
+            if showsCounts {
                 InstrumentHeaderCounts(counts: ReadoutRules.headerCounts(OverviewInputs.input(store, now: Date())))
             }
             HStack(spacing: touch ? 0 : T.Step.s2) {
@@ -570,6 +570,14 @@ private struct WindowToolbar: View {
         .frame(height: W.toolbarHeight)
         .background(WindowDragArea())
         .overlay(alignment: .bottom) { Hairline() }
+    }
+
+    private var showsCounts: Bool {
+        switch page {
+        case .tab(.overview): return false
+        case .workspace: return !sidebarShown
+        default: return true
+        }
     }
 
     private var workspace: Workspace? {

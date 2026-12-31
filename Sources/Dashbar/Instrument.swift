@@ -198,8 +198,6 @@ struct ReadoutCell: Hashable {
     var tool: InstrumentTool? = nil
     /// The value's colour when it isn't primary: `UI.Instrument.link` for a port.
     var color: Color? = nil
-    /// After the value and unit, tertiary at l2 (the window's cells): "since 13:40", "of 30".
-    var note: String? = nil
     /// What VoiceOver says for the label when the drawn one leans on the glyph ("Antigravity Weekly" for "Weekly").
     var spokenLabel: String? = nil
 }
@@ -334,10 +332,6 @@ struct ReadoutCells: View {
                                 Text(unit).font(T.Font.l2).foregroundStyle(T.text3).padding(.leading, UnitGap.padding(unit))
                                     .lineLimit(1).fixedSize()
                             }
-                            if let note = cell.note {
-                                Text(note).font(T.Font.l2).monospacedDigit().foregroundStyle(T.text3)
-                                    .padding(.leading, T.Step.s8).lineLimit(1).truncationMode(.tail)
-                            }
                         }
                         .frame(height: T.Size.f1Line)
                     }
@@ -347,8 +341,7 @@ struct ReadoutCells: View {
                 }
                 .frame(height: T.Readout.cellHeight)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel([cell.spokenLabel ?? cell.label, cell.value + (cell.unit.map { " " + $0 } ?? ""), cell.note.map(InstrumentSpeech.expand)]
-                    .compactMap { $0 }.joined(separator: ", "))
+                .accessibilityLabel([cell.spokenLabel ?? cell.label, cell.value + (cell.unit.map { " " + $0 } ?? "")].joined(separator: ", "))
             }
         }
     }
@@ -389,10 +382,9 @@ struct WeightedColumns: Layout {
 
 /// Every readout drawn from its rules' `Readout` (`ReadoutRules`): the one wrapper the panel's five tabs and the window's
 /// pages use. The figure's emphasised lead, the tone and the cells are mapped once here.
-struct RulesReadout<Band: View>: View {
-    /// What a cell's note becomes: appended to the value (the panel's narrow cells), its own tertiary text after the unit
-    /// (the window's pages), or left out.
-    enum Notes { case appended, separate, dropped }
+struct RulesReadout: View {
+    /// What a cell's note becomes: appended to the value, or left out.
+    enum Notes { case appended, dropped }
 
     let readout: Readout
     /// The trace's start tag, and what VoiceOver hears for it.
@@ -403,26 +395,20 @@ struct RulesReadout<Band: View>: View {
     var notes: Notes = .appended
     /// The hairline that tops the table under the readout.
     var hairline = true
-    /// A band of the page's own instead of the readout's (the workspace page's CPU trace over its own range).
-    @ViewBuilder var band: () -> Band
 
     var body: some View {
         VStack(spacing: 0) {
-            if Band.self != EmptyView.self {
-                ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells, band: band)
-            } else {
-                switch readout.band {
-                case .cpuTrace(let values)?:
-                    ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells) {
-                        TraceBand(values: values, range: 0...1, startLabel: bandLabel, accessibilityText: bandSpoken)
-                    }
-                case .countdown(let waited, let total, let end)?:
-                    ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells) {
-                        CountdownRuler(waited: waited, total: total, endLabel: end)
-                    }
-                case nil:
-                    ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells)
+            switch readout.band {
+            case .cpuTrace(let values)?:
+                ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells) {
+                    TraceBand(values: values, range: 0...1, startLabel: bandLabel, accessibilityText: bandSpoken)
                 }
+            case .countdown(let waited, let total, let end)?:
+                ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells) {
+                    CountdownRuler(waited: waited, total: total, endLabel: end)
+                }
+            case nil:
+                ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells)
             }
             if hairline { Hairline() }
         }
@@ -451,19 +437,10 @@ struct RulesReadout<Band: View>: View {
                                    color: c.isLink ? T.link : nil, spokenLabel: c.spokenLabel)
             switch notes {
             case .appended: if let n = c.note { cell.value += " " + n }
-            case .separate: cell.note = c.note
             case .dropped: break
             }
             return cell
         }
-    }
-}
-
-extension RulesReadout where Band == EmptyView {
-    init(readout: Readout, bandLabel: String = "", bandSpoken: String = "", keepsVerb: Bool = false,
-         notes: Notes = .appended, hairline: Bool = true) {
-        self.init(readout: readout, bandLabel: bandLabel, bandSpoken: bandSpoken, keepsVerb: keepsVerb, notes: notes,
-                  hairline: hairline) { EmptyView() }
     }
 }
 
@@ -606,6 +583,8 @@ struct Trace: View {
     var lineWidth: CGFloat = T.Runway.line
     /// A dot on the latest value.
     var endDot = false
+    /// Room kept after the latest value, so its dot is drawn whole.
+    var endInset: CGFloat = 0
     /// A hairline along the bottom.
     var baseline = false
 
@@ -624,7 +603,7 @@ struct Trace: View {
             let inset = endDot ? T.Runway.dot : lineWidth / 2
             func point(_ i: Int) -> CGPoint {
                 let v = min(max(values[i], lo), hi)
-                return CGPoint(x: CGFloat(i) / CGFloat(values.count - 1) * size.width,
+                return CGPoint(x: CGFloat(i) / CGFloat(values.count - 1) * (size.width - endInset),
                                y: inset + (1 - CGFloat((v - lo) / span)) * (size.height - 2 * inset))
             }
             var p = Path()

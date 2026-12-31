@@ -203,7 +203,7 @@ export const DOCS = {
       heading: "The Dashbar window",
       blocks: [
         { text: "Press **⌃⌥D**, or the arrow at the top of the panel, to open the Dashbar window: the panel’s pages, History and every running workspace in a sidebar. A pin keeps it on top of other windows." },
-        { text: "A workspace’s page shows its uptime, CPU, memory and energy, its dev servers and agents, and the processes behind the numbers. It never starts anything. It acts only when you click: stopping a server, quitting a process after you confirm, or moving a workspace’s caches to the Trash." },
+        { text: "A workspace’s page shows its agents and their subagents, its dev servers, and its CPU, memory and energy with the processes behind them. Point at a row for its details. It never starts anything. It acts only when you click: stopping a server, quitting a process after you confirm, or moving a workspace’s caches to the Trash." },
       ],
     },
     {

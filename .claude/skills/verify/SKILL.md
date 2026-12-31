@@ -63,6 +63,7 @@ Dashbar --snapshot out.png --demo --widget small|medium|codex|antigravity|openco
 Dashbar --snapshot out.png --demo --menubar all     # the menu bar item: idle|working|needsyou|done|time|all, on light (--dark) bars
 Dashbar --snapshot x --demo --menubar working --onscreen   # that state in a real status item for 8s (prints its frame)
 DASHBAR_APP_PAGE=storefront-web Dashbar --snapshot out.png --demo --app  # the Dashbar window (a tab name or a workspace)
+DASHBAR_APP_PAGE=storefront-web DASHBAR_WORKSPACE_OPEN=1 DASHBAR_WORKSPACE_LIT=1 Dashbar --snapshot out.png --demo --app  # a workspace's page with its folds open and every row as if pointed at
 DASHBAR_APP_PAGE=history DASHBAR_APP_HEIGHT=1800 Dashbar --snapshot out.png --demo --app  # the History page whole, in a taller window (not capped at the screen's height)
 DASHBAR_APP_PAGE=history DASHBAR_HISTORY_RANGE=7 Dashbar --snapshot out.png --demo --app  # History over 7 days (30 by default)
 DASHBAR_APP_PAGE=history DASHBAR_HISTORY_DAY=3 DASHBAR_HISTORY_DAYS=1 Dashbar --snapshot out.png --demo --app  # History with the day 3 days ago picked, and the table of every day open

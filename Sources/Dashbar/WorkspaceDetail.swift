@@ -187,6 +187,7 @@ struct ProcessRow: View {
 // MARK: - Instrument: the window's pages
 
 private typealias T = UI.Instrument
+private typealias P = UI.Instrument.Page
 
 /// A table's column header: 22 tall, l1 tertiary, hairlines above and below.
 struct WindowColumnHeader<Content: View>: View {
@@ -201,46 +202,39 @@ struct WindowColumnHeader<Content: View>: View {
     }
 }
 
-/// A text action with its glyph (the workspace page's action row): secondary, primary on hover, a hover fill; blue
-/// when it opens a page in the browser; red on hover when it stops something.
+/// A quiet text action (the workspace page's action row): secondary, primary on hover, a hover fill.
 struct WindowActionPill: View {
-    let symbol: String
     let title: String
-    var help: String? = nil
-    var link = false
-    var danger = false
+    let help: String
     let action: () -> Void
     @State private var hover = false
 
-    private var color: Color { link ? T.link : danger && hover ? T.red : hover ? T.text : T.text2 }
-
     var body: some View {
         Button(action: action) {
-            HStack(spacing: T.Step.s6) {
-                Image(systemName: symbol).font(.system(size: UI.Instrument.Page.actionGlyph, weight: .medium)).accessibilityHidden(true)
-                Text(title).font(T.Font.l2).lineLimit(1)
-            }
-            .foregroundStyle(color)
-            .padding(.horizontal, T.Step.s8)
-            .frame(height: T.Pill.height)
-            .background(Capsule().fill(hover ? T.fillHover : Color.clear))
-            .touchTarget()
-            .contentShape(Capsule())
+            Text(title).font(T.Font.l2).lineLimit(1)
+                .foregroundStyle(hover ? T.text : T.text2)
+                .padding(.horizontal, T.Step.s8)
+                .frame(height: T.Pill.height)
+                .background(Capsule().fill(hover ? T.fillHover : Color.clear))
+                .touchTarget()
+                .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
         .onHover { hover = $0 }
         .fixedSize()
-        .help(help ?? title)
-        .accessibilityLabel(help ?? title)
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 
 // MARK: Workspace page
 
-/// One workspace on its own, in the window: the readout (its state in words from state and counts only, its working
-/// time, the CPU trace of the last two minutes, uptime, CPU, memory and energy), the action row, its sessions with their
-/// subagents and any waiting prompt (answered exactly as on the panel's Overview), then its dev servers, recent memory
-/// and energy, its rebuildable folders and its processes.
+/// One workspace on its own, in the window: what is happening here, and what is it using?
+///
+/// From the top: the readout (its state in words from state and counts only, and for how long), the action row, its
+/// sessions with their running subagents and any waiting prompt (answered exactly as on the panel's Overview), its dev
+/// servers, its CPU, memory and energy, and its rebuildable folders. A row's details and actions show while the pointer is
+/// on it (always on a touch Mac); finished subagents and the processes behind the figures are each one line to open.
 struct WorkspaceDetailPage: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var settings = AppSettings.shared
@@ -253,48 +247,37 @@ struct WorkspaceDetailPage: View {
         let usage = store.workspaceUsage[workspace.root]
         let history = store.workspaceHistory[workspace.root] ?? WorkspaceHistory()
         VStack(alignment: .leading, spacing: 0) {
-            SurfaceClock(by: 1) { ctx in readout(usage, history, now: ctx.date) }
-            Hairline()
+            SurfaceClock(by: 1) { ctx in readout(now: ctx.date) }
             WorkspaceActionRow(workspace: workspace)
-                .padding(.top, UI.Instrument.Window.belowReadout - (UI.Instrument.Page.actionRow - T.Pill.height) / 2)
-            sessions
-            lower(usage, history)
-            Text("Counts its agents, its dev servers, everything they started (MCP servers too) and anything else running inside this folder.")
-                .font(T.Font.l2).foregroundStyle(T.text3)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, T.Step.s12)
+            VStack(alignment: .leading, spacing: P.groupGap) {
+                sessions
+                if !workspace.servers.isEmpty { WorkspaceServers(workspace: workspace) }
+                if let usage { WorkspaceUsing(usage: usage, history: history) }   // nothing measured yet takes no space
+                WorkspaceCleanup(root: workspace.root)
+            }
+            .padding(.top, T.Step.s24)
         }
     }
 
     // MARK: Readout
 
-    @ViewBuilder private func readout(_ usage: WorkspaceUsage?, _ history: WorkspaceHistory, now: Date) -> some View {
-        let trace = ReadoutRules.cpuTrace(history.cpu, interval: settings.refreshSeconds)
-        let r = ReadoutRules.workspace(input(usage, history, now: now), now: now)
-        RulesReadout(readout: r, notes: .separate, hairline: false) {
-            TraceBand(values: trace.values, range: 0...max(trace.values.max() ?? 0, 0.02), startLabel: trace.startLabel,
-                      accessibilityText: ReadoutRules.cpuTraceSpoken(trace.startLabel, now: usage?.cpu ?? 0))
-        }
-        .padding(.horizontal, -T.gutter)   // the page has its own margin
+    private func readout(now: Date) -> some View {
+        RulesReadout(readout: ReadoutRules.workspace(input(now: now), now: now), hairline: false)
+            .padding(.horizontal, -T.gutter)   // the page has its own margin
     }
 
-    private func input(_ usage: WorkspaceUsage?, _ history: WorkspaceHistory, now: Date) -> ReadoutRules.WorkspaceInput {
+    private func input(now: Date) -> ReadoutRules.WorkspaceInput {
         let working = OverviewInputs.working(store)
         let subagents = workspace.sessions.flatMap { store.subagents(for: $0) }
         var i = ReadoutRules.WorkspaceInput()
         i.agents = workspace.sessions.map { s in
             .init(tool: s.agent.name, state: OverviewRules.agentState(s, now: now, working: working), since: s.since)
-        }
+        } + orphans(prompts).map { .init(tool: $0.agent.name, state: .needsYou, since: $0.asked) }
         i.subagentsRunning = subagents.running.count
         i.subagentsDone = subagents.count - subagents.running.count
-        i.started = usage?.started
-        i.cpu = (usage?.cpu ?? 0) * 100
-        i.cpuPeak = (history.cpu.max() ?? 0) * 100
-        i.memory = usage?.memory ?? 0
-        i.processes = usage?.processes.reduce(0) { $0 + $1.count } ?? 0
-        i.watts = usage?.watts
-        i.averageWatts = history.watts.isEmpty ? nil : history.watts.reduce(0, +) / Double(history.watts.count)
-        i.measuring = history.cpu.count < 2
+        i.servers = Set(workspace.servers.map(\.pid)).count
+        i.serversBarelyUsed = !workspace.servers.isEmpty && workspace.servers.allSatisfy(\.isIdle)
+        i.serversStarted = workspace.servers.compactMap(\.started).min()
         return i
     }
 
@@ -305,16 +288,26 @@ struct WorkspaceDetailPage: View {
         return OverviewInputs.prompts(store).filter { p in p.root == workspace.root || p.session.map { ids.contains($0.id) } == true }
     }
 
-    /// The sessions table. While it has the keyboard (it takes it when a prompt waits, or on a click), ↑↓ move the ring
+    /// Prompts whose session isn't in the list (it ended, or was never seen).
+    private func orphans(_ prompts: [OverviewPrompt]) -> [OverviewPrompt] {
+        let shown = Set(workspace.sessions.map(\.id))
+        return prompts.filter { p in p.session.map { !shown.contains($0.id) } ?? true }
+    }
+
+    /// The sessions. While it has the keyboard (it takes it when a prompt waits, or on a click), ↑↓ move the ring
     /// between prompts, Return allows and Delete denies the ringed one, ⌘O opens its session: the panel's `PromptFocus`
-    /// rules. Never while the sidebar's filter has the keyboard, since the keys are only this table's.
+    /// rules. Never while the sidebar's filter has the keyboard, since the keys are only this list's.
     @ViewBuilder private var sessions: some View {
         let prompts = prompts
+        if !workspace.sessions.isEmpty || !prompts.isEmpty { sessionList(prompts) }
+    }
+
+    private func sessionList(_ prompts: [OverviewPrompt]) -> some View {
         let signature = prompts.map { "\($0.id):\($0.clamped)" }
-        SurfaceClock(by: 1) { ctx in
-            sessionTable(prompts: prompts, now: ctx.date)
+        return SurfaceClock(by: 1) { ctx in
+            sessionGroups(prompts: prompts, now: ctx.date)
         }
-        // The keys go to an empty view behind the table, not the table itself: a focused container would draw a focus
+        // The keys go to an empty view behind the list, not the list itself: a focused container would draw a focus
         // ring round every button in it.
         .background {
             Color.clear
@@ -355,182 +348,150 @@ struct WorkspaceDetailPage: View {
         return order.compactMap { state, g in byState[state].map { SessionGroup(group: g, sessions: $0) } }
     }
 
-    @ViewBuilder private func sessionTable(prompts: [OverviewPrompt], now: Date) -> some View {
+    private func sessionGroups(prompts: [OverviewPrompt], now: Date) -> some View {
         let groups = groups(now: now)
-        let shownSessions = Set(workspace.sessions.map(\.id))
-        let orphans = prompts.filter { p in p.session.map { !shownSessions.contains($0.id) } ?? true }
+        let orphans = orphans(prompts)
         let several = prompts.count > 1
-        let numbered = Dictionary(groups.flatMap(\.sessions).enumerated().map { ($0.element.id, $0.offset + 1) }, uniquingKeysWith: { a, _ in a })
-        VStack(alignment: .leading, spacing: 0) {
-            WindowColumnHeader {
-                Text("#").frame(width: T.Row.number + T.Row.glyph, alignment: .leading)
-                Text("Session").frame(maxWidth: .infinity, alignment: .leading)
-                Text("Agent").frame(width: UI.Instrument.Page.agentColumn, alignment: .leading).padding(.leading, UI.Instrument.Page.columnSpacing)
-                Text("Context").frame(width: UI.Instrument.Page.contextColumn, alignment: .trailing)
-                Text("For").frame(width: UI.Instrument.Page.forColumn, alignment: .trailing)
-            }
-            if groups.isEmpty && orphans.isEmpty {
-                Text(workspace.servers.isEmpty ? "No agents running here." : "No agents running here. Its dev servers are below.")
-                    .font(T.Font.l2).foregroundStyle(T.text2)
-                    .frame(maxWidth: .infinity, minHeight: T.Row.oneLine, alignment: .leading)
-                    .padding(.bottom, T.Group.bottom)
-            }
+        return VStack(alignment: .leading, spacing: P.groupGap) {
             if !orphans.isEmpty, !groups.contains(where: { $0.group == .needsYou }) {
-                GroupHeading(title: OverviewRules.Group.needsYou.title, count: orphans.count, tone: .needsYou, column: OverviewRules.column(.needsYou))
-                promptBlocks(orphans, several: several, now: now)
-            }
-            ForEach(Array(groups.enumerated()), id: \.element.id) { gi, g in
                 VStack(alignment: .leading, spacing: 0) {
-                    GroupHeading(title: g.group.title, count: g.sessions.count, tone: tone(g.group), column: column(g),
-                                 rule: gi > 0 || !orphans.isEmpty)
+                    heading(.needsYou, count: orphans.count)
+                    promptBlocks(orphans, several: several, now: now)
+                }
+            }
+            ForEach(groups) { g in
+                VStack(alignment: .leading, spacing: 0) {
+                    heading(g.group, count: g.sessions.count)
                     if g.group == .needsYou { promptBlocks(orphans, several: several, now: now) }
                     ForEach(g.sessions) { s in
-                        WorkspaceSessionRow(session: s, number: numbered[s.id] ?? 0, group: g.group, now: now)
-                        ForEach(store.subagents(for: s)) { WorkspaceSubagentLine(agent: $0, now: now) }
+                        // One session's time is the readout's figure.
+                        WorkspaceSessionRow(session: s, group: g.group, now: now, showsTime: workspace.sessions.count > 1)
+                        WorkspaceSubagents(agents: store.subagents(for: s), now: now)
                         promptBlocks(prompts.filter { $0.session?.id == s.id }, several: several, now: now)
                     }
                 }
-                .padding(.bottom, T.Group.bottom)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func heading(_ g: OverviewRules.Group, count: Int) -> some View {
+        PageHeading(title: g.title, color: g == .needsYou ? T.amber : g == .working ? T.green : T.text)
+            .accessibilityLabel("\(g.title), \(count)")
+            .padding(.bottom, T.Step.s4)
     }
 
     private func promptBlocks(_ ps: [OverviewPrompt], several: Bool, now: Date) -> some View {
         ForEach(ps) { p in
             OverviewPromptBlock(prompt: p, keys: keys, several: several, now: now)
-                .padding(.leading, T.Row.belowIndent)
+                .padding(.vertical, several ? T.Step.s6 : 0)   // room for the ring, as on Overview
         }
-    }
-
-    private func tone(_ g: OverviewRules.Group) -> GroupTone {
-        g == .needsYou ? .needsYou : g == .working ? .working : .plain
-    }
-
-    /// The working group says its subagents ("3 subagents running · 1 done"); the others what the For column means.
-    private func column(_ g: SessionGroup) -> String {
-        if g.group == .working {
-            let agents = g.sessions.flatMap { store.subagents(for: $0) }
-            if !agents.isEmpty { return agents.summary }
-        }
-        return OverviewRules.column(g.group)
-    }
-
-    // MARK: Lower band
-
-    @ViewBuilder private func lower(_ usage: WorkspaceUsage?, _ history: WorkspaceHistory) -> some View {
-        HStack(alignment: .top, spacing: UI.Instrument.Page.columnGap) {
-            VStack(alignment: .leading, spacing: 0) {
-                if !workspace.servers.isEmpty { WorkspaceServers(workspace: workspace) }
-                WorkspaceRecent(usage: usage, history: history, rule: !workspace.servers.isEmpty)
-                WorkspaceCleanupTable(root: workspace.root, name: workspace.name)
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            WorkspaceProcesses(groups: usage?.processes ?? [])
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-        .headingRule()
     }
 }
 
-/// Open the project in the agent's app, the editor, a terminal, Finder or the browser, or copy its path; on the right,
-/// Stop server where the workspace runs exactly one (several each have their own Stop below). No keys: none are wired.
-struct WorkspaceActionRow: View {
-    @EnvironmentObject var store: Store
-    let workspace: Workspace
-    @State private var confirmStop = false
+/// How a render shows what a click or the pointer would: `DASHBAR_WORKSPACE_OPEN=1` opens the finished subagents and the
+/// processes, `DASHBAR_WORKSPACE_LIT=1` shows every row's details.
+private enum WorkspaceDemo {
+    static let open = ProcessInfo.processInfo.environment["DASHBAR_WORKSPACE_OPEN"] != nil
+    static let lit = ProcessInfo.processInfo.environment["DASHBAR_WORKSPACE_LIT"] != nil
+}
+
+/// A row of the workspace page: its words, its details and actions while the pointer is on it (always on a touch Mac),
+/// then its figure.
+private struct WorkspaceLine<Words: View, Detail: View, Figure: View>: View {
+    @Environment(\.touchFriendly) private var touch
+    var height: CGFloat = P.limitRow
+    /// Asking something: the row stays lit.
+    var held = false
+    @ViewBuilder let words: Words
+    @ViewBuilder let detail: (_ lit: Bool) -> Detail
+    @ViewBuilder let figure: Figure
+    @State private var hover = false
 
     var body: some View {
-        let servers = Set(workspace.servers.map(\.pid))
+        let lit = hover || held || WorkspaceDemo.lit
+        HStack(spacing: T.Step.s16) {
+            words.frame(maxWidth: .infinity, alignment: .leading)
+            // Kept whole while the words beside it can give way.
+            detail(lit || touch).font(T.Font.l2).monospacedDigit().foregroundStyle(T.text2).lineLimit(1).truncationMode(.tail)
+                .layoutPriority(1)
+            figure
+        }
+        .frame(height: height)
+        .background {
+            RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
+                .fill(lit ? T.fillHover : Color.clear).padding(.horizontal, -T.Row.hoverInset)
+        }
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+    }
+}
+
+/// Open the project in the agent's app, the editor, a terminal or Finder, or copy its path. A server's port and Stop are
+/// on its own row. No keys: none are wired.
+struct WorkspaceActionRow: View {
+    let workspace: Workspace
+
+    var body: some View {
         HStack(spacing: T.Step.s2) {
             ForEach(HostApp.shortcuts(for: workspace, limit: 2), id: \.name) { host in
-                WindowActionPill(symbol: "bubble.left", title: host.name, help: "Open in \(host.name)") { HostApp.open(host, in: workspace) }
+                WindowActionPill(title: host.name, help: "Open in \(host.name)") { HostApp.open(host, in: workspace) }
             }
             if let editor = Launcher.editor {
-                WindowActionPill(symbol: "curlybraces", title: editor.name, help: "Open in \(editor.name)") { Launcher.open(workspace.root, in: editor) }
+                WindowActionPill(title: editor.name, help: "Open in \(editor.name)") { Launcher.open(workspace.root, in: editor) }
             }
             if let term = Launcher.terminal {
-                WindowActionPill(symbol: "terminal", title: term.name, help: "Open in \(term.name)") { Launcher.open(workspace.root, in: term) }
+                WindowActionPill(title: term.name, help: "Open in \(term.name)") { Launcher.open(workspace.root, in: term) }
             }
-            WindowActionPill(symbol: "folder", title: "Finder", help: "Reveal in Finder") { Launcher.reveal(workspace.root) }
-            ForEach(workspace.ports.prefix(2), id: \.self) { port in
-                WindowActionPill(symbol: "globe", title: "localhost:" + String(port), help: "Open localhost:" + String(port), link: true) {
-                    Launcher.browse(port: port)
-                }
-                .linkPointer()
-            }
-            WindowActionPill(symbol: "doc.on.doc", title: "Copy path", help: "Copy path") {
+            WindowActionPill(title: "Finder", help: "Reveal in Finder") { Launcher.reveal(workspace.root) }
+            WindowActionPill(title: "Copy path", help: "Copy path") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(workspace.root, forType: .string)
             }
-            Spacer(minLength: T.Step.s8)
-            if servers.count == 1, let l = workspace.servers.first {
-                if confirmStop {
-                    let q = ReadoutRules.serverStopQuestion(command: l.hint, pid: l.pid)
-                    (Text(q.question).foregroundStyle(T.text) + Text(" " + q.detail).foregroundStyle(T.text3))
-                        .font(T.Font.l2).lineLimit(1)
-                    InstrumentPill(title: ReadoutRules.ServerWords.stop, style: .danger) { store.stop(l); confirmStop = false }
-                    InstrumentPill(title: ReadoutRules.ServerWords.cancel, style: .text) { confirmStop = false }
-                } else {
-                    WindowActionPill(symbol: "stop.circle", title: "Stop server", help: "Stop process \(l.pid) on port \(l.port)…", danger: true) {
-                        confirmStop = true
-                    }
-                }
-            }
         }
         .padding(.horizontal, -T.Step.s8)   // the first word sits on the page's edge
-        .frame(height: UI.Instrument.Page.actionRow)
     }
 }
 
-/// A session in the workspace table: its number and glyph, its title over where it runs, then the agent and model, its
-/// context, and how long it has been in its state. No tokens: Dashbar counts them by day, project and model, not by
-/// session (a subagent's line under it carries its own). A click goes back to it.
+/// A session: its title (and account), and while the pointer is on it the agent and model, its context, the app it runs in
+/// and the ports it opened. A context window that is filling up shows always. No tokens: Dashbar counts them by day,
+/// project and model, not by session. A click goes back to it.
 private struct WorkspaceSessionRow: View {
     @EnvironmentObject var store: Store
     let session: LiveSession
-    let number: Int
     let group: OverviewRules.Group
     let now: Date
-    @State private var hover = false
+    let showsTime: Bool
 
     var body: some View {
         let host = HostApp.info(for: session)
         let editor = Launcher.editor
-        let agentLabel = OverviewRules.agentLabel(session.agent, model: store.contexts[session.id]?.model)
+        let context = store.contexts[session.id]
+        let time = OverviewRules.rowValue(group, since: session.since, now: now)
+        let detail = ReadoutRules.workspaceSessionDetail(
+            agent: OverviewRules.agentLabel(session.agent, model: context?.model), context: OverviewInputs.contextPercent(context),
+            note: session.agentNote, host: host?.name ?? session.surface, tool: session.agent.name, ports: store.spawned[session.pid]?.portsText)
         Button { HostApp.open(session) } label: {
-            HStack(alignment: .top, spacing: 0) {
-                Text(String(format: "%02d", number)).font(T.Font.l1Mono).foregroundStyle(T.text3)
-                    .frame(width: T.Row.number, height: T.Size.l3Line, alignment: .leading)
-                ToolGlyph(tool: OverviewInputs.tool(session.agent))
-                    .frame(width: T.Row.glyph, height: T.Size.l3Line, alignment: .leading)
-                VStack(alignment: .leading, spacing: 0) {
+            WorkspaceLine {
+                HStack(alignment: .firstTextBaseline, spacing: T.Step.s10) {
                     Text(session.title).font(T.Font.l3Medium).foregroundStyle(T.text).lineLimit(1).truncationMode(.tail)
-                        .frame(height: T.Size.l3Line)
-                    Text(caption(host: host?.name)).font(T.Font.l2).monospacedDigit().foregroundStyle(T.text2)
-                        .lineLimit(1).truncationMode(.tail).frame(height: T.Size.l2Line)
+                    if let account = session.account { Text(account).font(T.Font.l2).foregroundStyle(T.text2).lineLimit(1).layoutPriority(1) }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(agentLabel).font(T.Font.l2).foregroundStyle(T.text2).frame(height: T.Size.l3Line)
-                    Text(session.account ?? (store.subagents(for: session).isEmpty ? "" : "main session"))
-                        .font(T.Font.l2).foregroundStyle(T.text3).frame(height: T.Size.l2Line)
+            } detail: { lit in
+                if lit {
+                    Text(detail).help(context?.explanation ?? "")
+                } else if let note = ReadoutRules.windowContextNote(context?.fraction) {
+                    Text(note.text).foregroundStyle(note.tone == .problem ? T.red : T.amber)
                 }
-                .lineLimit(1)
-                .frame(width: UI.Instrument.Page.agentColumn, alignment: .leading)
-                .padding(.leading, UI.Instrument.Page.columnSpacing)
-                contextCell
-                    .frame(width: UI.Instrument.Page.contextColumn, alignment: .trailing)
-                Text(OverviewRules.rowValue(group, since: session.since, now: now))
-                    .font(T.Font.f1).foregroundStyle(group == .needsYou ? T.amber : group == .working ? T.text : T.text2)
-                    .frame(width: UI.Instrument.Page.forColumn, height: T.Size.l3Line, alignment: .trailing)
+            } figure: {
+                if showsTime {
+                    Text(time).font(T.Font.l3).monospacedDigit().lineLimit(1)
+                        .foregroundStyle(group == .needsYou ? T.amber : group == .working ? T.text : T.text2)
+                        .frame(width: P.forColumn, alignment: .trailing)
+                }
             }
-            .padding(.vertical, T.Row.vertical)
-            .background(RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
-                .fill(hover ? T.fillHover : Color.clear).padding(.horizontal, -T.Row.hoverInset))
-            .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .onHover { hover = $0 }
         .help("\(session.name)\n\(Fmt.tilde(session.cwd))\n\(OpenSession.hint(session))")
         .contextMenu {
             if let host { Button("Open in \(host.name)") { HostApp.open(session) } }
@@ -538,93 +499,79 @@ private struct WorkspaceSessionRow: View {
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.root)]) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([session.spokenTitle, group.title, caption(host: host?.name), agentLabel,
-                             store.contexts[session.id]?.accessibilityText,
-                             OverviewRules.rowValue(group, since: session.since, now: now)].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([session.spokenTitle, group.title, session.account, detail, time].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(OpenSession.hint(session))
         .accessibilityAction(named: "Reveal in Finder") {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.root)])
         }
     }
+}
 
-    /// "Terminal · runs :3000": the agent's note, the app it runs in (unless that repeats the agent) and the ports it
-    /// opened. The state is the group's heading, the time the For column, the account the Agent column.
-    private func caption(host: String?) -> String {
-        let h = host ?? session.surface
-        let parts = [session.agentNote, h == session.agent.name || h == session.agentNote ? nil : h, store.spawned[session.pid]?.portsText]
-        let text = parts.compactMap { $0 }.joined(separator: " · ")
-        return text.isEmpty ? Fmt.tilde(session.cwd) : text
-    }
+/// A session's subagents: the running ones, then the finished ones behind "2 done".
+private struct WorkspaceSubagents: View {
+    let agents: [Subagent]
+    let now: Date
+    @State private var open = WorkspaceDemo.open
 
-    @ViewBuilder private var contextCell: some View {
-        if let c = store.contexts[session.id] {
-            let level = ContextRing.level(c.fraction)
-            let color: Color = level == .nearlyFull ? T.red : level == .filling ? T.amber : T.text
-            VStack(alignment: .trailing, spacing: T.Step.s2) {
-                (Text("\(Int((c.fraction * 100).rounded()))").foregroundStyle(color) + Text(UnitGap.joined("%")).font(T.Font.l2).foregroundStyle(T.text3))
-                    .font(T.Font.f1).frame(height: T.Size.l3Line)
-                ZStack(alignment: .leading) {
-                    Capsule().fill(T.hairStrong)
-                    Capsule().fill(level == .fine ? T.text2 : color).frame(width: UI.Instrument.Page.contextBar.width * c.fraction)
-                }
-                .frame(width: UI.Instrument.Page.contextBar.width, height: UI.Instrument.Page.contextBar.height)
+    var body: some View {
+        let done = agents.filter { !$0.isRunning }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(agents.running) { WorkspaceSubagentLine(agent: $0, now: now) }
+            if !done.isEmpty {
+                Disclosure(title: "\(done.count) done", isOpen: open) { open.toggle() }
+                    .accessibilityLabel(done.summary)
+                    .frame(height: P.calmRow)
+                if open { ForEach(done) { WorkspaceSubagentLine(agent: $0, now: now) } }
             }
-            .help(c.explanation)
-        } else {
-            Text("—").font(T.Font.f1).foregroundStyle(T.text3).frame(height: T.Size.l3Line)
         }
+        .padding(.leading, T.Step.s16)
     }
 }
 
-/// A subagent under its session: on a tree line, a square (green running, grey done), what it was asked to do, its
-/// type and model, its tokens and how long it has run.
+/// A subagent under its session: a square (green running, grey done), what it was asked to do and how long it has run; its
+/// type, model and tokens while the pointer is on it.
 private struct WorkspaceSubagentLine: View {
     let agent: Subagent
     let now: Date
 
     var body: some View {
-        HStack(spacing: 0) {
-            Color.clear.frame(width: T.Row.number + T.Row.glyph)
+        let detail = agent.detail + (agent.tokens > 0 ? " · \(Fmt.tokens(agent.tokens)) tokens" : "")
+        WorkspaceLine(height: P.calmRow) {
             HStack(spacing: T.Step.s8) {
-                RoundedRectangle(cornerRadius: UI.Instrument.Page.subagentCorner).fill(agent.isRunning ? T.green : T.text3)
-                    .frame(width: UI.Instrument.Page.subagentMark, height: UI.Instrument.Page.subagentMark)
-                Text(agent.description).font(T.Font.l2).foregroundStyle(agent.isRunning ? T.text : T.text3)
+                RoundedRectangle(cornerRadius: P.subagentCorner).fill(agent.isRunning ? T.green : T.text3)
+                    .frame(width: P.subagentMark, height: P.subagentMark)
+                Text(agent.description).font(T.Font.l3).foregroundStyle(agent.isRunning ? T.text : T.text2)
                     .lineLimit(1).truncationMode(.tail)
             }
-            .padding(.leading, T.Step.s10 + UI.Instrument.Page.subagentMark)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .overlay(alignment: .leading) { Hairline(axis: .vertical).padding(.leading, UI.Instrument.Page.subagentMark) }
-            // Its type and model, then its tokens (a subagent's own count; sessions have none, so no column).
-            (Text(agent.detail).foregroundStyle(T.text2)
-             + Text(agent.tokens > 0 ? " · " + Fmt.tokens(agent.tokens) + " tokens" : "").foregroundStyle(T.text3))
-                .font(T.Font.l2).monospacedDigit().lineLimit(1).truncationMode(.tail)
-                // Over the Agent and Context columns: a subagent has no context of its own.
-                .frame(width: UI.Instrument.Page.agentColumn + UI.Instrument.Page.contextColumn, alignment: .leading)
-                .padding(.leading, UI.Instrument.Page.columnSpacing)
-            Text(agent.isRunning ? Fmt.span(Int(now.timeIntervalSince(agent.started))) : "done")
-                .font(T.Font.l2).monospacedDigit().foregroundStyle(agent.isRunning ? T.text2 : T.text3)
-                .frame(width: UI.Instrument.Page.forColumn, alignment: .trailing)
+        } detail: { lit in
+            if lit { Text(detail) }
+        } figure: {
+            if agent.isRunning {
+                Text(Fmt.span(Int(now.timeIntervalSince(agent.started)))).font(T.Font.l3).monospacedDigit().foregroundStyle(T.text2)
+                    .frame(width: P.forColumn, alignment: .trailing)
+            }
         }
-        .frame(height: T.Row.oneLine)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Subagent: \(agent.description), \(agent.detail), \(agent.isRunning ? "running" : "done")"
-                            + (agent.tokens > 0 ? ", \(Fmt.tokens(agent.tokens)) tokens" : ""))
+        .accessibilityLabel("Subagent: \(agent.description), \(detail), \(agent.isRunning ? "running" : "done")")
     }
 }
 
-/// The workspace's dev servers: one row per process, its command over who started it, how long it has been up and its
-/// pid; its ports as links; its memory; open and Stop (asks first) as quick actions, always shown on a touch Mac.
+/// The workspace's dev servers: one row per process, its command and ports, and how long it has been up.
 private struct WorkspaceServers: View {
     let workspace: Workspace
 
     var body: some View {
         let groups = Self.byProcess(workspace.servers)
-        VStack(alignment: .leading, spacing: 0) {
-            GroupHeading(title: groups.count == 1 ? "Dev server" : "Dev servers", count: groups.count, column: ReadoutRules.ServerWords.memoryColumn)
-            ForEach(groups, id: \.first!.id) { WorkspaceServerRow(listeners: $0) }
+        VStack(alignment: .leading, spacing: T.Step.s4) {
+            PageHeading(title: groups.count == 1 ? "Dev server" : "Dev servers")
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(groups, id: \.first!.id) {
+                    // With no agent, one server's uptime is the readout's figure.
+                    WorkspaceServerRow(listeners: $0, showsTime: groups.count > 1 || !workspace.sessions.isEmpty)
+                }
+            }
         }
-        .padding(.bottom, T.Group.bottom)
     }
 
     static func byProcess(_ ls: [Listener]) -> [[Listener]] {
@@ -638,187 +585,133 @@ private struct WorkspaceServers: View {
     }
 }
 
+/// A dev server. Who started it, its memory, its pid and Stop… (which asks first) show while the pointer is on it.
 private struct WorkspaceServerRow: View {
     @EnvironmentObject var store: Store
     let listeners: [Listener]
+    let showsTime: Bool
     @State private var confirm = false
 
     var body: some View {
         let l = listeners[0]
         let ports = OverviewRules.shownPorts(listeners.map(\.port))
         let starter = l.startedBy.flatMap { pid in store.sessions.first { $0.pid == pid } }
-        let caption = ReadoutRules.serverCaption(barelyUsed: l.isIdle, startedBy: starter?.agent.name ?? (l.startedBy != nil ? "Claude" : nil),
-                                                 started: l.started, command: nil, now: Date())
-        InstrumentRow(glyph: .tool(starter.map { OverviewInputs.tool($0.agent) } ?? .server), title: l.hint,
-                      inlineLinks: AnyView(HStack(spacing: 0) {
-                          ForEach(ports.shown, id: \.self) { p in PortLink(port: p) { Launcher.browse(port: p) } }
-                          if ports.more > 0 { Text(verbatim: "+\(ports.more)").font(T.Font.l2).foregroundStyle(T.text3) }
-                      }),
-                      caption: RowCaption(text: caption.isEmpty ? "pid \(l.pid)" : caption, tail: caption.isEmpty ? nil : "· pid \(l.pid)"),
-                      value: l.memory > 0 ? Fmt.bytes(l.memory) : "—", isSelected: confirm, compact: false,
-                      actions: AnyView(actions(l)),
-                      accessibilityText: "\(l.hint), ports \(listeners.map { String($0.port) }.joined(separator: ", ")), \(caption)")
-            .help(ReadoutRules.serverDetail(cmdline: l.cmdline, folder: l.cwd, pid: l.pid, address: l.address, ports: listeners.map(\.port),
-                                            starter: starter?.name, barelyUsed: l.isIdle).joined(separator: "\n"))
-            .contextMenu {
-                Button("Open localhost:" + String(l.port)) { Launcher.browse(port: l.port) }
-                Divider()
-                Button("Stop process…", role: .destructive) { confirm = true }
-            }
-            .accessibilityAction(named: "Open in browser") { Launcher.browse(port: l.port) }
-            .accessibilityAction(named: "Stop process") { confirm = true }
-    }
-
-    @ViewBuilder private func actions(_ l: Listener) -> some View {
-        if confirm {
-            InstrumentPill(title: ReadoutRules.ServerWords.stop, style: .danger) { store.stop(l); confirm = false }
-            InstrumentIconButton(symbol: "xmark", help: ReadoutRules.ServerWords.cancel) { confirm = false }
-        } else {
-            InstrumentIconButton(symbol: "safari", help: "Open localhost:" + String(l.port)) { Launcher.browse(port: l.port) }
-            InstrumentIconButton(symbol: "stop.circle", help: "Stop process \(l.pid) on port \(l.port)") { confirm = true }
-        }
-    }
-}
-
-/// Memory and energy over the last few minutes (the CPU trace is the readout's band): a small trace and the figure.
-private struct WorkspaceRecent: View {
-    @ObservedObject private var settings = AppSettings.shared
-    let usage: WorkspaceUsage?
-    let history: WorkspaceHistory
-    let rule: Bool
-
-    var body: some View {
-        let window = Fmt.minutes(max(1, Int((Double(history.cpu.count) * settings.refreshSeconds / 60).rounded())))
-        let measuring = history.cpu.count < 2
-        VStack(alignment: .leading, spacing: 0) {
-            GroupHeading(title: "Recent", column: "last \(window)", rule: rule)
-            line("Memory", values: history.memory, value: usage.map { Fmt.bytes($0.memory) } ?? "—",
-                 help: "Memory its processes are holding, added up.")
-            Hairline()
-            line("Energy", values: history.watts,
-                 value: usage?.watts.map { UsageText.watts($0) + " W · " + WorkspaceUsage.energyWord($0).lowercased() }
-                    ?? (measuring ? "Measuring…" : "Not reported"),
-                 help: "Power its processes are drawing, as macOS estimates it.")
-        }
-        .padding(.bottom, T.Group.bottom)
-    }
-
-    private func line(_ title: String, values: [Double], value: String, help: String) -> some View {
-        let domain = Sparkbars.lineDomain(values)
-        return HStack(spacing: T.Step.s8) {
-            Text(title).font(T.Font.l3).foregroundStyle(T.text2)
-            Spacer(minLength: T.Step.s8)
-            Trace(values: values, range: domain.upperBound > domain.lowerBound ? domain : nil, endDot: true)
-                .frame(width: UI.Instrument.Page.lineTrace.width, height: UI.Instrument.Page.lineTrace.height)
-            Text(value).font(T.Font.f1).foregroundStyle(T.text).lineLimit(1)
-                .frame(minWidth: UI.Instrument.Page.memoryColumn + UI.Instrument.Page.cpuColumn, alignment: .trailing)
-        }
-        .frame(height: T.Row.oneLine)
-        .help(help)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(value)")
-    }
-}
-
-/// This workspace's rebuildable folders, from the clean-up scan: each with its own Trash button, or all at once after
-/// a confirm. Only ever moves them to the Trash. Hidden when the scan found nothing here.
-private struct WorkspaceCleanupTable: View {
-    @EnvironmentObject var store: Store
-    let root: String
-    let name: String
-    @State private var confirmAll = false
-
-    var body: some View {
-        let items = Cleanup.items(in: root, from: store.cleanup)
-        if store.cleanupScanned, !items.isEmpty {
-            let total = items.reduce(0) { $0 + $1.size }
-            VStack(alignment: .leading, spacing: 0) {
-                GroupHeading(title: "Clean-up", count: items.count, column: Fmt.diskBytes(total), rule: true)
-                let inUse = store.cleanupInUse
-                ForEach(items) { WorkspaceCleanupRow(item: $0, inUse: inUse.contains($0.id)) }
-                HStack(alignment: .firstTextBaseline, spacing: T.Step.s8) {
-                    Text(CleanupNote.text).font(T.Font.l2).foregroundStyle(T.text3).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    if confirmAll {
-                        InstrumentPill(title: "Move \(items.count == 1 ? "it" : "all \(items.count)") to Trash (\(Fmt.diskBytes(total)))", style: .danger) {
-                            for item in items { store.trash(item) }
-                            confirmAll = false
-                        }
-                        InstrumentIconButton(symbol: "xmark", help: "Cancel") { confirmAll = false }
-                    } else if items.count > 1 {
-                        InstrumentPill(title: "Clean up \(name)…", style: .text) { confirmAll = true }
-                            .help("Move all \(items.count) folders here to the Trash, after you confirm")
-                    }
+        let detail = ReadoutRules.workspaceServerDetail(barelyUsed: l.isIdle, startedBy: starter?.agent.name ?? (l.startedBy != nil ? "Claude" : nil),
+                                                        memory: l.memory, pid: l.pid)
+        let up = l.started.map { "up " + Fmt.span(Int(Date().timeIntervalSince($0))) } ?? ""
+        WorkspaceLine(held: confirm) {
+            HStack(spacing: T.Step.s6) {
+                Text(l.hint).font(T.Font.l3).foregroundStyle(T.text).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 0) {
+                    ForEach(ports.shown, id: \.self) { p in PortLink(port: p) { Launcher.browse(port: p) } }
+                    if ports.more > 0 { Text(verbatim: "+\(ports.more)").font(T.Font.l2).foregroundStyle(T.text3) }
                 }
-                .padding(.vertical, T.Step.s4)
+                .fixedSize()
             }
-            .padding(.bottom, T.Group.bottom)
+        } detail: { lit in
+            if confirm {
+                let q = ReadoutRules.serverStopQuestion(command: l.hint, pid: l.pid)
+                HStack(spacing: T.Step.s8) {
+                    (Text(q.question).foregroundStyle(T.text) + Text(" " + q.detail).foregroundStyle(T.text3))
+                    InstrumentPill(title: ReadoutRules.ServerWords.stop, style: .danger) { store.stop(l); confirm = false }
+                    InstrumentPill(title: ReadoutRules.ServerWords.cancel, style: .text) { confirm = false }
+                }
+            } else if lit {
+                HStack(spacing: T.Step.s8) {
+                    Text(detail)
+                    InstrumentPill(title: ReadoutRules.ServerWords.stop + "…", style: .text) { confirm = true }
+                }
+            }
+        } figure: {
+            if showsTime && !confirm {
+                Text(up).font(T.Font.l3).monospacedDigit().foregroundStyle(T.text2).lineLimit(1).fixedSize()
+                    .frame(minWidth: P.forColumn, alignment: .trailing)
+            }
         }
+        .help(ReadoutRules.serverDetail(cmdline: l.cmdline, folder: l.cwd, pid: l.pid, address: l.address, ports: listeners.map(\.port),
+                                        starter: starter?.name, barelyUsed: l.isIdle).joined(separator: "\n"))
+        .contextMenu {
+            Button("Open localhost:" + String(l.port)) { Launcher.browse(port: l.port) }
+            Divider()
+            Button("Stop process…", role: .destructive) { confirm = true }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel([l.hint, "ports " + listeners.map { String($0.port) }.joined(separator: ", "), detail, up].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityAction(named: "Open in browser") { Launcher.browse(port: l.port) }
+        .accessibilityAction(named: "Stop process") { confirm = true }
     }
 }
 
-private struct WorkspaceCleanupRow: View {
-    @EnvironmentObject var store: Store
-    let item: CleanupItem
-    /// In a project with an agent working or waiting, or a dev server running (`Cleanup.inUse`).
-    let inUse: Bool
-    @State private var confirm = false
+/// CPU, memory and energy now, each over its last few minutes, then the processes they come from behind one line.
+private struct WorkspaceUsing: View {
+    @ObservedObject private var settings = AppSettings.shared
+    let usage: WorkspaceUsage
+    let history: WorkspaceHistory
+    @State private var open = WorkspaceDemo.open
 
     var body: some View {
-        let folder = URL(fileURLWithPath: item.path).deletingLastPathComponent().lastPathComponent
-        // Marked as the Clean-up tab marks it: "node_modules · In use" while an agent works or waits here or a server runs.
-        let inline = [folder == item.project ? nil : "in " + folder, inUse ? ReadoutRules.CleanupWords.inUse : nil].compactMap { $0 }
-        InstrumentRow(glyph: .symbol("folder"), title: item.kind, inline: inline.isEmpty ? nil : inline.joined(separator: " "),
-                      value: Fmt.diskBytes(item.size), isSelected: confirm, compact: true,
-                      actions: AnyView(actions),
-                      accessibilityText: "\(item.kind)\(inUse ? ", in use" : ""), \(Fmt.diskBytes(item.size))")
-            .help(item.path)
-            .accessibilityAction(named: "Move to Trash") { confirm = true }
+        let figures = ReadoutRules.workspaceUsing(input)
+        let count = input.processes
+        VStack(alignment: .leading, spacing: T.Step.s8) {
+            PageHeading(title: ReadoutRules.WorkspaceWords.using)
+            HStack(alignment: .top, spacing: P.columnGap) {
+                figure(figures[0], values: cpu, range: 0...max(cpu.max() ?? 0, 0.02))   // from zero, so a quiet project draws flat
+                figure(figures[1], values: history.memory, range: drift(history.memory))
+                figure(figures[2], values: history.watts, range: drift(history.watts))
+            }
+            if count > 0 {
+                Disclosure(title: ReadoutRules.WorkspaceWords.processes(count), isOpen: open) { open.toggle() }
+                    .frame(height: P.calmRow)
+                if open {
+                    WorkspaceProcesses(groups: usage.processes)
+                    Text(ReadoutRules.workspaceCounts(started: usage.started, now: Date()))
+                        .font(T.Font.l2).foregroundStyle(T.text2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 
-    @ViewBuilder private var actions: some View {
-        if confirm {
-            InstrumentPill(title: ReadoutRules.CleanupWords.moveToTrash, style: .danger) { store.trash(item); confirm = false }
-            InstrumentIconButton(symbol: "xmark", help: ReadoutRules.CleanupWords.cancel) { confirm = false }
-        } else {
-            InstrumentIconButton(symbol: "trash", help: "Move \(item.kind) in \(item.project) to the Trash") { confirm = true }
+    private var cpu: [Double] { ReadoutRules.cpuTrace(history.cpu, interval: settings.refreshSeconds).values }
+
+    private var input: ReadoutRules.WorkspaceUsingInput {
+        .init(cpu: usage.cpu * 100, cpuPeak: (history.cpu.max() ?? 0) * 100, memory: usage.memory,
+              processes: usage.processes.reduce(0) { $0 + $1.count }, watts: usage.watts,
+              averageWatts: history.watts.isEmpty ? nil : history.watts.reduce(0, +) / Double(history.watts.count),
+              measuring: history.cpu.count < 2)
+    }
+
+    private func drift(_ values: [Double]) -> ClosedRange<Double>? {
+        let d = Sparkbars.lineDomain(values)
+        return d.upperBound > d.lowerBound ? d : nil
+    }
+
+    private func figure(_ c: Readout.Cell, values: [Double], range: ClosedRange<Double>?) -> some View {
+        VStack(alignment: .leading, spacing: T.Step.s2) {
+            Text(c.label).font(T.Font.l2).foregroundStyle(T.text2)
+            Text(c.value + UnitGap.joined(c.unit ?? "")).font(P.usingFont).foregroundStyle(T.text).lineLimit(1)
+            Trace(values: values, range: range, endDot: true, endInset: T.Runway.dot).frame(height: P.usingTrace)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .help(c.note ?? "")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(InstrumentSpeech.expand([c.label, c.value + UnitGap.joined(c.unit ?? ""), c.note].compactMap { $0 }.joined(separator: ", ")))
     }
 }
 
-/// What the workspace's figures are made of, busiest first: name (×count), a CPU level line, CPU and memory. Quit sits
-/// behind a confirm that names it, only where `QuitPolicy` allows (the user's own processes, never the system's or
-/// Dashbar's).
+/// The processes behind the figures, busiest first. Quit… sits behind a confirm that names it, only where `QuitPolicy`
+/// allows (the user's own processes, never the system's or Dashbar's).
 private struct WorkspaceProcesses: View {
     let groups: [WorkspaceUsage.ProcessGroup]
     var shown = 10
     @State private var showAll = false
 
     var body: some View {
-        let list = showAll ? groups : Array(groups.prefix(shown))
-        let top = groups.map(\.cpu).max() ?? 0
         VStack(alignment: .leading, spacing: 0) {
-            GroupHeading(title: "Processes", count: groups.reduce(0) { $0 + $1.count })
-            if groups.isEmpty {
-                Text("Measuring…").font(T.Font.l2).foregroundStyle(T.text3).frame(height: T.Row.oneLine)
-            } else {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    Text("CPU").frame(width: UI.Instrument.Page.cpuColumn, alignment: .trailing)
-                    Text("Memory").frame(width: UI.Instrument.Page.memoryColumn, alignment: .trailing)
-                }
-                .font(T.Font.l1).foregroundStyle(T.text3)
-                .frame(height: T.Size.l1Line + T.Step.s4)
-                .overlay(alignment: .bottom) { Hairline() }
-                .accessibilityHidden(true)
-                ForEach(Array(list.enumerated()), id: \.element.id) { i, g in
-                    if i > 0 { Hairline() }
-                    WorkspaceProcessRow(group: g, top: top)
-                }
-                if groups.count > shown {
-                    InstrumentPill(title: showAll ? "Show fewer" : "Show \(groups.count - shown) more", style: .text) { showAll.toggle() }
-                        .padding(.leading, -T.Pill.textHorizontal)
-                }
+            ForEach(showAll ? groups : Array(groups.prefix(shown))) { WorkspaceProcessRow(group: $0) }
+            if groups.count > shown {
+                Disclosure(title: showAll ? "Show fewer" : "Show \(groups.count - shown) more", isOpen: showAll) { showAll.toggle() }
+                    .frame(height: P.calmRow)
             }
         }
     }
@@ -826,49 +719,87 @@ private struct WorkspaceProcesses: View {
 
 private struct WorkspaceProcessRow: View {
     @EnvironmentObject var store: Store
-    @Environment(\.touchFriendly) private var touch
     let group: WorkspaceUsage.ProcessGroup
-    let top: Double
     @State private var confirm = false
-    @State private var hover = false
 
     var body: some View {
         let quittable = group.pids.contains(where: QuitPolicy.allows)
-        HStack(spacing: 0) {
+        WorkspaceLine(height: P.calmRow, held: confirm) {
             HStack(alignment: .firstTextBaseline, spacing: T.Step.s4) {
-                Text(group.name).font(T.Font.l2Mono).foregroundStyle(T.text).lineLimit(1).truncationMode(.middle)
-                if group.count > 1 { Text("×\(group.count)").font(T.Font.l1).monospacedDigit().foregroundStyle(T.text3) }
+                Text(group.name).font(T.Font.l3).foregroundStyle(T.text).lineLimit(1).truncationMode(.middle)
+                if group.count > 1 { Text("×\(group.count)").font(T.Font.l2).monospacedDigit().foregroundStyle(T.text2) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        } detail: { lit in
             if confirm {
-                InstrumentPill(title: ProcessRow.confirmTitle(group), style: .danger) { store.quit(group); confirm = false }
-                InstrumentIconButton(symbol: "xmark", help: "Cancel") { confirm = false }
-            } else {
-                if quittable && (hover || touch) {
-                    InstrumentIconButton(symbol: "xmark.circle", help: "Quit \(group.name)…") { confirm = true }
+                HStack(spacing: T.Step.s8) {
+                    InstrumentPill(title: ProcessRow.confirmTitle(group), style: .danger) { store.quit(group); confirm = false }
+                    InstrumentPill(title: ReadoutRules.ServerWords.cancel, style: .text) { confirm = false }
                 }
-                ZStack(alignment: .leading) {
-                    Capsule().fill(T.hairStrong).frame(height: T.hairline)
-                    Capsule().fill(T.text2).frame(width: top > 0 ? UI.Instrument.Page.levelLine * group.cpu / top : 0, height: UI.Instrument.Page.contextBar.height)
-                }
-                .frame(width: UI.Instrument.Page.levelLine)
-                .accessibilityHidden(true)
-                Text(UsageText.percent(group.cpu) + "%").font(T.Font.f1).foregroundStyle(T.text2)
-                    .frame(width: UI.Instrument.Page.cpuColumn, alignment: .trailing)
-                Text(Fmt.bytes(group.memory)).font(T.Font.f1).foregroundStyle(T.text2)
-                    .frame(width: UI.Instrument.Page.memoryColumn, alignment: .trailing)
+            } else if lit && quittable {
+                InstrumentPill(title: "Quit…", style: .text) { confirm = true }
             }
+        } figure: {
+            HStack(spacing: 0) {
+                Text(UsageText.percent(group.cpu) + "%").frame(width: P.cpuColumn, alignment: .trailing)
+                Text(Fmt.bytes(group.memory)).frame(width: P.memoryColumn, alignment: .trailing)
+            }
+            .font(T.Font.f1).foregroundStyle(T.text2)
         }
-        .frame(height: T.Row.oneLine)
-        .background(RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
-            .fill(hover || confirm ? T.fillHover : Color.clear).padding(.horizontal, -T.Row.hoverInset))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
         .contextMenu {
             if quittable { Button("Quit \(group.name)…", role: .destructive) { confirm = true } }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(group.name)\(group.count > 1 ? ", \(group.count) processes" : ""), CPU \(UsageText.percent(group.cpu)) percent, memory \(Fmt.bytes(group.memory))")
         .accessibilityAction(named: "Quit \(group.name)") { if quittable { confirm = true } }
+    }
+}
+
+/// This workspace's rebuildable folders, from the clean-up scan, as one line: moved to the Trash together, after a
+/// confirm. One at a time is the Clean-up page's. Only ever moves them to the Trash. Hidden when the scan found nothing.
+private struct WorkspaceCleanup: View {
+    @EnvironmentObject var store: Store
+    let root: String
+    @State private var confirm = false
+
+    var body: some View {
+        let items = Cleanup.items(in: root, from: store.cleanup)
+        if store.cleanupScanned, !items.isEmpty {
+            let total = items.reduce(0) { $0 + $1.size }
+            let ids = store.cleanupInUse
+            let inUse = items.filter { ids.contains($0.id) }.count
+            let names = ReadoutRules.workspaceFolders(items.map(\.kind))
+            VStack(alignment: .leading, spacing: T.Step.s4) {
+                PageHeading(title: "Clean-up")
+                WorkspaceLine(held: confirm) {
+                    HStack(alignment: .firstTextBaseline, spacing: T.Step.s10) {
+                        Text(names).font(T.Font.l3).foregroundStyle(T.text).lineLimit(1).truncationMode(.tail)
+                        if inUse > 0 { Text(ReadoutRules.WorkspaceWords.inUse).font(T.Font.l2).foregroundStyle(T.text2).fixedSize() }
+                    }
+                } detail: { lit in
+                    if confirm {
+                        HStack(spacing: T.Step.s8) {
+                            InstrumentPill(title: ReadoutRules.CleanupWords.moveToTrash, style: .danger) {
+                                _ = store.trash(items)
+                                confirm = false
+                            }
+                            InstrumentPill(title: ReadoutRules.CleanupWords.cancel, style: .text) { confirm = false }
+                        }
+                    } else if lit {
+                        InstrumentPill(title: ReadoutRules.CleanupWords.moveToTrash + "…", style: .text) { confirm = true }
+                    }
+                } figure: {
+                    Text(Fmt.diskBytes(total)).font(T.Font.l3).monospacedDigit().foregroundStyle(T.text2)
+                        .frame(minWidth: P.forColumn, alignment: .trailing)
+                }
+                .help(items.map { "\($0.path) · \(Fmt.diskBytes($0.size))" }.joined(separator: "\n"))
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("\(names)\(inUse > 0 ? ", in use" : ""), \(Fmt.diskBytes(total))")
+                .accessibilityAction(named: "Move to Trash") { confirm = true }
+                if confirm {
+                    Text(ReadoutRules.CleanupWords.confirm(count: items.count, size: total, inUse: inUse) + " " + CleanupNote.text)
+                        .font(T.Font.l2).foregroundStyle(T.text2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 }

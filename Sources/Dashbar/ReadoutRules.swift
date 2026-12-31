@@ -44,7 +44,7 @@ struct Readout: Equatable {
         var value: String
         /// Drawn smaller after the value: "%", "s", "running", "GB".
         var unit: String? = nil
-        /// A secondary note after it (the window's cells): "since 13:40", "of 30", "≈ $41".
+        /// More about it: after the value, or what pointing at it says (the workspace page's "Using now").
         var note: String? = nil
         /// A tool whose glyph goes before the value ("claude", "codex").
         var tool: String? = nil
@@ -767,18 +767,11 @@ enum ReadoutRules {
         var agents: [Agent] = []
         var subagentsRunning = 0
         var subagentsDone = 0
-        /// When its first process started.
-        var started: Date? = nil
-        /// Percent of one core's worth, as the window shows it.
-        var cpu: Double = 0
-        var cpuPeak: Double = 0
-        var memory: UInt64 = 0
-        var processes = 0
-        var watts: Double? = nil
-        var averageWatts: Double? = nil
-        var cpuTrace: [Double] = []
-        /// Fewer than two CPU samples yet: the CPU cell says so rather than show a zero.
-        var measuring = false
+        /// Dev servers, by process, and whether every one is barely used.
+        var servers = 0
+        var serversBarelyUsed = false
+        /// When the oldest of them started.
+        var serversStarted: Date? = nil
     }
 
     /// "Three subagents running, one done.", "One subagent running.", "Two subagents done.", or "".
@@ -795,39 +788,101 @@ enum ReadoutRules {
         w >= 10 ? String(format: "%.0f", w) : w >= 1 ? String(format: "%.1f", w) : String(format: "%.2f", w)
     }
 
+    /// "One dev server running.", "Two dev servers running, barely used.", or "".
+    static func serverLine(_ n: Int, barelyUsed: Bool) -> String {
+        n == 0 ? "" : "\(Words.count(n, "dev server")) running\(barelyUsed ? ", barely used" : "")."
+    }
+
     static func workspace(_ w: WorkspaceInput, now: Date, format: ReadoutFormat = .current) -> Readout {
         let needs = w.agents.filter { $0.state == .needsYou }
         let working = w.agents.filter { $0.state == .working }
-        let line1: String, figure: Readout.Figure
+        let finished = w.agents.filter { $0.state == .finished }
+        let servers = serverLine(w.servers, barelyUsed: w.serversBarelyUsed)
+        let subagents = subagentLine(running: w.subagentsRunning, done: w.subagentsDone)
+        let line1: String, line2: String, figure: Readout.Figure
         if !needs.isEmpty {
             line1 = needs.count == 1 ? "\(needs[0].tool) needs you." : "\(Words.count(needs.count, "agent")) need you."
+            line2 = subagents
             let since = needs.map(\.since).min()!
             figure = .init(value: Fmt.span(Int(now.timeIntervalSince(since))), caption: "waiting", tone: .needsYou)
         } else if !working.isEmpty {
             line1 = working.count == 1 ? "\(working[0].tool) is working." : "\(Words.count(working.count, "agent")) working."
+            line2 = subagents
             let since = working.map(\.since).min()!
-            figure = .init(value: Words.clock(now.timeIntervalSince(since)), caption: "working · since \(format.time(since))", tone: .working)
+            figure = .init(value: Words.clock(now.timeIntervalSince(since)), caption: "since \(format.time(since))", tone: .working)
+        } else if let since = w.agents.map(\.since).max() {
+            line1 = finished.count == 1 ? "\(finished[0].tool) just finished."
+                : w.agents.count == 1 ? "\(w.agents[0].tool) is idle." : "\(Words.count(w.agents.count, "agent")) idle."
+            line2 = servers
+            figure = .init(value: Fmt.span(Int(now.timeIntervalSince(since))), caption: "since \(format.time(since))", tone: .neutral)
         } else {
-            line1 = "Nothing is running here."
-            let since = w.agents.map(\.since).max()
-            figure = .init(value: since.map { Fmt.span(Int(now.timeIntervalSince($0))) } ?? "—",
-                           caption: since.map { "idle · since \(format.time($0))" } ?? "idle", tone: .neutral)
+            line1 = "No agent here."
+            line2 = servers
+            figure = .init(value: w.serversStarted.map { Fmt.span(Int(now.timeIntervalSince($0))) } ?? "—",
+                           caption: w.servers == 0 ? "nothing running" : w.servers == 1 ? "server up" : "first server up", tone: .neutral)
         }
-        let idle = needs.isEmpty && working.isEmpty
-        let (mv, mu) = Fmt.bytesSplit(w.memory, style: .memory)
-        let cells = [
-            w.started.map { Readout.Cell(label: "Uptime", value: Fmt.span(Int(now.timeIntervalSince($0))), note: "since \(format.time($0))") }
-                ?? Readout.Cell(label: "Uptime", value: "—"),
-            w.measuring ? Readout.Cell(label: "CPU", value: "—", note: "measuring")
-                : Readout.Cell(label: "CPU", value: "\(Int(w.cpu.rounded()))", unit: "%", note: "peak \(Int(w.cpuPeak.rounded()))%"),
-            Readout.Cell(label: "Memory", value: mv, unit: mu, note: "\(w.processes) \(w.processes == 1 ? "process" : "processes")"),
-            w.watts.map { wt in
-                Readout.Cell(label: "Energy", value: watts(wt), unit: "W",
-                             note: WorkspaceUsage.energyWord(wt).lowercased() + (w.averageWatts.map { " · avg \(watts($0)) W" } ?? ""))
-            } ?? Readout.Cell(label: "Energy", value: "—"),
+        return Readout(sentence: .init(line1: line1, line2: line2), figure: figure, cells: [])
+    }
+
+    enum WorkspaceWords {
+        static let using = "Using now"
+        static let inUse = "in use"
+        static func processes(_ n: Int) -> String { "\(n) \(n == 1 ? "process" : "processes")" }
+    }
+
+    struct WorkspaceUsingInput {
+        /// Percent of the Mac's CPU, as the System tab counts it.
+        var cpu: Double = 0
+        var cpuPeak: Double = 0
+        var memory: UInt64 = 0
+        var processes = 0
+        var watts: Double? = nil
+        var averageWatts: Double? = nil
+        /// Fewer than two samples yet: CPU and energy say so rather than show a zero, as memory does until it is read.
+        var measuring = false
+    }
+
+    /// CPU, memory and energy now; the note is what pointing at each says.
+    static func workspaceUsing(_ u: WorkspaceUsingInput) -> [Readout.Cell] {
+        let (mv, mu) = Fmt.bytesSplit(u.memory, style: .memory)
+        return [
+            u.measuring ? .init(label: "CPU", value: "—", note: "Measuring…")
+                : .init(label: "CPU", value: "\(Int(u.cpu.rounded()))", unit: "%", note: "Peaked at \(Int(u.cpuPeak.rounded()))% in the last few minutes"),
+            u.memory == 0 ? .init(label: "Memory", value: "—", note: "Measuring…")
+                : .init(label: "Memory", value: mv, unit: mu, note: "What its \(WorkspaceWords.processes(u.processes)) \(u.processes == 1 ? "is" : "are") holding, added up"),
+            u.watts.map { w in
+                .init(label: "Energy", value: watts(w), unit: "W",
+                      note: "\(WorkspaceUsage.energyWord(w))\(u.averageWatts.map { ", averaging \(watts($0)) W" } ?? ""), as macOS estimates it")
+            } ?? .init(label: "Energy", value: "—", note: u.measuring ? "Measuring…" : "Not reported by this Mac"),
         ]
-        return Readout(sentence: .init(line1: line1, line2: idle ? "" : subagentLine(running: w.subagentsRunning, done: w.subagentsDone)),
-                       figure: figure, cells: cells, band: .cpuTrace(w.cpuTrace))
+    }
+
+    /// Under the open process list: since when, and what is counted.
+    static func workspaceCounts(started: Date?, now: Date, format: ReadoutFormat = .current) -> String {
+        let up = started.map { "Running for \(Fmt.span(Int(now.timeIntervalSince($0)))), since \(format.time($0)). " } ?? ""
+        return up + "Counts its agents, its dev servers, everything they started (MCP servers too) and anything else running inside this folder."
+    }
+
+    /// "Claude Sonnet · context 34% · Terminal · runs :3000". The app isn't said when it repeats the tool or its note.
+    static func workspaceSessionDetail(agent: String, context: Int?, note: String?, host: String?, tool: String, ports: String?) -> String {
+        [agent.replacingOccurrences(of: " · ", with: " "), context.map { "context \($0)%" }, note,
+         host == tool || host == note ? nil : host, ports].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// "Started by Claude · 412 MB · pid 9101".
+    static func workspaceServerDetail(barelyUsed: Bool, startedBy: String?, memory: UInt64, pid: Int32) -> String {
+        [serverCaption(barelyUsed: barelyUsed, startedBy: startedBy, started: nil, command: nil, now: Date()),
+         memory > 0 ? Fmt.bytes(memory) : "", "pid \(pid)"].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// "node_modules and .next", "node_modules ×3, .next and 2 more".
+    static func workspaceFolders(_ kinds: [String]) -> String {
+        var order: [String] = [], counts: [String: Int] = [:]
+        for k in kinds { if counts[k] == nil { order.append(k) }; counts[k, default: 0] += 1 }
+        let names = order.map { counts[$0]! > 1 ? "\($0) ×\(counts[$0]!)" : $0 }
+        if names.count <= 2 { return names.joined(separator: " and ") }
+        let rest = order.dropFirst(2).reduce(0) { $0 + counts[$1]! }
+        return "\(names[0]), \(names[1]) and \(rest) more"
     }
 
     // MARK: Window: History

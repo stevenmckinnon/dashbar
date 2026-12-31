@@ -528,27 +528,56 @@ import Testing
     // MARK: Window: workspace page
 
     @Test func workspacePageWordedAsTheMock() {
-        let w = ReadoutRules.WorkspaceInput(agents: [.init(tool: "Claude", state: .working, since: ago(4 * 60)),
-                                                     .init(tool: "Codex", state: .idle, since: ago(12 * 60))],
-                                            subagentsRunning: 3, subagentsDone: 1, started: ago(52 * 60), cpu: 12, cpuPeak: 24,
-                                            memory: UInt64(1.11 * 1_073_741_824), processes: 9, watts: 3.1, averageWatts: 2.5)
-        let r = ReadoutRules.workspace(w, now: now, format: fmt)
-        #expect(lines(r) == ["Claude is working.", "Three subagents running, one done."])
-        #expect(r.figure.value == "4:00" && r.figure.caption == "working · since 14:28" && r.figure.tone == .working)
-        #expect(cells(r) == ["Uptime=52m (since 13:40)", "CPU=12 % (peak 24%)", "Memory=1.1 GB (9 processes)", "Energy=3.1 W (moderate · avg 2.5 W)"])
+        typealias Input = ReadoutRules.WorkspaceInput
+        func page(_ i: Input) -> Readout { ReadoutRules.workspace(i, now: now, format: fmt) }
+        func agent(_ tool: String, _ state: OverviewInput.AgentState, _ since: TimeInterval) -> Input.Agent { .init(tool: tool, state: state, since: ago(since)) }
 
-        let waiting = ReadoutRules.WorkspaceInput(agents: [.init(tool: "Claude", state: .needsYou, since: ago(34))])
-        let n = ReadoutRules.workspace(waiting, now: now, format: fmt)
+        let r = page(Input(agents: [agent("Claude", .working, 4 * 60), agent("Codex", .idle, 900)], subagentsRunning: 3, subagentsDone: 1, servers: 1))
+        #expect(lines(r) == ["Claude is working.", "Three subagents running, one done."])
+        #expect(r.figure.value == "4:00" && r.figure.caption == "since 14:28" && r.figure.tone == .working)
+        #expect(r.cells.isEmpty && r.band == nil)
+
+        let n = page(Input(agents: [agent("Claude", .needsYou, 34)]))
         #expect(n.sentence.line1 == "Claude needs you." && n.figure.value == "34s" && n.figure.caption == "waiting")
-        let idle = ReadoutRules.workspace(.init(agents: [.init(tool: "Codex", state: .idle, since: ago(600))], subagentsRunning: 0, subagentsDone: 2), now: now, format: fmt)
-        #expect(lines(idle) == ["Nothing is running here.", ""])
+
+        // Nobody working: who is here, and the servers that are still running.
+        #expect(lines(page(Input(agents: [agent("Codex", .idle, 600)], servers: 1))) == ["Codex is idle.", "One dev server running."])
+        #expect(lines(page(Input(agents: [agent("Codex", .idle, 600), agent("Claude", .finished, 60)]))) == ["Claude just finished.", ""])
+        #expect(lines(page(Input(agents: [agent("Codex", .idle, 600), agent("Claude", .idle, 700)]))) == ["Two agents idle.", ""])
+        let server = page(Input(servers: 1, serversBarelyUsed: true, serversStarted: ago(27 * 3600)))
+        #expect(lines(server) == ["No agent here.", "One dev server running, barely used."])
+        #expect(server.figure.value == "1d 3h" && server.figure.caption == "server up")
+        #expect(lines(page(Input(servers: 2)))[1] == "Two dev servers running.")
+        #expect(page(Input()).figure.caption == "nothing running")
+
         #expect(ReadoutRules.subagentLine(running: 1, done: 0) == "One subagent running.")
         #expect(ReadoutRules.subagentLine(running: 0, done: 2) == "Two subagents done.")
         #expect(ReadoutRules.subagentLine(running: 0, done: 0) == "")
+    }
 
-        // Before two CPU samples exist, the cell says it is measuring, never "0 %".
-        let fresh = ReadoutRules.workspace(.init(agents: [.init(tool: "Claude", state: .working, since: ago(5))], measuring: true), now: now, format: fmt)
-        #expect(cells(fresh)[1] == "CPU=— (measuring)")
+    @Test func workspaceUsingSaysEachFigureOnceWithTheRestInItsNote() {
+        let u = ReadoutRules.workspaceUsing(.init(cpu: 12, cpuPeak: 24, memory: UInt64(1.11 * 1_073_741_824), processes: 9, watts: 3.1, averageWatts: 2.5))
+        #expect(u.map { "\($0.label)=\($0.value) \($0.unit ?? "")" } == ["CPU=12 %", "Memory=1.1 GB", "Energy=3.1 W"])
+        #expect(u.map(\.note) == ["Peaked at 24% in the last few minutes", "What its 9 processes are holding, added up",
+                                   "Moderate, averaging 2.5 W, as macOS estimates it"])
+        // Before two samples exist it says it is measuring, never "0%"; a Mac with no energy figures says that.
+        let fresh = ReadoutRules.workspaceUsing(.init(measuring: true))
+        #expect(fresh[0].value == "—" && fresh[0].note == "Measuring…" && fresh[2].note == "Measuring…")
+        #expect(fresh[1].value == "—" && fresh[1].unit == nil && fresh[1].note == "Measuring…")   // never "Zero KB"
+        #expect(ReadoutRules.workspaceUsing(.init(processes: 1))[2].note == "Not reported by this Mac")
+        #expect(ReadoutRules.WorkspaceWords.processes(1) == "1 process")
+        #expect(ReadoutRules.workspaceCounts(started: ago(52 * 60), now: now, format: fmt).hasPrefix("Running for 52m, since 13:40. Counts its agents"))
+    }
+
+    @Test func workspaceRowDetails() {
+        #expect(ReadoutRules.workspaceSessionDetail(agent: "Claude · Sonnet", context: 34, note: nil, host: "Terminal", tool: "Claude", ports: "runs :3000")
+                == "Claude Sonnet · context 34% · Terminal · runs :3000")
+        #expect(ReadoutRules.workspaceSessionDetail(agent: "Codex", context: nil, note: "ChatGPT", host: "ChatGPT", tool: "Codex", ports: nil) == "Codex · ChatGPT")
+        #expect(ReadoutRules.workspaceServerDetail(barelyUsed: false, startedBy: "Claude", memory: 412 * 1_048_576, pid: 9101)
+                == "Started by Claude · 412 MB · pid 9101")
+        #expect(ReadoutRules.workspaceServerDetail(barelyUsed: false, startedBy: nil, memory: 0, pid: 7) == "pid 7")
+        #expect(ReadoutRules.workspaceFolders(["node_modules", ".next"]) == "node_modules and .next")
+        #expect(ReadoutRules.workspaceFolders(["node_modules", "node_modules", ".next", "dist", "build"]) == "node_modules ×2, .next and 2 more")
     }
 
     @Test func historyDaysFromEachToolsLedger() {
