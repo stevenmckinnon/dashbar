@@ -127,9 +127,13 @@ struct MenuBarStatus: Equatable {
     static let fps: Double = 8
     /// The sweep: the bar fills from low to full over this many frames (one second), easing out.
     static let sweepFrames = 8
-    /// Then it holds full, the static "working" cue, for this many frames (four seconds) before the next sweep.
-    /// Every change of the image costs the menu bar a redraw on each display, so the bar rests most of the time.
-    static let holdFrames = 32
+    /// Then it holds full, the static "working" cue, for this many frames (14 seconds) before the next sweep.
+    /// Every change of the image is redrawn once per space, nearly all of what Dashbar costs while an agent works, so
+    /// the bar rests most of the time.
+    static let holdFrames = 112
+
+    /// The share of the bar that is under half a pixel on a Retina display (its track is about 13 points wide).
+    static let invisibleStep = 0.02
 
     /// The bar's fill at tick `tick` of the working animation.
     static func sweep(tick: Int) -> CGFloat {
@@ -137,7 +141,9 @@ struct MenuBarStatus: Equatable {
         guard i < sweepFrames else { return 1 }
         let t = Double(i) / Double(sweepFrames - 1)
         let eased = 1 - pow(1 - t, 3)   // ease out: quick start, gentle arrival
-        return CGFloat(0.3 + 0.7 * eased)
+        let fill = 0.3 + 0.7 * eased
+        // The last frames move the bar by less than half a pixel: already full, so nothing is redrawn for them.
+        return CGFloat(1 - fill < invisibleStep ? 1 : fill)
     }
 
     /// Ticks from `tick` to the next one whose fill differs: 1 during the sweep, and from its last frame (already full)
@@ -270,7 +276,7 @@ enum MenuBarStatusImage {
 
 /// Drives the working animation and the transient "Done". The animation runs only while agents are working with
 /// animation on and Reduce Motion off. It wakes only when the bar's fill changes: 8 times a second through the 1-second
-/// sweep, then once more after the 4-second hold (`MenuBarStatus.ticksToNextChange`), with a one-shot timer each time;
+/// sweep, then once more after the 14-second hold (`MenuBarStatus.ticksToNextChange`), with a one-shot timer each time;
 /// otherwise nothing ticks, except a 30-second clock while the text shows the elapsed time.
 @MainActor
 final class MenuBarAnimator: ObservableObject {

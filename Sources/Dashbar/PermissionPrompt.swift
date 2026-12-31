@@ -18,7 +18,7 @@ struct PermissionPrompt: View {
                     .accessibilityHidden(true)
                 Text(heading).font(.system(size: UI.Size.body, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 6)
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                SurfaceClock(by: 1) { ctx in
                     Text(Self.remaining(request.expires, now: ctx.date))
                         .font(.system(size: UI.Size.caption).monospacedDigit())
                         .foregroundStyle(UI.textSecondary)

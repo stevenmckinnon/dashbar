@@ -50,7 +50,7 @@ struct AntigravityLimitsBlock: View {
             } else if let limits, !limits.isEmpty {
                 LimitList(limits: limits.flattened, tint: UI.google, history: store.antigravityShareHistory)
                 if let fetched = limits.fetchedAt {
-                    TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                    SurfaceClock(by: 30) { ctx in
                         if let line = Self.ageLine(writtenAt: fetched, now: ctx.date) {
                             HStack(spacing: UI.Space.xs + UI.Space.xxs) {
                                 Image(systemName: "clock").accessibilityHidden(true)

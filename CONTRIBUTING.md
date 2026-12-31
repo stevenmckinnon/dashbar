@@ -43,6 +43,9 @@ placeholders); use `--hosted` for those. Look at a render or the running app bef
   transcript lines (about 30 ms instead of about 5 s for ~1 GB of logs).
 - Agent log folders are watched with FSEvents rather than polled. With the panel closed, Dashbar only
   reacts to those changes plus a once-a-minute safety refresh.
+- The panel's views stay alive after it closes, so its clocks go through `SurfaceClock`, never a bare
+  `TimelineView`: it stops while the window is off screen. Each change of the menu bar image is redrawn once per
+  space, so the working sweep is the largest cost while an agent works. Draw as few frames as you can.
 - Ports, working folders, memory and command lines come from libproc, so nothing spawns `lsof` or `ps`.
 - `Dashbar --bench` prints timings for each collector.
 

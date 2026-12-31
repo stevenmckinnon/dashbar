@@ -192,16 +192,19 @@ import Testing
 
     @Test func framesWakeOnlyWhenTheFillChanges() {
         let cycle = S.sweepFrames + S.holdFrames
-        // Through the sweep, one tick at a time; from its last frame, straight to the next sweep.
-        for t in 0..<(S.sweepFrames - 1) { #expect(S.ticksToNextChange(after: t) == 1, "tick \(t)") }
-        #expect(S.ticksToNextChange(after: S.sweepFrames - 1) == S.holdFrames + 1)
-        // Walking the schedule from tick 0 for a few cycles: 8 wakeups per cycle, never one in the hold.
+        // Through the visible part of the sweep, one tick at a time; from the frame that fills the bar, straight to the
+        // next sweep.
+        let full = (0..<cycle).first { S.sweep(tick: $0) == 1 }!
+        #expect(full == 5)
+        for t in 0..<full { #expect(S.ticksToNextChange(after: t) == 1, "tick \(t)") }
+        #expect(S.ticksToNextChange(after: full) == cycle - full)
+        // Walking the schedule from tick 0 for a few cycles: 6 wakeups per cycle, never one in the hold.
         var tick = 0, wakes: [Int] = []
         while tick < 3 * cycle {
             tick += S.ticksToNextChange(after: tick)
             wakes.append(tick)
         }
-        #expect(wakes.count == 3 * S.sweepFrames)
+        #expect(wakes.count == 3 * (full + 1))
         #expect(wakes.allSatisfy { $0 % cycle < S.sweepFrames })
         // The same fills, in the same order and at the same ticks, as a timer firing every frame would show.
         var everyFrame: [(Int, CGFloat)] = []
@@ -220,6 +223,31 @@ import Testing
         animator.update(animating: true, clock: false)
         #expect(animator.scheduledTicks == 1)        // tick 0 is the sweep's first frame
         animator.update(animating: false, clock: false)
+    }
+}
+
+// MARK: - Clocks stop while their window is off screen
+
+@Suite struct SurfaceScheduleTests {
+    let start = Date(timeIntervalSince1970: 1_000)
+
+    @Test func ticksWhileOnScreen() {
+        let dates = SurfaceSchedule(interval: 1, running: true).entries(from: start, mode: .normal).prefix(3)
+        #expect(Array(dates) == [start, start.addingTimeInterval(1), start.addingTimeInterval(2)])
+    }
+
+    @Test func oneDateAndNoWakeupsWhileOffScreen() {
+        #expect(Array(SurfaceSchedule(interval: 0.1, running: false).entries(from: start, mode: .normal)) == [start])
+    }
+
+    /// Every periodic clock in the app goes through `SurfaceClock`: a bare one keeps a closed panel drawing.
+    @Test func noBareTimelineViews() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/Dashbar")
+        let bare = try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" && $0.lastPathComponent != "SurfaceClock.swift" }
+            .filter { try String(contentsOf: $0, encoding: .utf8).contains("TimelineView(") }
+        #expect(bare.map(\.lastPathComponent) == [])
     }
 }
 

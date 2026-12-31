@@ -571,7 +571,7 @@ private struct HistoryPlanBlockView: View {
 
     var body: some View {
         // Follows the clock, as the panel's runways do: now, the forecast and the even pace move between readings.
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in content(now: ctx.date) }
+        SurfaceClock(by: 30) { ctx in content(now: ctx.date) }
     }
 
     private func content(now: Date) -> some View {

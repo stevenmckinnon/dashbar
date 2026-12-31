@@ -253,7 +253,7 @@ struct WorkspaceDetailPage: View {
         let usage = store.workspaceUsage[workspace.root]
         let history = store.workspaceHistory[workspace.root] ?? WorkspaceHistory()
         VStack(alignment: .leading, spacing: 0) {
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in readout(usage, history, now: ctx.date) }
+            SurfaceClock(by: 1) { ctx in readout(usage, history, now: ctx.date) }
             Hairline()
             WorkspaceActionRow(workspace: workspace)
                 .padding(.top, UI.Instrument.Window.belowReadout - (UI.Instrument.Page.actionRow - T.Pill.height) / 2)
@@ -311,7 +311,7 @@ struct WorkspaceDetailPage: View {
     @ViewBuilder private var sessions: some View {
         let prompts = prompts
         let signature = prompts.map { "\($0.id):\($0.clamped)" }
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        SurfaceClock(by: 1) { ctx in
             sessionTable(prompts: prompts, now: ctx.date)
         }
         // The keys go to an empty view behind the table, not the table itself: a focused container would draw a focus

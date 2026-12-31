@@ -140,7 +140,7 @@ struct OverviewReadoutArea: View {
     var body: some View {
         let counting = !store.paused && !store.permissionRequests.isEmpty
         VStack(alignment: .leading, spacing: 0) {
-            TimelineView(.periodic(from: .now, by: counting && !reduceMotion ? 0.1 : 1)) { ctx in
+            SurfaceClock(by: counting && !reduceMotion ? 0.1 : 1) { ctx in
                 RulesReadout(readout: readout(ctx.date), keepsVerb: true, notes: .dropped, hairline: false)
             }
             if let warning = store.formatWarning { WarningLine(text: warning) }
@@ -216,7 +216,7 @@ struct OverviewTab: View {
         let signature = prompts.map { "\($0.id):\($0.clamped)" }
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 0) {
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                SurfaceClock(by: 1) { ctx in
                     VStack(alignment: .leading, spacing: 0) {
                         if table.groups.isEmpty { empty }
                         ForEach(Array(table.groups.enumerated()), id: \.element.id) { i, g in

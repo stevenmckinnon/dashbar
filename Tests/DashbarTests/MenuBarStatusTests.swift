@@ -92,12 +92,15 @@ import Testing
         #expect(abs(S.sweep(tick: 0) - 0.3) < 0.001)
         #expect(S.sweep(tick: S.sweepFrames - 1) == 1)
         // Rising through the sweep, then full until the next one.
-        for t in 1..<S.sweepFrames { #expect(S.sweep(tick: t) > S.sweep(tick: t - 1)) }
+        for t in 1..<S.sweepFrames where S.sweep(tick: t - 1) < 1 { #expect(S.sweep(tick: t) > S.sweep(tick: t - 1)) }
         for t in S.sweepFrames..<cycle { #expect(S.sweep(tick: t) == 1) }
         #expect(S.sweep(tick: cycle) == S.sweep(tick: 0))
         // Few changes per cycle: each one costs the menu bar a redraw.
         let distinct = Set((0..<cycle).map { S.sweep(tick: $0) })
-        #expect(distinct.count == S.sweepFrames)
+        #expect(distinct.count == 6)
+        // The jump to full is under half a pixel of the 13-point bar at 2x.
+        let last = distinct.filter { $0 < 1 }.max()!
+        #expect(last < 0.95 && 1 - S.invisibleStep > last)
     }
 
     @Test func accessibilityText() {

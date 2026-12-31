@@ -55,6 +55,8 @@ struct DashboardView: View {
     /// The footer shows the filter field in place of its key hints (after ⌘K or the magnifier) until it is closed.
     @State private var filtering = false
     @Namespace private var focusScope
+    /// Whether the panel is on screen: its clocks stop while it is closed (`SurfaceClock`).
+    @State private var onScreen = true
     /// Overview's ring, keyboard and open rows; here so the footer's hints follow the ring.
     @StateObject private var overviewKeys = OverviewKeys()
 
@@ -109,7 +111,8 @@ struct DashboardView: View {
         }
         // One flat, opaque surface: the Instrument's text colours are chosen for it.
         .background(UI.Instrument.panel)
-        .background { if scrolls { WindowVisibilityReader { store.setPanelVisible($0, surface: "panel") } } } // not in offline snapshots
+        .environment(\.surfaceVisible, onScreen)
+        .background { if scrolls { WindowVisibilityReader { onScreen = $0; store.setPanelVisible($0, surface: "panel") } } } // not in offline snapshots
         .background { if scrolls { PanelWindowFitter() } }
         .onAppear { store.setPanelVisible(true, surface: "panel") }
         .onDisappear { store.setPanelVisible(false, surface: "panel") }
@@ -425,6 +428,8 @@ struct WindowVisibilityReader: NSViewRepresentable {
     final class ReaderView: NSView {
         var onChange: (Bool) -> Void
         private var observer: NSObjectProtocol?
+        private var ordered: NSKeyValueObservation?
+        private var last: Bool?
 
         init(onChange: @escaping (Bool) -> Void) {
             self.onChange = onChange
@@ -435,14 +440,32 @@ struct WindowVisibilityReader: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            ordered = nil
             guard let window else { return }
             observer = NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
             ) { [weak self] note in
                 guard let w = note.object as? NSWindow else { return }
-                self?.onChange(w.occlusionState.contains(.visible))
+                self?.report(w.occlusionState.contains(.visible))
             }
-            onChange(window.occlusionState.contains(.visible))
+            // Occlusion is reported only once the window has been drawn. Being ordered in comes before that, so the
+            // clocks are right in the first frame of a panel that was closed for a while.
+            ordered = window.observe(\.isVisible, options: [.new]) { [weak self] _, change in
+                guard let shown = change.newValue else { return }
+                MainActor.assumeIsolated { self?.report(shown) }
+            }
+            // Not during SwiftUI's own update, which this is called in.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                self.report(window.occlusionState.contains(.visible))
+            }
+        }
+
+        private func report(_ visible: Bool) {
+            guard visible != last else { return }
+            last = visible
+            onChange(visible)
         }
 
         deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }

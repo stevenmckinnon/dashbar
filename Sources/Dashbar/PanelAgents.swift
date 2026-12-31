@@ -527,7 +527,7 @@ struct LimitBar: View {
     /// The countdown, the pace line and the mark follow the clock, not the reading: a limit can sit at the same percent
     /// for hours, and nothing else would redraw the row (issue #3). Same 30-second tick as the Overview's plan strip.
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in row(now: ctx.date) }
+        SurfaceClock(by: 30) { ctx in row(now: ctx.date) }
     }
 
     private func row(now: Date) -> some View {
@@ -849,7 +849,7 @@ struct ClaudeLimitsSection: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(problem).fixedSize(horizontal: false, vertical: true)
                     if waiting, let retryAt = store.claudePlanRetryAt {
-                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        SurfaceClock(by: 1) { ctx in
                             Text(retryAt > ctx.date ? "Trying again in \(PlanLimitsText.countdown(retryAt.timeIntervalSince(ctx.date)))"
                                                     : "Trying again…")
                                 .monospacedDigit().foregroundStyle(UI.textSecondary)
@@ -873,7 +873,7 @@ struct ClaudeLimitsSection: View {
             LimitList(limits: limits, tint: UI.claudeFill, history: store.shareHistory(limits, provider: .claude, account: nil))
             if let stale = store.claudePlan?.stale, let fetched = store.claudePlan?.fetchedAt {
                 // Worked out live, so "2m ago" keeps counting and the countdown says when it will refresh.
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                SurfaceClock(by: 1) { ctx in
                     HStack(spacing: UI.Space.xs + UI.Space.xxs) {
                         Image(systemName: "clock").accessibilityHidden(true)
                         Text(PlanLimitsText.staleLine(fetched: fetched, retryAt: store.claudePlanRetryAt, now: ctx.date))
@@ -883,7 +883,7 @@ struct ClaudeLimitsSection: View {
                 .font(.system(size: UI.Size.caption)).foregroundStyle(UI.textSecondary)
                 .help(stale.explanation)
             } else if store.claudePlan?.source == .statusLine, let fetched = store.claudePlan?.fetchedAt {
-                TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                SurfaceClock(by: 30) { ctx in
                     if let line = ClaudeStatusLine.ageLine(writtenAt: fetched, now: ctx.date) {
                         HStack(spacing: UI.Space.xs + UI.Space.xxs) {
                             Image(systemName: "clock").accessibilityHidden(true)
@@ -940,7 +940,7 @@ struct ClaudeAccountLimitsView: View {
             } else if !account.limits.isEmpty {
                 LimitList(limits: account.limits, tint: UI.claudeFill, history: store.shareHistory(claudeAccount: account))
                 if let fetched = account.fetchedAt {
-                    TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                    SurfaceClock(by: 30) { ctx in
                         if let line = ClaudeStatusLine.ageLine(writtenAt: fetched, now: ctx.date) {
                             HStack(spacing: UI.Space.xs + UI.Space.xxs) {
                                 Image(systemName: "clock").accessibilityHidden(true)
@@ -1260,7 +1260,7 @@ struct UsageReadout: View {
     var body: some View {
         let period = UsagePeriod.shown(periodRaw)
         VStack(spacing: 0) {
-            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            SurfaceClock(by: 30) { ctx in
                 let r = UsagePanelModel.readout(store: store, settings: settings, antigravityInstalled: antigravity.status.isInstalled,
                                                 showCost: showCost, period: period, now: ctx.date)
                 RulesReadout(readout: r, notes: .dropped, hairline: false)
@@ -1367,7 +1367,7 @@ struct UsagePanel: View {
 
     var body: some View {
         let period = UsagePeriod.shown(periodRaw)
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+        SurfaceClock(by: 30) { ctx in
             let blocks = UsagePanelModel.blocks(store: store, settings: settings,
                                                 antigravityInstalled: antigravity.status.isInstalled, period: period, now: ctx.date)
             let stops = blocks.filter(\.opens).map(\.id)
@@ -1572,7 +1572,7 @@ struct UsageLimitsArea: View {
         case .claude:
             if !block.rows.isEmpty, let stale = store.claudePlan?.stale, let fetched = store.claudePlan?.fetchedAt {
                 // Worked out live, so the countdown says when it will refresh.
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                SurfaceClock(by: 1) { ctx in
                     UsageNote(text: UsageRules.staleLine(fetched: fetched, stale: stale, retryAt: store.claudePlanRetryAt, now: ctx.date),
                               emphasis: true)
                 }
@@ -1635,7 +1635,7 @@ struct UsageLimitsArea: View {
                 VStack(alignment: .leading, spacing: IU.Step.s2) {
                     UsageNote(text: problem, symbol: waiting ? "clock" : "exclamationmark.triangle.fill", problem: !waiting)
                     if waiting, let retryAt = store.claudePlanRetryAt {
-                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        SurfaceClock(by: 1) { ctx in
                             UsageNote(text: retryAt > ctx.date ? "Trying again in \(PlanLimitsText.countdown(retryAt.timeIntervalSince(ctx.date)))"
                                                                : "Trying again…")
                         }

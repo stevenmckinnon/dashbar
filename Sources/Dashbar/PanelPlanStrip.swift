@@ -94,7 +94,7 @@ struct OverviewPlanLimits: View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 heading
-                TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                SurfaceClock(by: 30) { ctx in
                     VStack(alignment: .leading, spacing: T.Runway.spacing) {
                         if let fetched = store.claudePlan?.fetchedAt, let stale = store.claudePlan?.stale,
                            rows.contains(where: \.stale) {
@@ -212,7 +212,7 @@ struct OverviewLimitView: View {
             case .waiting(let message, let retryAt):
                 // Two lines at most, where the runway would be: what's happening and when it tries again. The rest of
                 // the explanation is in the tooltip.
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                SurfaceClock(by: 1) { ctx in
                     let retry = retryAt.map { $0 > ctx.date ? "Trying again in \(PlanLimitsText.countdown($0.timeIntervalSince(ctx.date)))." : "Trying again…" }
                     Text([Self.firstSentence(message), retry].compactMap { $0 }.joined(separator: " "))
                         .font(T.Font.l2).monospacedDigit().foregroundStyle(T.text2)

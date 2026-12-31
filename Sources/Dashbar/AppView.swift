@@ -20,6 +20,8 @@ struct AppView: View {
     /// stand aside.
     @FocusState private var sidebarFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Whether the window can be seen (not closed, minimised or covered): its clocks stop while it can't (`SurfaceClock`).
+    @State private var onScreen = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -41,7 +43,8 @@ struct AppView: View {
         .environment(\.openWorkspace) { root in model.page = .workspace(root) }
         // Inside the title bar's safe area, which the view then draws under: the minimum less the toolbar's 52.
         .frame(minWidth: AppWindow.minimumSize.width, minHeight: AppWindow.minimumSize.height - W.toolbarHeight)
-        .background { if !snapshot { WindowVisibilityReader { store.setPanelVisible($0, surface: "window") } } }
+        .environment(\.surfaceVisible, onScreen)
+        .background { if !snapshot { WindowVisibilityReader { onScreen = $0; store.setPanelVisible($0, surface: "window") } } }
         .onAppear { store.setPanelVisible(true, surface: "window") }
         .onDisappear { store.setPanelVisible(false, surface: "window") }
         .environment(\.inWindow, true)
@@ -244,7 +247,7 @@ private struct AppSidebar: View {
                     .padding(.top, W.sectionTop)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    SurfaceClock(by: 1) { ctx in
                         let groups = WindowFacts.groups(store)
                         let prompts = OverviewInputs.prompts(store)
                         VStack(alignment: .leading, spacing: 0) {
@@ -717,7 +720,7 @@ private struct WindowOverviewPage: View {
                 if let warning = store.formatWarning { WarningLine(text: warning).padding(.horizontal, W.margin - T.gutter) }
                 VStack(alignment: .leading, spacing: 0) {
                     columnHeader(cols, table: table)
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    SurfaceClock(by: 1) { ctx in
                         VStack(alignment: .leading, spacing: 0) {
                             if table.groups.isEmpty { empty }
                             ForEach(Array(table.groups.enumerated()), id: \.element.id) { i, g in
@@ -863,7 +866,7 @@ private struct WindowOverviewReadout: View {
 
     var body: some View {
         let counting = !store.paused && !store.permissionRequests.isEmpty
-        TimelineView(.periodic(from: .now, by: counting && !reduceMotion ? 0.1 : 1)) { ctx in
+        SurfaceClock(by: counting && !reduceMotion ? 0.1 : 1) { ctx in
             RulesReadout(readout: readout(ctx.date), keepsVerb: true, notes: .unit, hairline: false)
         }
     }
@@ -1239,7 +1242,7 @@ private struct WindowLowerBand: View {
     private func limits(_ rows: [OverviewLimitRow]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             heading(WW.planLimits, link: WW.usageLink, help: "Show every limit and your usage (⌘2)") { select(.tab(.agents)) }
-            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            SurfaceClock(by: 30) { ctx in
                 VStack(alignment: .leading, spacing: T.Runway.spacing) {
                     if let fetched = store.claudePlan?.fetchedAt, let stale = store.claudePlan?.stale, rows.contains(where: \.stale) {
                         Text(RunwayModel.staleLine(asOf: fetched, reason: OverviewRules.staleReason(rateLimited: stale == .rateLimited)))
