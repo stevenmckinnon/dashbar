@@ -43,7 +43,7 @@ struct WindowOverviewPage: View {
                             ForEach(table.groups) { g in group(g, prompts: prompts, now: ctx.date) }
                         }
                     }
-                    LooseServers(query: query, calm: true)
+                    LooseServers(query: query, glyphs: false)
                     alsoRunning.padding(.top, -T.Step.s16)   // the end of the list above, not a group
                     if !filtering { WindowOverviewLimits { select(.tab(.agents)) } }
                 }
@@ -150,7 +150,7 @@ private struct WindowOverviewReadout: View {
     var body: some View {
         let counting = !store.paused && !store.permissionRequests.isEmpty
         SurfaceClock(by: counting && !reduceMotion ? 0.1 : 1) { ctx in
-            RulesReadout(readout: readout(ctx.date), keepsVerb: true, hairline: false)
+            RulesReadout(readout: readout(ctx.date), keepsVerb: true)
         }
     }
 
@@ -158,24 +158,6 @@ private struct WindowOverviewReadout: View {
         var r = ReadoutRules.windowOverview(OverviewInputs.input(store, now: now), now: now)
         if reduceMotion { r.figure.tenths = nil }
         return r
-    }
-}
-
-/// A row's fill while the pointer or the keyboard is on it, with the keyboard's ring.
-private struct RowFill: View {
-    let shown: Bool
-    let ringed: Bool
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
-            .fill(shown ? T.fillHover : Color.clear)
-            .overlay {
-                if shown && ringed {
-                    RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
-                        .strokeBorder(T.link.opacity(T.Opacity.selectionRing), lineWidth: T.FocusRing.rowWidth)
-                }
-            }
-            .padding(.horizontal, -T.Row.hoverInset)
     }
 }
 
@@ -314,12 +296,14 @@ private struct WindowOverviewRow: View {
 }
 
 /// A row's right-click menu: the panel's quick actions (`OverviewQuickActions`) in words.
-private struct WorkspaceMenu: View {
+struct WorkspaceMenu: View {
     let workspace: Workspace
+    /// Shows its page: in the window here, or in the window from the panel ("Show docs-site in Window").
+    var place = ""
     let open: () -> Void
 
     var body: some View {
-        Button("Show \(workspace.name)", action: open)
+        Button("Show \(workspace.name)\(place)", action: open)
         Divider()
         ForEach(HostApp.shortcuts(for: workspace, limit: 1), id: \.name) { host in
             Button("Go to Session in \(host.name)") { HostApp.open(host, in: workspace) }
@@ -368,7 +352,7 @@ private struct WindowOverviewLimits: View {
                             if let limit = row.limit {
                                 WindowOverviewLimit(row: row, limit: limit, now: ctx.date, nameColumn: min(nameColumn, P.limitName), open: openUsage)
                             } else {
-                                OverviewLimitView(row: row, now: ctx.date).padding(.vertical, T.Step.s8)
+                                OverviewLimitNote(row: row).padding(.vertical, T.Step.s8)
                             }
                         }
                     }

@@ -676,16 +676,14 @@ private extension View {
             .padding(.bottom, W.margin)
     }
 
-    /// A panel readout (which draws its own 16 gutter and a hairline the full width under it) at the page's 24 margin,
-    /// its hairline cut to the content's edges.
+    /// A panel readout (which has its own 16 gutter) at the page's 24 margin.
     func windowReadout() -> some View {
-        mask(Rectangle().padding(.horizontal, T.gutter))
-            .padding(.horizontal, W.margin - T.gutter)
+        padding(.horizontal, W.margin - T.gutter)
     }
 }
 
 /// One of the panel's tabs on a page: its readout across the top, then its table under it, the two sharing one right
-/// edge, so a row's trailing value lines up with the figure and the cells above.
+/// edge, so a row's trailing value lines up with the figure above.
 private struct InstrumentPage<Top: View, Content: View>: View {
     @ViewBuilder var top: Top
     @ViewBuilder var content: Content

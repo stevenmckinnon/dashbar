@@ -40,7 +40,7 @@ import Testing
     }
 }
 
-/// The Overview table: rows numbered in page order, prompts under their row, the Idle fold, and the filter.
+/// The Overview table: rows in page order, prompts under their row, the Idle fold, and the filter.
 @Suite struct OverviewTableTests {
     let now = Date(timeIntervalSince1970: 1_796_308_320)
     typealias G = OverviewRules.GroupedWorkspaces
@@ -62,10 +62,9 @@ import Testing
          G(group: .idle, workspaces: ["a", "b", "c", "d", "e"].map { ws("idle-" + $0) })]
     }
 
-    @Test func rowsAreNumberedAndPromptsFollowTheirRowOldestFirst() {
+    @Test func promptsFollowTheirRowOldestFirst() {
         let t = OverviewRules.table(groups, prompts: [prompt("p2", "billing-api", secondsAgo: 20), prompt("p1", "billing-api", secondsAgo: 90)])
         #expect(t.groups.map(\.group) == [.needsYou, .working, .idle])
-        #expect(t.groups.flatMap { $0.rows.map(\.number) } == Array(1...8))
         #expect(t.groups[0].rows[0].prompts.map(\.id) == ["p1", "p2"])
         // Counts are agents in the group's state: billing-api's working agent counts under neither heading.
         #expect(t.groups.map(\.count) == [1, 2, 5])
@@ -115,12 +114,14 @@ import Testing
         // Filtering never folds.
         let idle = OverviewRules.table(groups, prompts: [], query: "idle")
         #expect(idle.groups.map(\.group) == [.idle] && idle.groups[0].hidden == 0 && !idle.groups[0].foldShown)
-        // Numbers follow what shows.
-        #expect(idle.groups[0].rows.map(\.number) == [1, 2, 3, 4, 5])
     }
 
-    @Test func columnsSayWhatTheTimeIs() {
-        #expect(OverviewRules.Group.allCases.map(OverviewRules.column) == ["waiting", "running for", "finished", "idle for"])
+    /// A tool whose plan limit is on the page isn't named again; the rest keep their names and counts.
+    @Test func alsoRunningLeavesOutToolsAlreadyShown() {
+        let items = ["Codex ×2", "Codex app", "Cursor", "Codexter"]
+        #expect(OverviewRules.alsoRunning(items, shown: ["Claude", "Codex"]) == ["Cursor", "Codexter"])
+        #expect(OverviewRules.alsoRunning(["Codex"], shown: ["Codex"]).isEmpty)
+        #expect(OverviewRules.alsoRunning(items, shown: []) == items)
     }
 
     @Test func modelsAndAgentsAsARowNamesThem() {
@@ -137,39 +138,11 @@ import Testing
         #expect(OverviewRules.agentLabel(.codex, model: "claude-opus-5-5") == "Codex")
     }
 
-    @Test func captionKeepsTheTailWhole() {
-        let c = OverviewRules.caption(title: "Fix invoice rounding", subagentsRunning: 3, account: "Work", model: "Opus", context: 42,
-                                      agents: 2, host: "Terminal")
-        // Both numbers say what they count: subagents, and the context window's use (not plan used).
-        #expect(c.text == "Fix invoice rounding" && c.plus == "+3 subagents" && c.tail == "· Work · Opus · 42% context · 2 agents")
-        #expect(OverviewRules.caption(title: "T", subagentsRunning: 1, account: nil, model: nil, context: nil, agents: 1, host: nil).plus
-                == "+1 subagent")
-        // No model or context: the app it runs in, unless the title already is it.
-        let bare = OverviewRules.caption(title: "Codex", subagentsRunning: 0, account: nil, model: nil, context: nil, agents: 1, host: "Terminal")
-        #expect(bare.plus == nil && bare.tail == "· Terminal")
-        #expect(OverviewRules.caption(title: "Terminal", subagentsRunning: 0, account: nil, model: nil, context: nil, agents: 1,
-                                      host: "Terminal").tail == nil)
-        // A session named after its tool doesn't repeat it as the model.
-        #expect(OverviewRules.caption(title: "Copilot", subagentsRunning: 0, account: nil, model: "Copilot", context: nil, agents: 1,
-                                      host: nil).tail == nil)
-    }
-
     @Test func rowTimes() {
         #expect(OverviewRules.rowValue(.working, since: now.addingTimeInterval(-249), now: now) == "4:09")
         #expect(OverviewRules.rowValue(.needsYou, since: now.addingTimeInterval(-35), now: now) == "35s")
         #expect(OverviewRules.rowValue(.idle, since: now.addingTimeInterval(-95 * 60), now: now) == "1h 35m")
         #expect(OverviewRules.rowValue(.idle, since: nil, now: now) == "—")
-    }
-
-    @Test func footerHintsFollowTheKeyboard() {
-        let p = PromptFocus.Prompt(id: "p", asked: now, answerable: true)
-        let q = PromptFocus.Prompt(id: "q", asked: now, answerable: false)
-        func keys(_ h: [(key: String, word: String)]) -> [String] { h.map { "\($0.key) \($0.word)" } }
-        #expect(keys(OverviewRules.keyHints(target: nil, cursorOnRow: true)) == ["↑↓ select", "⏎ open", "1–5 tabs", "⌘K filter"])
-        #expect(keys(OverviewRules.keyHints(target: p, cursorOnRow: false)) == ["⏎ allow once", "⌫ deny", "↑↓ select", "⌘K filter"])
-        #expect(keys(OverviewRules.keyHints(target: q, cursorOnRow: false)) == ["⌘O open session", "↑↓ select", "⌘K filter"])
-        // On a row, Return opens it even while a prompt is ringed.
-        #expect(keys(OverviewRules.keyHints(target: p, cursorOnRow: true)).contains("⏎ open"))
     }
 
     @Test func warningsSplitAtTheFirstSentence() {

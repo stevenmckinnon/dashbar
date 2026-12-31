@@ -503,9 +503,9 @@ private func session(id: String, root: String = "/dev/app", busy: Bool = false, 
     }
 
     @Test @MainActor func theWaitingNoteKeepsItsFirstSentence() {
-        #expect(OverviewLimitView.firstSentence(ClaudePlanLimits.rateLimitedMessage)
+        #expect(OverviewLimitNote.firstSentence(ClaudePlanLimits.rateLimitedMessage)
                 == "Claude is limiting how often plan usage can be read.")
-        #expect(OverviewLimitView.firstSentence("One sentence.") == "One sentence.")
+        #expect(OverviewLimitNote.firstSentence("One sentence.") == "One sentence.")
     }
 
     typealias Shared = ClaudePlanLimits.Shared

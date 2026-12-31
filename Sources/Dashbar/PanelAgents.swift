@@ -1013,13 +1013,11 @@ enum OpenCodeUsageText {
 
 // MARK: - Usage in the panel (Instrument)
 //
-// The panel's Usage tab: the readout fixed above the scroll (`UsageReadout`) with the range row under it (Today, 7d,
-// 14d: `UsageRangeControl`, the same stored choice as the window's picker), then one block per tool, split by
-// hairlines, in `UsageRules.order`: a heading row, a runway per plan limit, and one "Today" row ("Last 7 days" for a
-// longer range) that folds everything about the range (`UsageTodayFold`). The runways never follow the range. One
-// tool's row is open at a time. A tool with no limits block carries its row in its heading row; a tool unused in the
-// range folds to its heading. With more than one account, each account is a block
-// of its own, labelled. The window's page is `UsagePage`.
+// The panel's Usage tab: the readout fixed above the scroll (`UsageReadout`), then every plan limit as a bar (a click
+// opens its forecast), then "Tokens" with the range on its right (Today, 7d, 14d: `UsageRangeControl`, the same stored
+// choice as the window's) and a line per tool, which a click opens (`UsageToolDetail`). The limits never follow the
+// range. With more than one account, each account has its own lines, labelled. The rest (hours, in and out, cache,
+// projects) is on the window's page, `UsagePage`.
 
 private typealias IU = UI.Instrument
 
@@ -1036,14 +1034,14 @@ private typealias IU = UI.Instrument
     }
 }
 
-/// One limit under a tool's heading: a runway where it has a window, today's plain form where it doesn't.
+/// One of a tool's plan limits, with its forecast where it has a window.
 struct UsageLimitRow: Identifiable {
     let id: String
     let limit: RateLimit
     /// "5-hour", "Weekly", "Gemini · Weekly".
     let label: String
     let model: RunwayModel?
-    /// Today's share of a weekly limit, shown in the tool's Today fold.
+    /// Today's share of a weekly limit, shown under its forecast.
     let share: TodayShare?
 }
 
@@ -1072,24 +1070,24 @@ struct UsageBlock: Identifiable {
     var busy = false
     var kind: Limits = .none
     var rows: [UsageLimitRow] = []
-    /// The day this block's Today row tells.
+    /// What this block's line under Tokens tells.
     let summary: UsageSummary
-    /// Nothing today, no limits, nothing to say: the heading alone.
+    /// Nothing in the range, no limits, nothing to say.
     var idle = false
-    /// Why there are no limits, in the heading's tooltip, when that isn't worth a line of its own.
+    /// Why there are no limits, in its line's tooltip, when that isn't worth a line of its own.
     var note: String? = nil
 
-    /// No limits block: the heading row carries the Today row.
+    /// Nothing to show under Plan limits.
     var inline: Bool {
         if idle { return true }
         if case .none = kind { return rows.isEmpty }
         return false
     }
 
-    /// The range its row and fold tell (the tab's range control). Its limits never follow it.
+    /// The range its line tells. Its limits never follow it.
     var period: UsagePeriod = .today
 
-    /// The Today row opens: there are figures to show.
+    /// Its line opens: there are figures to show.
     var opens: Bool { !idle && !service.loading && summary.found && summary.warning == nil }
 
     /// The range's figures.
@@ -1247,122 +1245,102 @@ extension UsagePeriod {
     }
 }
 
-/// The Usage tab's readout, held above the scroll: the sentence, the range's tokens, and cost, sessions, subagents and
-/// the busiest hour (for a longer range: per day and the busiest day); then the range control's row.
+/// The Usage tab's readout, held above the scroll: the sentence and the range's tokens. Pointing at the figure adds the
+/// cost, the sessions, the busiest hour (or day) and the subagents' share.
 struct UsageReadout: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var antigravity = AntigravitySettings.shared
     @AppStorage(CostLine.showKey) private var showCost = true
-    /// The range, shared with the window's Usage page (`UsageTab`) and the list below.
+    /// The range, shared with the window's Usage page and the list below.
     @AppStorage(UsagePeriod.storageKey) private var periodRaw = UsagePeriod.today.rawValue
 
     var body: some View {
-        let period = UsagePeriod.shown(periodRaw)
-        VStack(spacing: 0) {
-            SurfaceClock(by: 30) { ctx in
-                let r = UsagePanelModel.readout(store: store, settings: settings, antigravityInstalled: antigravity.status.isInstalled,
-                                                showCost: showCost, period: period, now: ctx.date)
-                RulesReadout(readout: r, notes: .dropped, hairline: false)
-            }
-            // "Tokens and cost for" with the range at the right, on a hairline row of its own above the first tool (a
-            // group heading's height). With Claude, Codex and one grey tool the tab stays within 700. The chosen range's
-            // underline sits on the first tool's hairline, as the tab bar's does on its own.
-            HStack(spacing: IU.Step.s8) {
-                Text(UsageRules.rangeLabel).font(IU.Font.l2).foregroundStyle(IU.text3).lineLimit(1)
-                    .accessibilityHidden(true)
-                Spacer(minLength: IU.Step.s8)
-                UsageRangeControl(selection: Binding(get: { period }, set: { periodRaw = $0.rawValue }))
-            }
-            .frame(height: IU.Group.height)
-            .padding(.horizontal, IU.gutter)
-            .overlay(alignment: .top) { Hairline() }
+        SurfaceClock(by: 30) { ctx in
+            RulesReadout(readout: UsagePanelModel.readout(store: store, settings: settings, antigravityInstalled: antigravity.status.isInstalled,
+                                                          showCost: showCost, period: UsagePeriod.shown(periodRaw), now: ctx.date))
         }
     }
 }
 
-/// The range: "Today  7d  14d" as text, the chosen one primary with the tab bar's short underline, the others
-/// secondary. Each segment is a button (Tab reaches them with keyboard navigation on); ← and → step through them on the
-/// Usage tab (`UsagePanel`). VoiceOver reads one adjustable element, "Range", with the range as its value.
+/// The range: "Today  7d  14d" as text, the chosen one primary and semibold. Each is a button (Tab reaches them with
+/// keyboard navigation on); ← and → step through them on the Usage tab (`UsagePanel`). VoiceOver reads one adjustable
+/// element, "Range", with the range as its value.
 struct UsageRangeControl: View {
     @Binding var selection: UsagePeriod
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var underline
 
     var body: some View {
-        HStack(spacing: IU.Step.s10) {
+        HStack(spacing: IU.Step.s12) {
             ForEach(UsagePeriod.allCases) { p in
-                Segment(period: p, selected: p == selection, underline: underline) { pick(p) }
+                Segment(period: p, selected: p == selection) { selection = p }
             }
         }
-        .frame(maxHeight: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Range")
         .accessibilityValue(UsageRules.rangeLead(selection))
-        .accessibilityHint("Tokens and cost on this tab cover this range. Plan limits always show the current window.")
+        .accessibilityHint("Tokens on this tab cover this range. Plan limits always show the current window.")
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: pick(UsageRules.step(selection, by: 1))
-            case .decrement: pick(UsageRules.step(selection, by: -1))
+            case .increment: selection = UsageRules.step(selection, by: 1)
+            case .decrement: selection = UsageRules.step(selection, by: -1)
             @unknown default: break
             }
         }
     }
 
-    private func pick(_ p: UsagePeriod) {
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) { selection = p }
-    }
-
     private struct Segment: View {
         let period: UsagePeriod
         let selected: Bool
-        let underline: Namespace.ID
         let action: () -> Void
         @State private var hover = false
 
         var body: some View {
             Button(action: action) {
-                Text(period.short)
-                    .font(selected ? IU.Font.l2Medium : IU.Font.l2)
-                    .foregroundStyle(selected || hover ? IU.text : IU.text2)
+                // As wide as its semibold word either way, so choosing one never moves the others.
+                Text(period.short).font(IU.Font.l2Bold).hidden()
+                    .overlay {
+                        Text(period.short).font(selected ? IU.Font.l2Bold : IU.Font.l2)
+                            .foregroundStyle(selected || hover ? IU.text : IU.text2)
+                            .fixedSize()
+                    }
                     .lineLimit(1)
                     .fixedSize()
                     .frame(maxHeight: .infinity)
-                    .overlay(alignment: .bottom) {
-                        if selected {
-                            Capsule().fill(IU.text)
-                                .frame(width: IU.underlineWidth, height: IU.underlineHeight)
-                                .matchedGeometryEffect(id: "range", in: underline)
-                                .offset(y: IU.underlineHeight / 2)
-                        }
-                    }
+                    .touchTarget()
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
             .onHover { hover = $0 }
-            .help("Tokens and cost for \(UsageRules.rangeLead(period).lowercased()) (← →). Plan limits always show the current window.")
+            .help("Tokens for \(UsageRules.rangeLead(period).lowercased()) (← →)")
         }
     }
 }
 
-/// The Usage tab's body in the panel: one block per tool (or account), split by hairlines.
+/// The Usage tab's body in the panel: the plan limits as bars, then the range's tokens, a line per tool (or account).
 struct UsagePanel: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var antigravity = AntigravitySettings.shared
     @AppStorage(CostLine.showKey) private var showCost = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The range the rows tell, chosen in the readout's range row (`UsageRangeControl`).
+    /// The range the token lines tell.
     @AppStorage(UsagePeriod.storageKey) private var periodRaw = UsagePeriod.today.rawValue
-    /// The block whose Today is open; all start folded. `DASHBAR_USAGE_OPEN=claude` opens one in a `--demo` render.
+    /// The tool whose line is open. `DASHBAR_USAGE_OPEN=claude` opens one in a `--demo` render.
     @State private var open: String? = UsagePanel.demoOpen
-    /// The Today row the arrow keys are on.
+    /// The limit whose forecast is open.
+    @State private var openLimit: String? = UsagePanel.demoLimit
+    /// Limits at 0% that a long list folds away are shown.
+    @State private var showsUnused = false
+    /// The line the arrow keys are on: a limit's id or a tool's.
     @State private var selected: String?
-    /// The widest name among headings that carry their Today row: each such row starts there, so they line up.
-    @State private var nameColumn: CGFloat = 0
 
     static var demoOpen: String? {
         CommandLine.arguments.contains("--demo") ? ProcessInfo.processInfo.environment["DASHBAR_USAGE_OPEN"] : nil
+    }
+
+    /// `DASHBAR_USAGE_LIMIT="claude|Weekly"` opens that limit's forecast in a `--demo` render ("claude" on Overview).
+    static var demoLimit: String? {
+        CommandLine.arguments.contains("--demo") ? ProcessInfo.processInfo.environment["DASHBAR_USAGE_LIMIT"] : nil
     }
 
     var body: some View {
@@ -1370,36 +1348,134 @@ struct UsagePanel: View {
         SurfaceClock(by: 30) { ctx in
             let blocks = UsagePanelModel.blocks(store: store, settings: settings,
                                                 antigravityInstalled: antigravity.status.isInstalled, period: period, now: ctx.date)
-            let stops = blocks.filter(\.opens).map(\.id)
-            // The way to History sits on every heading with room for it; a heading that carries its Today row has none,
-            // unless no heading on the tab has room (then the first keeps it).
-            let roomy = blocks.contains { !$0.inline }
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(blocks) { b in
-                    // With no heading roomy enough, the first keeps the way to History and the others keep its slot
-                    // empty, so their chevrons stand in one column.
-                    UsageToolBlock(block: b, now: ctx.date, showCost: showCost, isOpen: open == b.id && b.opens,
-                                   isSelected: selected == b.id, showsHistory: !b.inline || (!roomy && b.id == blocks.first?.id),
-                                   keepsHistorySlot: !roomy, nameColumn: nameColumn) {
-                        toggle(b.id)
-                    }
-                }
+            let limited = blocks.filter { !$0.inline }
+            let stops = limited.flatMap(shownRows).filter { $0.model != nil }.map(\.id) + blocks.filter(\.opens).map(\.id)
+            VStack(alignment: .leading, spacing: IU.Panel.groupGap) {
+                if !limited.isEmpty { limits(limited, now: ctx.date) }
+                tokens(blocks, period: period, now: ctx.date)
             }
-            .onPreferenceChange(UsageNameWidth.self) { nameColumn = $0 }
             .background { keys(stops) }
         }
     }
 
+    // MARK: Plan limits
+
+    /// Two or more limits at 0% in a tool's long list (Antigravity's) fold into one line, as in the window.
+    private func foldedLabels(_ b: UsageBlock) -> Set<String> { Set(RateLimit.fold(b.rows.map(\.limit)).folded.map(\.label)) }
+
+    private func shownRows(_ b: UsageBlock) -> [UsageLimitRow] {
+        let folded = foldedLabels(b)
+        return b.rows.filter { showsUnused || !folded.contains($0.limit.label) }
+    }
+
+    private func limits(_ blocks: [UsageBlock], now: Date) -> some View {
+        let unused = blocks.reduce(0) { $0 + foldedLabels($1).count }
+        let columns = PanelLimitLine.Columns.fitting(blocks.flatMap { b in
+            shownRows(b).map { (b.tool, b.account, $0.label, UsageRules.shortLimitWords($0.limit, verdict: $0.model?.verdict, now: now).text) }
+        })
+        return VStack(alignment: .leading, spacing: 0) {
+            PanelHeading(title: UsageRules.PageWords.limits) {
+                if blocks.contains(where: \.busy) { ProgressView().controlSize(.mini).accessibilityLabel("Loading plan limits") }
+            }
+            ForEach(blocks) { b in
+                if b.rows.isEmpty {
+                    // Something to set up, wait for or fix: always in view, under the tool it is about.
+                    HStack(spacing: IU.Step.s8) {
+                        ToolGlyph(tool: b.tool)
+                        HStack(spacing: IU.Step.s6) {
+                            Text(b.tool.name).foregroundStyle(IU.text)
+                            if let account = b.account { Text(account).foregroundStyle(IU.text2) }
+                        }
+                        .font(IU.Font.l3).lineLimit(1)
+                    }
+                    .frame(height: IU.Panel.row)
+                    .accessibilityElement(children: .combine)
+                } else {
+                    ForEach(shownRows(b)) { row in
+                        PanelLimitLine(tool: b.tool, account: b.account, label: row.label, limit: row.limit, model: row.model, now: now,
+                                       columns: columns, isOpen: openLimit == row.id, isSelected: selected == row.id, share: row.share,
+                                       note: b.badge == nil ? nil : ExperimentalLimits.note) { toggle(row.id) }
+                    }
+                }
+                RoomBelow(space: IU.Step.s8) { UsageLimitsArea(block: b, now: now) }.padding(.leading, IU.Panel.indent)
+            }
+            if unused > 0 {
+                Disclosure(title: showsUnused ? "Show fewer" : "\(unused) more at 0%", isOpen: showsUnused) { showsUnused.toggle() }
+                    .frame(minHeight: IU.Panel.row)
+            }
+        }
+    }
+
+    // MARK: Tokens
+
+    private func tokens(_ blocks: [UsageBlock], period: UsagePeriod, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PanelHeading(title: UsageRules.PageWords.tokens) {
+                UsageRangeControl(selection: Binding(get: { period }, set: { periodRaw = $0.rawValue }))
+            }
+            ForEach(blocks) { toolRow($0, now: now) }
+            QuietLink(title: UsageRules.PageWords.history, help: "Open History: 30 days of usage and how full each plan window got") {
+                AppWindow.shared.show(store: store, page: .history)
+            }
+            .frame(minHeight: IU.Panel.row)
+        }
+    }
+
+    private func toolRow(_ b: UsageBlock, now: Date) -> some View {
+        let s = b.service
+        let isOpen = open == b.id && b.opens
+        let unknown = b.summary.warning != nil
+        // What stands in for a figure: never a quiet zero.
+        let state = s.loading ? UsageRules.PageWords.scanning : unknown ? nil : !b.summary.found ? "No transcripts found" : b.idle ? b.period.noUsage : nil
+        let detail = [b.plan, tail(b)].compactMap { $0 }.joined(separator: " · ")
+        let value = b.opens ? Fmt.tokens(b.usage.totals.total) : nil
+        return PanelRow(glyph: .tool(b.tool), title: s.name, quiet: [b.account, state].compactMap { $0 }.joined(separator: " · "),
+                        detail: detail.isEmpty ? nil : AnyView(RowDetail(text: detail).help(costHelp(b))), value: value, valueColor: IU.text,
+                        isOpen: isOpen, isSelected: selected == b.id, below: below(b, isOpen: isOpen, now: now),
+                        spoken: InstrumentSpeech.expand([s.name, b.account, state, value.map { $0 + " tokens" }, tail(b)]
+                            .compactMap { $0 }.joined(separator: ", ")),
+                        action: b.opens ? { toggle(b.id) } : nil)
+            .help(b.note ?? "")
+            .accessibilityHint(b.opens ? UsageRules.rowHint(isOpen: isOpen) : b.note ?? "")
+    }
+
+    private func below(_ b: UsageBlock, isOpen: Bool, now: Date) -> AnyView? {
+        if let warning = b.summary.warning, !b.service.loading {
+            return AnyView(UsageNote(text: "Usage unknown: Dashbar can't read this tool's logs. Check for a Dashbar update.",
+                                     symbol: "exclamationmark.triangle.fill", problem: true).help(warning).accessibilityHint(warning))
+        }
+        if !b.summary.found, !b.service.loading, let note = b.service.unknownNote {
+            return AnyView(UsageNote(text: note, symbol: "questionmark.circle"))
+        }
+        return isOpen ? AnyView(UsageToolDetail(block: b, now: now, showCost: showCost).transition(.opacity)) : nil
+    }
+
+    /// "≈ $56 at API prices", or "14 premium requests" for a tool its plan bills.
+    private func tail(_ b: UsageBlock) -> String? {
+        let i = b.period.rawValue
+        let premium = b.service.premiumRequests.flatMap { $0.indices.contains(i) ? $0[i] : nil }
+        guard b.opens, let t = UsageRules.todayTail(cost: b.usage.cost, showCost: showCost, planBilled: b.service.planBilled, premium: premium) else { return nil }
+        return b.service.planBilled ? t : t + " at API prices"
+    }
+
+    private func costHelp(_ b: UsageBlock) -> String {
+        if b.service.planBilled { return b.service.costNote ?? "" }
+        return showCost && b.opens ? CostLine.help(note: b.service.costNote, missing: b.usage.unpriced) : ""
+    }
+
+    // MARK: Keys
+
+    /// A click or ⏎ on a limit or a tool: one of each is open at a time.
     private func toggle(_ id: String) {
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
-            open = open == id ? nil : id
+            if id.contains("|") { openLimit = openLimit == id ? nil : id } else { open = open == id ? nil : id }
         }
         selected = id
     }
 
-    /// ↑↓ move between Today rows, ⏎ opens or closes the selected one, ← → step the range (only on this tab: nothing
-    /// else in the panel uses them). Invisible, out of the Tab order and away from VoiceOver (each row is a button of
-    /// its own, and the range control is adjustable).
+    /// ↑↓ move between the lines that open, ⏎ opens or closes the selected one, ← → step the range (only on this tab:
+    /// nothing else in the panel uses them). Invisible, out of the Tab order and away from VoiceOver (each line is a
+    /// button of its own, and the range control is adjustable).
     private func keys(_ stops: [String]) -> some View {
         Group {
             Button("") { move(-1, stops) }.keyboardShortcut(.upArrow, modifiers: [])
@@ -1416,10 +1492,7 @@ struct UsagePanel: View {
         .accessibilityHidden(true)
     }
 
-    private func stepRange(_ by: Int) {
-        let next = UsageRules.step(UsagePeriod.shown(periodRaw), by: by)
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) { periodRaw = next.rawValue }
-    }
+    private func stepRange(_ by: Int) { periodRaw = UsageRules.step(UsagePeriod.shown(periodRaw), by: by).rawValue }
 
     private func move(_ by: Int, _ stops: [String]) {
         guard !stops.isEmpty else { return }
@@ -1428,148 +1501,80 @@ struct UsagePanel: View {
     }
 }
 
-/// One tool's block: heading, limits, the Today row and, when open, its fold.
-struct UsageToolBlock: View {
-    @EnvironmentObject var store: Store
-    let block: UsageBlock
-    let now: Date
-    let showCost: Bool
-    let isOpen: Bool
-    let isSelected: Bool
-    var showsHistory = true
-    /// Without the way to History, keep its room (the tab's other headings have it in the same place).
-    var keepsHistorySlot = false
-    /// Where a heading's own Today row starts, past the widest such name on the tab (`UsageNameWidth`).
-    var nameColumn: CGFloat = 0
-    let toggle: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            heading
-            if !block.inline {
-                UsageLimitsArea(block: block, now: now)
-                UsageTodayRow(block: block, showCost: showCost, isOpen: isOpen, isSelected: isSelected, toggle: toggle)
-                    .padding(.top, IU.Step.s4)
-            }
-            if isOpen {
-                UsageTodayFold(block: block, now: now, showCost: showCost)
-                    .transition(.opacity)
-            }
-        }
-        .padding(.horizontal, IU.gutter)
-        .padding(.bottom, IU.Step.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .headingRule()
+/// Room under a view that may turn out empty: none when it is.
+private struct RoomBelow: Layout {
+    let space: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let s = subviews.first?.sizeThatFits(proposal) ?? .zero
+        return CGSize(width: s.width, height: s.height > 0 ? s.height + space : 0)
     }
-
-    /// 26 tall: glyph, name, account, plan; then the Experimental tag, or (with no limits block) the Today row; and
-    /// the way to History.
-    private var heading: some View {
-        HStack(spacing: IU.Step.s6) {
-            ToolGlyph(tool: block.tool)
-            HStack(spacing: IU.Step.s6) {
-                Text(block.service.name).font(IU.Font.l3Bold).foregroundStyle(IU.text).layoutPriority(1)
-                if let account = block.account { Text(account).font(IU.Font.l3).foregroundStyle(IU.text2) }
-                if let plan = block.plan { Text(plan).font(IU.Font.l3).foregroundStyle(IU.text2) }
-            }
-            .lineLimit(1)
-            .fixedSize(horizontal: block.inline && !block.idle, vertical: false)
-            .background {
-                if block.inline && !block.idle {
-                    GeometryReader { g in Color.clear.preference(key: UsageNameWidth.self, value: g.size.width) }
-                }
-            }
-            .frame(minWidth: block.inline && !block.idle ? nameColumn : nil, alignment: .leading)
-            .help(block.note ?? "")
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityHint(block.note ?? "")
-            if block.idle {
-                Spacer(minLength: IU.Step.s8)
-                Text(block.period.noUsage).font(IU.Font.l2).foregroundStyle(IU.text3).lineLimit(1).fixedSize()
-            } else if block.inline {
-                UsageTodayRow(block: block, showCost: showCost, isOpen: isOpen, isSelected: isSelected, toggle: toggle)
-                    .padding(.leading, IU.Step.s8)
-            } else {
-                Spacer(minLength: IU.Step.s8)
-                if let badge = block.badge { InstrumentTag(text: badge) }
-                if block.busy { ProgressView().controlSize(.mini).accessibilityLabel("Loading plan limits") }
-            }
-            if showsHistory || keepsHistorySlot {
-                InstrumentIconButton(symbol: "arrow.up.right", help: "Open History: 30 days of usage and how full each plan window got") {
-                    AppWindow.shared.show(store: store, page: .history)
-                }
-                .padding(.trailing, -IU.Step.s6)
-                .opacity(showsHistory ? 1 : 0)
-                .allowsHitTesting(showsHistory)
-                .accessibilityHidden(!showsHistory)
-            }
-        }
-        .frame(height: IU.Usage.headingHeight)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 
-/// The widest name on the Usage tab among headings that carry their Today row.
+/// What a click on a tool's line opens: its models, then its sessions, busiest hour and subagents, and whatever the
+/// figures leave out. The window's Usage page has the rest.
+struct UsageToolDetail: View {
+    let block: UsageBlock
+    let now: Date
+    let showCost: Bool
+
+    var body: some View {
+        let s = block.service, day = block.usage
+        let models = RankList.shortModels(day.models)
+        let facts = ReadoutRules.usageDetail(UsageRules.readoutInput(
+            tools: [.init(name: s.name, tokens: day.totals.total, sessions: block.summary.sessionsToday, subagentTokens: day.subagentTokens,
+                          hours: block.summary.last24, days: block.summary.last14)],
+            limits: [], showCost: false, now: now, period: block.period), now: now)
+        VStack(alignment: .leading, spacing: IU.Step.s4) {
+            if !models.isEmpty {
+                UsageTodayFold.modelsLine(models, costs: false).lineLimit(2)
+                    .accessibilityLabel("Models: " + models.map { "\($0.name) \(Fmt.tokens($0.value))" }.joined(separator: ", "))
+            }
+            if let facts { Text(facts) }
+            if s.planBilled { Text(CopilotUsageText.noCost).help(s.costNote ?? "") }
+            if let caption = s.caption { Text(caption) }
+            if let why = block.note { Text(why) }
+            if let unknown = s.unknownNote { UsageNote(text: unknown, symbol: "questionmark.circle") }
+            if showCost, !s.planBilled, day.totals.total > 0, !day.unpriced.isEmpty {
+                Text("No price for \(day.unpriced.joined(separator: ", ")), so it's left out of the cost")
+            }
+        }
+        .font(IU.Font.l2).monospacedDigit().foregroundStyle(IU.text2)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.bottom, IU.Step.s8)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The widest tool name in the window's list of limits.
 struct UsageNameWidth: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-/// "Experimental": a small outlined tag after a tool's name.
-struct InstrumentTag: View {
-    static let experimental = "Experimental. Read from Anthropic with Claude Code's sign-in, through an undocumented request that may stop working. Claude Code's status line, in Settings → Integrations, is the steadier source."
-    let text: String
-    var body: some View {
-        Text(text).font(IU.Font.l1).foregroundStyle(IU.text2)
-            .padding(.horizontal, IU.Usage.tagHorizontal).padding(.vertical, IU.Usage.tagVertical)
-            .overlay(Capsule().strokeBorder(IU.hairStrong, lineWidth: IU.hairline))
-            .lineLimit(1)
-            .fixedSize()
-            .help(Self.experimental)
-    }
+/// What pointing at Claude's limits adds while they come from the undocumented request.
+enum ExperimentalLimits {
+    static let note = "Experimental. Read from Anthropic with Claude Code's sign-in, through an undocumented request that may stop working. Claude Code's status line, in Settings → Integrations, is the steadier source."
 }
 
-/// A block's limits: the runways, with the lines that explain them (setup, problems, an earlier reading, its age).
+/// The lines that explain a tool's limits: setup, problems, an earlier reading, its age. Nothing when there's nothing to say.
 struct UsageLimitsArea: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var antigravity = AntigravitySettings.shared
     let block: UsageBlock
     let now: Date
-    /// Only the lines, no runways: the window's page draws the limits its own way.
-    var notesOnly = false
-    @State private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: IU.Runway.spacing) {
+        VStack(alignment: .leading, spacing: IU.Step.s4) {
             above
-            if !block.rows.isEmpty && !notesOnly { runways }
             below
         }
     }
 
-    @ViewBuilder private var runways: some View {
-        // A long list (Antigravity's) folds two or more at 0% into one line, as the cards did (`RateLimit.fold`).
-        let fold = RateLimit.fold(block.rows.map(\.limit))
-        let folded = Set(fold.folded.map(\.label))
-        ForEach(block.rows.filter { expanded || !folded.contains($0.limit.label) }) { UsageRunwayView(row: $0, tool: block.tool, now: now) }
-        if !fold.folded.isEmpty {
-            Button { expanded.toggle() } label: {
-                HStack(spacing: IU.Step.s4) {
-                    Text(expanded ? "Show fewer" : "\(fold.folded.count) more at 0%")
-                    Image(systemName: "chevron.right").font(.system(size: IU.Size.chevron, weight: .semibold))
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
-                        .accessibilityHidden(true)
-                }
-                .font(IU.Font.l2).foregroundStyle(IU.text3)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle())
-            .help(expanded ? "Hide the limits at 0% used" : fold.folded.map(\.label).joined(separator: ", "))
-        }
-    }
-
-    /// Lines under the heading, before the runways.
+    /// An earlier reading.
     @ViewBuilder private var above: some View {
         switch block.kind {
         case .claude:
@@ -1586,7 +1591,7 @@ struct UsageLimitsArea: View {
         }
     }
 
-    /// Lines after the runways, or in their place.
+    /// Everything else.
     @ViewBuilder private var below: some View {
         switch block.kind {
         case .none:
@@ -1705,20 +1710,8 @@ struct UsageNote: View {
     }
 }
 
-/// One limit: a runway where it has a window and a reset, else today's form (its name, a plain meter, and what it
-/// says: the reset or the money behind it).
-struct UsageRunwayView: View {
-    let row: UsageLimitRow
-    let tool: InstrumentTool
-    let now: Date
-
-    var body: some View {
-        Group {
-            if let m = row.model { runway(m) } else { plain }
-        }
-        .help(LimitBar.sourceNote(row.limit) ?? "")
-    }
-
+/// A forecast drawn from its model: the chart a limit's line opens, in the panel and the window.
+enum UsageRunwayView {
     private static func tone(_ m: RunwayModel) -> RunwayTone {
         m.staleSince != nil ? .stale : m.isUsedUp ? .bad : m.isRunningOut ? .warn : .normal
     }
@@ -1740,139 +1733,9 @@ struct UsageRunwayView: View {
                       color: color, state: state, stale: m.staleSince != nil, dayTicks: m.dayTicks, today: m.today, height: height)
     }
 
-    private func runway(_ m: RunwayModel) -> some View {
-        let tone = Self.tone(m)
-        return RunwayBlock(
-            title: RunwayTitle(window: row.label, usedPercent: Int(max(0, row.limit.usedPercent).rounded()),
-                               tone: tone == .stale ? .normal : tone),
-            runway: Self.drawing(m, color: tool.color),
-            verdict: Self.verdict(m))
-    }
-
-    private var plain: some View {
-        let used = min(max(row.limit.usedPercent, 0), 100)
-        let words = row.limit.credits?.text ?? row.limit.resetsAt.map { Fmt.resets($0, now: now) } ?? ""
-        return VStack(alignment: .leading, spacing: IU.Runway.gap) {
-            RunwayTitle(window: row.label, usedPercent: Int(used.rounded()), tone: used >= 100 ? .bad : .normal)
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(IU.hairStrong).frame(height: IU.Runway.line)
-                    Capsule().fill(used >= 100 ? IU.red : tool.color)
-                        .frame(width: g.size.width * LimitBar.shownFraction(used), height: IU.Runway.line)
-                }
-                .frame(maxHeight: .infinity)
-            }
-            .frame(height: IU.Usage.plainMeter)
-            if !words.isEmpty {
-                Text(words).font(IU.Font.l2).foregroundStyle(IU.text3).lineLimit(1).frame(height: IU.Runway.verdictHeight)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.label), \(Int(used.rounded())) percent used\(words.isEmpty ? "" : ", " + InstrumentSpeech.expand(words))")
-    }
 }
 
-/// "Today · 153M tokens · about $56 ›": opens the tool's day. While the figures can't be shown it says why instead.
-struct UsageTodayRow: View {
-    let block: UsageBlock
-    let showCost: Bool
-    let isOpen: Bool
-    let isSelected: Bool
-    let toggle: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hover = false
-
-    var body: some View {
-        let s = block.service
-        let summary = block.summary
-        Group {
-            if s.loading {
-                HStack(spacing: IU.Step.s6) {
-                    ProgressView().controlSize(.mini)
-                    UsageNote(text: "Scanning transcripts…")
-                }
-            } else if let warning = summary.warning {
-                // Never a quiet zero: the figure is unknown, with the reason in the tooltip.
-                UsageNote(text: "Usage unknown: Dashbar can't read this tool's logs. Check for a Dashbar update.", symbol: "exclamationmark.triangle.fill", problem: true)
-                    .help(warning)
-                    .accessibilityHint(warning)
-            } else if !summary.found {
-                if let note = s.unknownNote { UsageNote(text: note, symbol: "questionmark.circle") } else { UsageNote(text: "No transcripts found") }
-            } else {
-                button
-            }
-        }
-        .frame(minHeight: IU.Row.oneLine)
-    }
-
-    private var tail: String? {
-        let i = block.period.rawValue
-        let premium = block.service.premiumRequests.flatMap { $0.indices.contains(i) ? $0[i] : nil }
-        return UsageRules.todayTail(cost: block.usage.cost, showCost: showCost, planBilled: block.service.planBilled, premium: premium)
-    }
-
-    private var words: Text {
-        var t = Text(UsageRules.rangeLead(block.period)).fontWeight(.medium).foregroundColor(IU.text)
-            + Text(" · ").foregroundColor(IU.text2)
-            + Text(Fmt.tokens(block.usage.totals.total)).fontWeight(.medium).foregroundColor(IU.text)
-            + Text(" tokens").foregroundColor(IU.text2)
-        if let tail, let space = tail.firstIndex(of: " ") {
-            // The tail's figure in primary: "about $56", "14 premium requests".
-            if tail.hasPrefix("about ") {
-                t = t + Text(" · about ").foregroundColor(IU.text2)
-                    + Text(tail[tail.index(after: space)...]).fontWeight(.medium).foregroundColor(IU.text)
-            } else {
-                t = t + Text(" · ").foregroundColor(IU.text2) + Text(tail[..<space]).fontWeight(.medium).foregroundColor(IU.text)
-                    + Text(tail[space...]).foregroundColor(IU.text2)
-            }
-        }
-        return t
-    }
-
-    private var help: String {
-        let s = block.service
-        if s.planBilled { return s.costNote ?? "" }
-        return showCost ? CostLine.help(note: s.costNote, missing: block.usage.unpriced) : ""
-    }
-
-    private var button: some View {
-        Button(action: toggle) {
-            HStack(spacing: IU.Step.s6) {
-                words.font(IU.Font.l2).monospacedDigit().lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: IU.Step.s4)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: IU.Size.chevron, weight: .semibold))
-                    .foregroundStyle(IU.text3)
-                    .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: isOpen)
-                    .accessibilityHidden(true)
-            }
-            .frame(height: IU.Row.oneLine)
-            .background {
-                RoundedRectangle(cornerRadius: IU.Radius.rowHover, style: .continuous)
-                    .fill(hover || isSelected ? IU.fillHover : Color.clear)
-                    .overlay {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: IU.Radius.rowHover, style: .continuous)
-                                .strokeBorder(IU.link.opacity(IU.Opacity.selectionRing), lineWidth: IU.FocusRing.rowWidth)
-                        }
-                    }
-                    .padding(.horizontal, -IU.Row.hoverInset)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .onHover { hover = $0 }
-        .help(help)
-        .accessibilityLabel(InstrumentSpeech.expand([UsageRules.rangeLead(block.period), Fmt.tokens(block.usage.totals.total) + " tokens", tail]
-            .compactMap { $0 }.joined(separator: ", ")))
-        .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-        .accessibilityHint(UsageRules.rowHint(block.period, isOpen: isOpen))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
-/// Everything the tool's card showed about the range: models with their cost, tokens by hour (Today) or by day (7d,
+/// Everything there is to say about a tool's range, for the window's "Show each tool": models with their cost, tokens by hour (Today) or by day (7d,
 /// 14d), in and out and cache, subagents' share, today's share of each weekly limit (always today's: it belongs to the
 /// limit), and the notes that go with the figures.
 struct UsageTodayFold: View {

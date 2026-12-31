@@ -6,6 +6,11 @@ enum DemoData {
     /// DASHBAR_DEMO_SUBAGENTS_OPEN=1 renders the panel's subagent line opened into its list.
     nonisolated static var subagentsOpen: Bool { ProcessInfo.processInfo.environment["DASHBAR_DEMO_SUBAGENTS_OPEN"] != nil }
 
+    /// DASHBAR_PANEL_OPEN=docs-site renders that row opened (a workspace on Overview, "Memory" on System).
+    nonisolated static var panelOpen: String? {
+        CommandLine.arguments.contains("--demo") ? ProcessInfo.processInfo.environment["DASHBAR_PANEL_OPEN"] : nil
+    }
+
     static func apply(to store: Store) {
         let now = Date()
         func minutes(_ m: Double) -> Date { now.addingTimeInterval(-m * 60) }

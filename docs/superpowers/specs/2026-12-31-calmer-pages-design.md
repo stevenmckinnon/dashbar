@@ -46,7 +46,7 @@ Approved from its mockup on 31 December 2026. It answers: will a limit run out, 
 - **Each tool:** hours or days, sessions, models, in, out and cache, subagents, accounts and premium requests, behind "Show
   each tool". "Experimental" is on a limit's hover.
 
-The menu bar panel's Usage tab is not changed.
+The menu bar panel's tab is described under The menu bar panel.
 
 ## Overview (the window's page)
 
@@ -76,6 +76,22 @@ Approved from its mockup on 31 December 2026. It answers: what is happening here
 - **Clean-up:** one line for all its folders. One folder at a time is done on the Clean-up page.
 - **Prompts** are answered exactly as before. A touch Mac always shows the rows' details and actions.
 
+## The menu bar panel
+
+Approved from its mockup on 31 December 2026. It answers in a glance: does anything need me, and am I about to run out?
+
+- **Every tab:** the sentence and one figure, then one line per thing. Only an agent that is working or waiting has a second
+  line. Agent, context, uptime, cost and Stop show on hover, on the keyboard's row and when open; on a touch Mac, always.
+- **No row of stats, row numbers, column labels or key hints.** Every key still works and is in the tooltips and the docs.
+  Prompts keep the keys on their buttons.
+- **Plan limits** are bars, as in the window: solid used, faint forecast, amber and "runs out 15:31" when one won't last. A
+  click opens the chart. Usage lists them all, then each tool's tokens; the hourly chart and in/out/cache are in the window.
+- **Antigravity's limits** go by their model group ("Gemini", "Weekly") beside its glyph, or the window's name is cut off.
+- **Tool icons stay** in the rows: unlike the window, the panel has no sidebar to say which tool it is.
+- **Servers** and **Clean-up** are one list each, largest first. The move bar shows once something is ticked.
+- **Prompts** are answered exactly as before. The countdown is a plain bar.
+- The window's Servers, System and Clean-up pages are the same views, so they follow.
+
 ## Approaches considered
 
 - **Cut and fold on the same page (chosen).** Everything worth keeping is one click or a hover away.
@@ -84,7 +100,7 @@ Approved from its mockup on 31 December 2026. It answers: what is happening here
 
 ## Not changing
 
-What Dashbar reads or keeps, the menu bar panel and the colours. Words stay in the rules files, and sizes
+What Dashbar reads or keeps, how prompts are answered, and the colours. Words stay in the rules files, and sizes
 in the `UI.Instrument` tokens.
 
 ## Order of work
@@ -93,4 +109,4 @@ in the `UI.Instrument` tokens.
 2. The page (`HistoryView.swift`), then remove what only it used.
 3. README, agent notes and render flags; check light, dark, narrow, one tool, 7 days, a picked day and no limits.
 
-Usage, Overview and the workspace pages are done. The panel follows, with its own mockup first.
+Usage, Overview, the workspace pages and the menu bar panel are done, each from its own mockup.

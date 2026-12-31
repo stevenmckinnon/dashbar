@@ -262,7 +262,7 @@ struct WorkspaceDetailPage: View {
     // MARK: Readout
 
     private func readout(now: Date) -> some View {
-        RulesReadout(readout: ReadoutRules.workspace(input(now: now), now: now), hairline: false)
+        RulesReadout(readout: ReadoutRules.workspace(input(now: now), now: now))
             .padding(.horizontal, -T.gutter)   // the page has its own margin
     }
 

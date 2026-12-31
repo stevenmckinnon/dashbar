@@ -56,7 +56,7 @@ struct HistoryPage: View {
                 if let warning = store.formatWarning {
                     NoticeBanner(text: warning, dismiss: nil).padding(.bottom, T.Step.s12)
                 }
-                RulesReadout(readout: readout(days), hairline: false).padding(.horizontal, -T.gutter)
+                RulesReadout(readout: readout(days)).padding(.horizontal, -T.gutter)
                 perDay(shown, ledgers: ledgers, hasUsage: hasUsage)
             }
             limits
@@ -73,7 +73,7 @@ struct HistoryPage: View {
     private func readout(_ days: [ReadoutRules.HistoryInput.Day]) -> Readout {
         if store.usageLoading {
             return Readout(sentence: .init(line1: "Reading the last \(UsageHistory.days) days of logs…", line2: ""),
-                           figure: .init(value: "—", caption: "tokens", tone: .neutral), cells: [])
+                           figure: .init(value: "—", caption: "tokens", tone: .neutral))
         }
         return ReadoutRules.history(.init(rangeDays: range, days: days, selected: selected))
     }
@@ -115,7 +115,7 @@ struct HistoryPage: View {
         }
         .accessibilityHidden(true)
         .lineLimit(1)
-        .frame(height: T.Row.oneLine)
+        .frame(height: UI.Instrument.Page.denseRow)
     }
 
     // MARK: Limits
@@ -425,7 +425,7 @@ private struct HistoryDaysTable: View {
                     .padding(.leading, T.Step.s12)
             }
             .lineLimit(1)
-            .frame(height: T.Row.oneLine)
+            .frame(height: UI.Instrument.Page.denseRow)
             .background(RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
                 .fill(selected == i ? T.fillPress : Color.clear).padding(.horizontal, -T.Row.hoverInset))
             .contentShape(Rectangle())

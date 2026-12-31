@@ -40,16 +40,16 @@ export const FEATURES = [
     text: "Every Claude Code session by project: working, idle or waiting for you, for how long, and how full its context window is. Click one to go straight back to it. Turn on permission prompts and you can answer Allow once or Deny from Dashbar, which never answers by itself.",
     more: { href: "/docs/going-back", label: "What a click opens" } },
   { name: "Plan limits, with pace",
-    text: "Your 5-hour and weekly limits, each drawn as a runway: what you have used so far, a forecast at the current rate, and a verdict in words, such as when you would run out. Weekly limits show today’s share, and the limit closest to running out comes first.",
+    text: "Your 5-hour and weekly limits, each a bar: solid for what you have used, faint for where it is heading by the reset. One that would run out first turns amber and says when. Click a limit to see how you used it and the forecast; weekly ones show today’s share too.",
     more: { href: "/docs/integrations#claude-limits", label: "Setting up Claude’s limits" } },
   { name: "Usage and estimated cost",
-    text: "Tokens for Claude Code and Codex today, or over the last 7 or 14 days, and what they would cost at public API list prices: a guide, not your bill. History keeps 30 days." },
+    text: "Tokens for Claude Code and Codex today, or over the last 7 or 14 days, and, a click away, the models and what they would cost at public API list prices: a guide, not your bill. History keeps 30 days." },
   { name: "Idle servers",
-    text: "Dev servers grouped under the project that owns them. One that has been up for over an hour and is barely using the CPU is marked, and so is one an agent started. Click one for its command, folder and process, to open it in the browser or stop it." },
+    text: "Every dev server with its project and port, the most memory first. One that has been up for over an hour and is barely using the CPU is marked, and one an agent started shows that agent’s mark. Click one for its command, folder and process, to open it in the browser or stop it." },
   { name: "System",
     text: "CPU, memory, GPU, network and battery, and the busiest apps right now. None of it is new; it is just in the same place as everything else." },
   { name: "Clean-up",
-    text: "Finds `node_modules`, `.next`, build folders and Xcode’s DerivedData, shows what you would get back, and lets you tick the ones to go. It moves them to the Trash only after one question with their count and size." },
+    text: "Finds `node_modules`, `.next`, build folders and Xcode’s DerivedData, lists them largest first, and lets you tick the ones to go. It moves them to the Trash only after one question with their count and size." },
 ];
 
 // One section for Dashbar away from the menu bar: the window, then the widgets. The shortcut sits between
@@ -59,7 +59,7 @@ export const WINDOW = {
   before: "Press",
   shortcut: "⌃⌥D",
   after: ", or the arrow at the top of the panel, and Dashbar opens as a window. Each running workspace has a page: what it is using right now, its dev servers and agents, and the processes behind them. Stop a server, quit a process or move its caches to the Trash from there. History shows 30 days of usage, estimated cost and how full each plan window got.",
-  caption: "The menu bar panel stays the quick glance. Clicking a workspace there opens its page here.",
+  caption: "The menu bar panel stays the quick glance. Open a workspace there and its arrow brings you to its page here.",
 };
 
 // The widgets refresh on macOS's schedule: about every 15 minutes, sooner when Dashbar's figures change (WidgetBridge,
@@ -74,7 +74,7 @@ export const WIDGETS = {
 export const PACE = {
   heading: "When would you run out?",
   lead: "Dashbar projects your current rate forward to 100%.",
-  note: "The app’s own runway and words, for one made-up Claude limit: the line is what you’ve used, the dashes are where this rate leads by the reset.",
+  note: "The app’s own bar and words, for one made-up Claude limit opened to its forecast: the line is what you’ve used, the dashes are where this rate leads by the reset.",
 };
 
 export const PRIVACY = {

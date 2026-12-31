@@ -101,24 +101,12 @@ final class CleanupSelection: ObservableObject {
     func askTicked() { askingOne = nil; confirming = true }
     func askOne(_ id: String) { askingOne = id; confirming = false }
     func cancel() { confirming = false; askingOne = nil }
-    /// Select all (the shown folders not in use), or Select none once every one of those is ticked (`CleanupTable`).
+    /// Select all (the shown folders not in use), or Clear once every one of those is ticked (`CleanupTable`).
     func toggleAll(_ shown: [CleanupItem], inUse: Set<String>) {
         let now = ticked.union(ticked(in: shown).map(\.id))
         ticked = CleanupTable.toggleAll(ids: shown.map(\.id), inUse: inUse, ticked: now)
     }
 
-    /// The panel only: how many rows lie under the pinned move bar, for its "7 more below". Rows report where their
-    /// bottom edge is and the bar where its top is (window coordinates); only the count is published, and only when it
-    /// changes.
-    @Published private(set) var hiddenBelow = 0
-    private var rowBottoms: [String: CGFloat] = [:]
-    private var barTop: CGFloat?
-    func rowBottom(_ id: String, _ y: CGFloat?) { rowBottoms[id] = y; recount() }
-    func barTop(_ y: CGFloat?) { barTop = y; recount() }
-    private func recount() {
-        let n = CleanupTable.hiddenBelow(rowBottoms: Array(rowBottoms.values), barTop: barTop)
-        if n != hiddenBelow { hiddenBelow = n }
-    }
     /// After the confirmation: the ticked folders go to the Trash through the store (`CleanupMove`), never deleted.
     func moveTicked(_ items: [CleanupItem], store: Store) {
         confirming = false
@@ -127,35 +115,21 @@ final class CleanupSelection: ObservableObject {
     }
 }
 
-/// The folders in the order the table lists them: Xcode, Packages, Build output, each largest first, narrowed by the
-/// filter. Within a group the folders in use (`Cleanup.inUse`) come after the rest, so they never sit among the ones
-/// that are safe to move.
+/// The folders as the list shows them: largest first, narrowed by the filter. One in use (`Cleanup.inUse`) keeps its place
+/// and says so.
 enum CleanupTable {
-    static func groups(_ items: [CleanupItem], query: String,
-                       inUse: Set<String> = []) -> [(group: ReadoutRules.CleanupInput.Group, items: [CleanupItem])] {
+    static func shown(_ items: [CleanupItem], query: String) -> [CleanupItem] {
         let q = query.lowercased().trimmingCharacters(in: .whitespaces)
-        let shown = q.isEmpty ? items : items.filter { $0.project.lowercased().contains(q) || $0.kind.lowercased().contains(q) }
-        return W.groupOrder.compactMap { g in
-            let xs = shown.filter { ReadoutRules.CleanupInput.Group.of(kind: $0.kind) == g }
-            let ordered = Cleanup.sorted(xs.filter { !inUse.contains($0.id) }) + Cleanup.sorted(xs.filter { inUse.contains($0.id) })
-            return ordered.isEmpty ? nil : (g, ordered)
-        }
-    }
-    static func shown(_ items: [CleanupItem], query: String, inUse: Set<String> = []) -> [CleanupItem] {
-        groups(items, query: query, inUse: inUse).flatMap(\.items)
+        return Cleanup.sorted(q.isEmpty ? items : items.filter { $0.project.lowercased().contains(q) || $0.kind.lowercased().contains(q) })
     }
 
-    /// The panel pins the move bar under the list only while the table shows folders: never while the first scan runs,
-    /// with nothing to rebuild, or when the filter matches none.
-    static func showsMoveBar(scanned: Bool, shown: Int) -> Bool { scanned && shown > 0 }
-
-    /// Every shown folder that isn't in use is ticked, so the button reads "Select none". With every shown folder in
+    /// Every shown folder that isn't in use is ticked, so the button reads "Clear". With every shown folder in
     /// use, true once any is ticked by hand (Select all would have nothing to tick).
     static func allTicked(ids: [String], inUse: Set<String>, ticked: Set<String>) -> Bool {
         let safe = ids.filter { !inUse.contains($0) }
         return safe.isEmpty ? ids.contains(where: ticked.contains) : safe.allSatisfy(ticked.contains)
     }
-    /// Select all ticks the shown folders not in use (one in use is ticked only by hand); Select none unticks every shown
+    /// Select all ticks the shown folders not in use (one in use is ticked only by hand); Clear unticks every shown
     /// folder, any ticked by hand included.
     static func toggleAll(ids: [String], inUse: Set<String>, ticked: Set<String>) -> Set<String> {
         allTicked(ids: ids, inUse: inUse, ticked: ticked) ? ticked.subtracting(ids) : ticked.union(ids.filter { !inUse.contains($0) })
@@ -163,13 +137,6 @@ enum CleanupTable {
     /// Select all has something to tick or untick.
     static func canSelectAll(ids: [String], inUse: Set<String>, ticked: Set<String>) -> Bool {
         ids.contains { !inUse.contains($0) } || ids.contains(where: ticked.contains)
-    }
-
-    /// Rows whose bottom edge is under the top of the pinned move bar (half a point's grace), or none while either isn't
-    /// known (the window, an offline render).
-    static func hiddenBelow(rowBottoms: [CGFloat], barTop: CGFloat?) -> Int {
-        guard let barTop else { return 0 }
-        return rowBottoms.filter { $0 > barTop + 0.5 }.count
     }
 }
 
@@ -204,15 +171,6 @@ enum CleanupKeys {
             return asking || askingOne != nil ? .cancel : .none
         }
     }
-
-    /// The footer's hints on Clean-up: only keys that can act. While the first scan runs or with nothing to rebuild there
-    /// is no row to select, tick or move, so only the tab keys; with folders hidden by the filter, the filter too.
-    static func hints(scanned: Bool, total: Int, shown: Int) -> [KeyHint] {
-        let tabs = KeyHint(key: "1–5", word: "tabs"), filter = KeyHint(key: "⌘K", word: "filter")
-        guard scanned, total > 0 else { return [tabs] }
-        guard shown > 0 else { return [filter, tabs] }
-        return [KeyHint(key: "↑↓", word: "select"), KeyHint(key: "space", word: "tick"), KeyHint(key: "⌫", word: "trash"), filter]
-    }
 }
 
 /// The Clean-up tab's readout: what can be rebuilt, or what's ticked.
@@ -222,21 +180,21 @@ struct CleanupReadout: View {
     let query: String
 
     var body: some View {
-        let ticked = Set(selection.ticked(in: CleanupTable.shown(store.cleanup, query: query, inUse: store.cleanupInUse)).map(\.id))
+        let ticked = Set(selection.ticked(in: CleanupTable.shown(store.cleanup, query: query)).map(\.id))
         let input = ReadoutRules.CleanupInput(
-            items: store.cleanup.map { .init(size: $0.size, group: .of(kind: $0.kind), project: $0.project, selected: ticked.contains($0.id)) },
+            items: store.cleanup.map { .init(size: $0.size, project: $0.project, selected: ticked.contains($0.id)) },
             scanned: store.cleanupScanned, lastScan: store.lastCleanupScan, movedToTrash: store.movedToTrash,
             noFolders: AppSettings.shared.scanRoots.isEmpty)
         RulesReadout(readout: ReadoutRules.cleanup(input, now: Date()))
     }
 }
 
-/// Clean-up as a table: grouped by kind with each group's size, a tick box per folder, then the note. In the panel
-/// (`pinnedBar`) Select all and Move to Trash (one confirmation that states the count and size) are `CleanupMoveBar`,
-/// pinned under the scroll so they are always in sight, and the keys come through invisible shortcut buttons, so they
-/// work wherever focus is, never while the filter field has it. In the Dashbar window they sit after the note and the
-/// keys need the table focused, as before. A row's own trash button moves just that folder, in two clicks, asking under
-/// its row. Keys: ↑↓ select (keeping the row in sight), space ticks, ⌫ asks to move, Esc closes the question.
+/// Clean-up as one list, largest first, a tick box per folder. Once something is ticked the move bar appears (its note and
+/// "Move 3, 3.4 GB", then the one confirmation that states the count and size): in the panel (`pinnedBar`) under the
+/// scroll, so it is always in sight, in the Dashbar window under the list. A row's own right-click menu moves just that
+/// folder, asking under its row. Keys: ↑↓ select (keeping the row in sight), space ticks, ⌫ asks to move, Esc closes the
+/// question. In the panel they come through invisible shortcut buttons, so they work wherever focus is, never while the
+/// filter field has it; in the window they need the list focused.
 struct CleanupTab: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var selection = CleanupSelection.shared
@@ -251,8 +209,7 @@ struct CleanupTab: View {
 
     var body: some View {
         let inUse = store.cleanupInUse
-        let groups = CleanupTable.groups(store.cleanup, query: query, inUse: inUse)
-        let shown = groups.flatMap(\.items)
+        let shown = CleanupTable.shown(store.cleanup, query: query)
         let ticked = selection.ticked(in: shown)
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 0) {
@@ -260,21 +217,17 @@ struct CleanupTab: View {
                     if shown.isEmpty {
                         Text(ReadoutRules.noMatch("folders", query: query))
                             .font(T.Font.l2).foregroundStyle(T.text2)
-                            .frame(maxWidth: .infinity, minHeight: T.Row.detailLine, alignment: .leading)
-                            .padding(.top, T.Step.s8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        table(groups, ticked: Set(ticked.map(\.id)), inUse: inUse)
-                        // In the panel the pinned move bar's hairline closes the list; a second one here would stack on it.
-                        if !pinnedBar { Hairline().padding(.top, T.Group.bottom) }
-                        footer(shown: shown, ticked: ticked, inUse: inUse)
+                        list(shown, ticked: Set(ticked.map(\.id)), inUse: inUse)
+                        if !pinnedBar && !ticked.isEmpty { CleanupMoveControls(ticked: ticked, inUse: inUse).padding(.top, T.Step.s12) }
                     }
                 } else {
                     // Scanning, nothing to rebuild or no folders chosen: the readout says which; under it, one quiet line
                     // instead of an empty frame.
                     Text(W.looksFor)
-                        .font(T.Font.l2).foregroundStyle(T.text3)
-                        .frame(maxWidth: .infinity, minHeight: T.Row.detailLine, alignment: .leading)
-                        .padding(.top, T.Step.s8)
+                        .font(T.Font.l2).foregroundStyle(T.text2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .background { if pinnedBar { keyCarriers(shown: shown, ticked: ticked, proxy: proxy) } }
@@ -296,66 +249,28 @@ struct CleanupTab: View {
         }
     }
 
-    private func table(_ groups: [(group: ReadoutRules.CleanupInput.Group, items: [CleanupItem])], ticked: Set<String>,
-                       inUse: Set<String>) -> some View {
-        var number = 0
-        let numbered: [(group: ReadoutRules.CleanupInput.Group, rows: [(Int, CleanupItem)])] = groups.map { g in
-            (g.group, g.items.map { number += 1; return (number, $0) })
-        }
+    private func list(_ shown: [CleanupItem], ticked: Set<String>, inUse: Set<String>) -> some View {
+        let ids = shown.map(\.id)
         return VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(numbered.enumerated()), id: \.offset) { i, g in
-                let size = g.rows.reduce(UInt64(0)) { $0 + $1.1.size }
-                GroupHeading(title: W.groupTitle(g.group), count: g.rows.count, column: Fmt.diskBytes(size), rule: i > 0)
-                ForEach(g.rows, id: \.1.id) { n, item in
-                    CleanupTableRow(item: item, number: n, ticked: ticked.contains(item.id), selected: cursor == item.id,
-                                    inUse: inUse.contains(item.id),
-                                    confirming: selection.askingOne == item.id,
-                                    toggle: { toggle(item) },
-                                    askToMove: { selection.askOne(item.id) },
-                                    cancel: { selection.askingOne = nil },
-                                    move: { selection.askingOne = nil; store.trash(item) })
-                        .id(item.id)
-                        .modifier(RowBottomReporter(id: item.id, active: pinnedBar))
-                }
-                Color.clear.frame(height: T.Group.bottom)
-            }
-        }
-    }
-
-    /// After the table: the note, then (in the window only) Select all and Move to Trash, or the one confirmation. The
-    /// panel has these in `CleanupMoveBar`.
-    @ViewBuilder private func footer(shown: [CleanupItem], ticked: [CleanupItem], inUse: Set<String>) -> some View {
-        VStack(alignment: .leading, spacing: T.Step.s8) {
-            Text(W.note)
-                .font(T.Font.l2).foregroundStyle(T.text2)
-                .fixedSize(horizontal: false, vertical: true)
-            if !pinnedBar {
-                let ids = shown.map(\.id), tickedIDs = Set(ticked.map(\.id))
-                HStack(spacing: T.Step.s6) {
-                    if selection.isConfirming && !ticked.isEmpty {
-                        let size = ticked.reduce(UInt64(0)) { $0 + $1.size }
-                        Text(W.confirm(count: ticked.count, size: size, inUse: ticked.filter { inUse.contains($0.id) }.count))
-                            .font(T.Font.l2).foregroundStyle(T.text).lineLimit(2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        InstrumentPill(title: W.moveToTrash, style: .danger) { selection.moveTicked(ticked, store: store) }
-                        InstrumentPill(title: W.cancel, style: .text) { selection.confirming = false }
-                    } else {
-                        InstrumentPill(title: W.selectAll(allTicked: CleanupTable.allTicked(ids: ids, inUse: inUse, ticked: tickedIDs)),
-                                       style: .text) {
-                            selection.toggleAll(shown, inUse: inUse)
-                        }
-                        .disabled(!CleanupTable.canSelectAll(ids: ids, inUse: inUse, ticked: tickedIDs))
-                        .padding(.leading, -T.Pill.textHorizontal)
-                        Spacer(minLength: 0)
-                        InstrumentPill(title: W.moveButton(ticked: ticked.count), key: "⌫") { selection.askTicked() }
-                            .disabled(ticked.isEmpty)
-                            .opacity(ticked.isEmpty ? T.Opacity.stale : 1)
+            PanelHeading(title: W.heading) {
+                if CleanupTable.canSelectAll(ids: ids, inUse: inUse, ticked: ticked) {
+                    QuietLink(title: W.selectAll(allTicked: CleanupTable.allTicked(ids: ids, inUse: inUse, ticked: ticked)),
+                              help: "Folders in use are left out: tick those yourself") {
+                        selection.toggleAll(shown, inUse: inUse)
                     }
                 }
-                .accessibilityElement(children: .contain)
+            }
+            ForEach(shown) { item in
+                CleanupTableRow(item: item, ticked: ticked.contains(item.id), selected: cursor == item.id,
+                                inUse: inUse.contains(item.id),
+                                confirming: selection.askingOne == item.id,
+                                toggle: { toggle(item) },
+                                askToMove: { selection.askOne(item.id) },
+                                cancel: { selection.askingOne = nil },
+                                move: { selection.askingOne = nil; store.trash(item) })
+                    .id(item.id)
             }
         }
-        .padding(.top, T.Step.s10)
     }
 
     private func toggle(_ item: CleanupItem) {
@@ -433,82 +348,55 @@ struct CleanupTab: View {
     }
 }
 
-/// Clean-up's move bar in the panel, pinned between the scrolling list and the footer's key hints (`fixedBottom(for:)` in
-/// `DashboardView`), so ticking, ⌫ and the question are always in sight however long the list is. One place, one height,
-/// three states: Select all and a dimmed Move to Trash; Select all (or none), what's ticked in words and "Move 3 to
-/// Trash"; or the one confirmation. Nothing while the table shows no folders.
+/// Clean-up's move bar in the panel, pinned between the scrolling list and the footer (`fixedBottom(for:)` in
+/// `DashboardView`) while something is ticked, so ⌫ and the question are in sight however long the list is.
 struct CleanupMoveBar: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var selection = CleanupSelection.shared
     let query: String
 
     var body: some View {
-        let inUse = store.cleanupInUse
-        let shown = CleanupTable.shown(store.cleanup, query: query, inUse: inUse)
-        if CleanupTable.showsMoveBar(scanned: store.cleanupScanned, shown: shown.count) {
-            let ticked = selection.ticked(in: shown)
-            let size = ticked.reduce(UInt64(0)) { $0 + $1.size }
-            let ids = shown.map(\.id), tickedIDs = Set(ticked.map(\.id))
-            HStack(spacing: T.Step.s6) {
-                if selection.isConfirming && !ticked.isEmpty {
-                    Text(W.confirm(count: ticked.count, size: size, inUse: ticked.filter { inUse.contains($0.id) }.count))
-                        .font(T.Font.l2).foregroundStyle(T.text).lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    InstrumentPill(title: W.moveToTrash, style: .danger) { selection.moveTicked(ticked, store: store) }
-                    InstrumentPill(title: W.cancel, style: .text) { selection.confirming = false }
-                } else {
-                    InstrumentPill(title: W.selectAll(allTicked: CleanupTable.allTicked(ids: ids, inUse: inUse, ticked: tickedIDs)),
-                                   style: .text) {
-                        selection.toggleAll(shown, inUse: inUse)
-                    }
-                    .disabled(!CleanupTable.canSelectAll(ids: ids, inUse: inUse, ticked: tickedIDs))
-                    .padding(.leading, -T.Pill.textHorizontal)
-                    if !ticked.isEmpty {
-                        Text(W.tickedSummary(count: ticked.count, size: size))
-                            .font(T.Font.l2).foregroundStyle(T.text2).monospacedDigit().lineLimit(1)
-                    } else if selection.hiddenBelow > 0 {
-                        // The list carries on under the bar.
-                        Text(W.moreBelow(selection.hiddenBelow))
-                            .font(T.Font.l2).foregroundStyle(T.text3).monospacedDigit().lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    InstrumentPill(title: W.moveButton(ticked: ticked.count), key: "⌫") { selection.askTicked() }
-                        .disabled(ticked.isEmpty)
-                        .opacity(ticked.isEmpty ? T.Opacity.stale : 1)
-                }
+        let ticked = store.cleanupScanned ? selection.ticked(in: CleanupTable.shown(store.cleanup, query: query)) : []
+        if !ticked.isEmpty {
+            CleanupMoveControls(ticked: ticked, inUse: store.cleanupInUse)
+                .frame(height: T.moveBarHeight)
+                .overlay(alignment: .top) { Hairline() }
+                .padding(.horizontal, T.gutter)
+        }
+    }
+}
+
+/// What moving is, and the button that asks; then the one confirmation.
+struct CleanupMoveControls: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var selection = CleanupSelection.shared
+    let ticked: [CleanupItem]
+    let inUse: Set<String>
+
+    var body: some View {
+        let size = ticked.reduce(UInt64(0)) { $0 + $1.size }
+        HStack(spacing: T.Step.s6) {
+            if selection.isConfirming {
+                Text(W.confirm(count: ticked.count, size: size, inUse: ticked.filter { inUse.contains($0.id) }.count))
+                    .font(T.Font.l2).foregroundStyle(T.text).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                InstrumentPill(title: W.moveToTrash, style: .danger) { selection.moveTicked(ticked, store: store) }
+                InstrumentPill(title: W.cancel, style: .text) { selection.confirming = false }
+            } else {
+                Text(W.barNote).font(T.Font.l2).foregroundStyle(T.text2).lineLimit(1)
+                    .help(CleanupNote.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                InstrumentPill(title: W.moveButton(ticked: ticked.count, size: size), key: "⌫", style: .filled) { selection.askTicked() }
             }
-            .frame(height: T.moveBarHeight)
-            .overlay(alignment: .top) { Hairline() }
-            .padding(.horizontal, T.gutter)
-            .accessibilityElement(children: .contain)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { selection.barTop($0) }
-            .onDisappear { selection.barTop(nil) }
         }
+        .accessibilityElement(children: .contain)
     }
 }
 
-/// The panel only: a row tells `CleanupSelection` where its bottom edge is, so the move bar can count the rows under it.
-private struct RowBottomReporter: ViewModifier {
-    let id: String
-    let active: Bool
-    private var selection: CleanupSelection { .shared }
-
-    func body(content: Content) -> some View {
-        if active {
-            content
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { selection.rowBottom(id, $0) }
-                .onDisappear { selection.rowBottom(id, nil) }
-        } else {
-            content
-        }
-    }
-}
-
-/// One folder: number, tick box, the project over the folder's name (monospace), its size. Clicking the row ticks it;
-/// its quick actions reveal it in Finder or move just this folder (after its own confirmation, under the row).
+/// One folder: a tick box, its project, the folder's name (and that it is in use), its size. Clicking the row ticks it; its
+/// right-click menu reveals it in Finder or moves just this folder (after its own confirmation, under the row).
 private struct CleanupTableRow: View {
     let item: CleanupItem
-    let number: Int
     let ticked: Bool
     let selected: Bool
     /// In a project with an agent working or waiting, or a dev server running: said after its kind, and its own
@@ -521,17 +409,13 @@ private struct CleanupTableRow: View {
     let move: () -> Void
 
     var body: some View {
-        InstrumentRow(number: number, glyph: .custom(AnyView(TickBox(on: ticked))), title: item.project,
-                      caption: RowCaption(text: item.kind, tail: inUse ? W.inUse : nil, mono: true), value: Fmt.diskBytes(item.size),
-                      isSelected: selected,
-                      actions: AnyView(HStack(spacing: T.IconButton.spacing) {
-                          InstrumentIconButton(symbol: "folder", help: "Reveal \(item.kind) in Finder") { reveal() }
-                          InstrumentIconButton(symbol: "trash", help: "Move \(item.kind) in \(item.project) to the Trash", action: askToMove)
-                      }),
-                      below: confirming ? AnyView(ConfirmLine(question: W.confirm(count: 1, size: item.size, single: (item.kind, item.project)),
-                                                              detail: inUse ? W.inUseDetail : nil, confirm: W.moveToTrash, cancel: W.cancel, onConfirm: move, onCancel: cancel)) : nil,
-                      accessibilityText: "\(item.project), \(item.kind)\(inUse ? ", in use" : ""), \(Fmt.diskBytes(item.size)), \(ticked ? "ticked" : "not ticked")",
-                      action: toggle)
+        PanelRow(glyph: .custom(AnyView(TickBox(on: ticked))), title: item.project,
+                 quiet: item.kind + (inUse ? " · " + W.inUse : ""), value: Fmt.diskBytes(item.size), isSelected: selected,
+                 below: confirming ? AnyView(ConfirmLine(question: W.confirm(count: 1, size: item.size, single: (item.kind, item.project)),
+                                                         detail: inUse ? W.inUseDetail : nil, confirm: W.moveToTrash, cancel: W.cancel, onConfirm: move, onCancel: cancel)) : nil,
+                 spoken: "\(item.project), \(item.kind)\(inUse ? ", in use" : ""), \(Fmt.diskBytes(item.size))", expands: false,
+                 action: toggle)
+            .accessibilityValue(ticked ? "Ticked" : "Not ticked")
             .help(item.path)
             .contextMenu {
                 Button(ticked ? "Untick" : "Tick", action: toggle)
@@ -539,7 +423,6 @@ private struct CleanupTableRow: View {
                 Divider()
                 Button("Move to Trash…", role: .destructive, action: askToMove)
             }
-            .accessibilityAction(named: ticked ? "Untick" : "Tick", toggle)
             .accessibilityAction(named: "Reveal in Finder") { reveal() }
             .accessibilityAction(named: "Move to Trash", askToMove)
     }
@@ -582,7 +465,6 @@ struct ConfirmLine: View {
             InstrumentPill(title: confirm, style: .danger, action: onConfirm)
             InstrumentPill(title: cancel, style: .text, action: onCancel)
         }
-        .padding(.leading, T.Row.glyph)
         .padding(.bottom, T.Step.s6)
         .accessibilityElement(children: .contain)
     }

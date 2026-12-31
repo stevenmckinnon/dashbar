@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Search, Settings } from 'lucide-react'
 import './instrument.css'
 
 // The app's Instrument parts as small React components, for the site's demos. Each one mirrors the part of the same
@@ -31,7 +32,7 @@ export function Glyph({ tool, size = 12 }: { tool: Tool; size?: number }) {
   }
 }
 
-/** A row's or heading's chevron, 8 pt, tertiary; turned down while open. */
+/** A chevron, 8 pt, tertiary; turned down while open. */
 export function Chevron({ open }: { open?: boolean }) {
   return (
     <svg className="in-chev" data-open={open || undefined} viewBox="0 0 8 8" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
@@ -46,16 +47,15 @@ export function Hairline({ strong }: { strong?: boolean }) {
 
 /* ---------- Readout ---------- */
 
-export type Cell = { label: string; value: ReactNode; unit?: string; tool?: Tool; link?: boolean }
 export type Figure = { value: string; dim?: string; unit?: string; caption: string; lead?: string; tone?: 'working' | 'needs' }
 
-/** The top of every tab (`ReadoutView`): two lines beside one large figure, then up to four cells. Follow it with a
- *  `<Hairline />`, as `RulesReadout` does. */
 /** A percent sign sits tight against its figure ("55%"), as in the app's `UnitGap`; a word or a quantity's symbol keeps
  *  a small gap ("3 running", "7.0 GB"). */
 export const tightUnit = (unit: string) => unit.trim().startsWith('%')
 
-export function Readout({ line1, line2, figure, cells, children }: { line1: string; line2?: string; figure: Figure; cells?: Cell[]; children?: ReactNode }) {
+/** The top of every tab (`ReadoutView`): two lines beside one large figure, then a band (a countdown, a trace) if the
+ *  tab has one. */
+export function Readout({ line1, line2, figure, children }: { line1: string; line2?: string; figure: Figure; children?: ReactNode }) {
   return (
     <div className="in-readout">
       <div className="in-readout-top">
@@ -70,75 +70,92 @@ export function Readout({ line1, line2, figure, cells, children }: { line1: stri
         </div>
       </div>
       {children}
-      {cells && cells.length > 0 && (
-        <div className="in-cells">
-          {cells.map((c) => (
-            <div key={c.label} className="in-cell">
-              <span className="in-cell-label">{c.label}</span>
-              <span className="in-cell-value" data-link={c.link || undefined}>
-                {c.tool && <Glyph tool={c.tool} size={11} />}
-                {c.value}
-                {c.unit && <span className="in-cell-unit" data-tight={tightUnit(c.unit) || undefined}>{c.unit}</span>}
-              </span>
-            </div>
-          ))}
+    </div>
+  )
+}
+
+/* ---------- Heading and row ---------- */
+
+/** A group's heading (`PanelHeading`), 18 tall: its words, amber for Needs you and green for Working, and one quiet
+ *  control on the right (`children`). */
+export function PanelHeading({ title, tone, children }: { title: string; tone?: 'needs' | 'working'; children?: ReactNode }) {
+  return (
+    <div className="in-head">
+      <span className="in-head-title" data-tone={tone}>{title}</span>
+      {children && <span className="in-head-end">{children}</span>}
+    </div>
+  )
+}
+
+/** The panel's row (`PanelRow`): glyph, name, ports, one quiet word, and its figure on the right. One line (32), or two
+ *  (46) with a `caption` for an agent that is working or waiting. `detail` is what pointing at it adds, so a demo passes
+ *  it only while the cursor is there; `hl` is the fill of a row pointed at or open. */
+export function PanelRow({ glyph, title, ports, quiet, caption, detail, drawing, value, strong, hl, below, target }: {
+  glyph?: ReactNode; title: string; ports?: number[]; quiet?: string; caption?: { text: string; tail?: string }
+  detail?: ReactNode; drawing?: ReactNode; value?: string; strong?: boolean; hl?: boolean; below?: ReactNode; target?: string
+}) {
+  return (
+    <div className="in-prow" data-two={caption ? '' : undefined} data-hl={hl || undefined}>
+      <div className="in-prow-main" data-target={target}>
+        {glyph && <span className="in-prow-glyph">{glyph}</span>}
+        <div className="in-prow-body">
+          <div className="in-prow-line">
+            <span className="in-prow-name">
+              <span className="in-prow-title">{title}</span>
+              {ports && <span className="in-ports">{ports.map((p) => <span key={p} className="in-port">:{p}</span>)}</span>}
+            </span>
+            {quiet && <span className="in-prow-quiet">{quiet}</span>}
+            <span className="in-prow-detail">{detail}</span>
+            {drawing}
+            {value !== undefined && <span className="in-prow-value" data-strong={strong || undefined}>{value}</span>}
+          </div>
+          {caption && (
+            <div className="in-prow-caption"><span>{caption.text}</span>{caption.tail && <span>{caption.tail}</span>}</div>
+          )}
+        </div>
+      </div>
+      {below && <div className="in-prow-below" data-indent={glyph ? '' : undefined}>{below}</div>}
+    </div>
+  )
+}
+
+/* ---------- A plan limit as a bar ---------- */
+
+/** One plan limit (`PanelLimitLine`): its tool and window, a bar (solid to what is used, faint on to where it is heading
+ *  at its reset, amber if it runs out first, red once used up), the share used, and when it resets or runs out. `chart`
+ *  is what a click opens under it: the use so far and the forecast, with a verdict in words. `drawn` false empties the bar and
+ *  `chartDrawn` false the drawing, so a demo can fill them. */
+export function LimitLine({ tool, name, window, used, forecast, words, tone, hl, drawn = true, chart, chartDrawn = true, target }: {
+  tool: Tool; name: string; window: string; used: number; forecast?: number; words: string; tone?: 'warn' | 'bad'
+  hl?: boolean; drawn?: boolean; target?: string
+  chart?: { spec: RunwaySpec; verdict: Verdict; width?: number }; chartDrawn?: boolean
+}) {
+  return (
+    <div className="in-limit" data-tone={tone} data-drawn={String(drawn)} data-tool={tool} data-hl={hl || !!chart || undefined}>
+      <div className="in-limit-line" data-target={target}>
+        <Glyph tool={tool} />
+        <span className="in-limit-name"><span>{name}</span><span>{window}</span></span>
+        <span className="in-bar">
+          {forecast !== undefined && <i data-forecast="" style={{ width: `${Math.min(100, forecast)}%` }} />}
+          <i style={{ width: `${Math.min(100, used)}%` }} />
+        </span>
+        <span className="in-limit-used">{used}%</span>
+        <span className="in-limit-words">{words}</span>
+      </div>
+      {chart && (
+        <div className="in-limit-chart" data-drawn={String(chartDrawn)}>
+          <Runway spec={chart.spec} tool={tool} width={chart.width} height={46} />
+          <div className="in-runway-verdict">
+            <span><b>{chart.verdict.lead}</b>{chart.verdict.rest}</span>
+            {chart.verdict.reset && <span className="in-runway-reset">{chart.verdict.reset}</span>}
+          </div>
         </div>
       )}
     </div>
   )
 }
 
-/* ---------- Group heading and row ---------- */
-
-/** "Working 1 … running for" (`GroupHeading`). `rule`: the hairline above it, for every group but the first. */
-export function GroupHeading({ title, count, tone, column, rule }: { title: string; count?: number; tone?: 'needs' | 'working'; column?: ReactNode; rule?: boolean }) {
-  return (
-    <div className="in-group-h" data-rule={rule || undefined}>
-      <span className="in-group-title" data-tone={tone}>{title}</span>
-      {count !== undefined && <span className="in-group-count">{count}</span>}
-      {column && <span className="in-group-col">{column}</span>}
-    </div>
-  )
-}
-
-export type Caption = { text: string; plus?: string; tail?: string; mono?: boolean }
-
-/** The table row (`InstrumentRow`): number · glyph · title (inline words, ports, chevron) · value, a caption under the
- *  title in the two-line form; `compact` is the one-line form. `below` sits under it, indented to the glyph column. */
-export function Row({ n, tool, title, inline, ports, caption, value, chevron = true, open, compact, below, className, target }: {
-  n?: number; tool?: Tool; title: string; inline?: string; ports?: number[]; caption?: Caption; value?: string
-  chevron?: boolean; open?: boolean; compact?: boolean; below?: ReactNode; className?: string; target?: string
-}) {
-  return (
-    <div className={className ? `in-row ${className}` : 'in-row'} data-compact={compact || undefined} data-target={target}>
-      <div className="in-row-main">
-        <span className="in-row-n">{n !== undefined ? String(n).padStart(2, '0') : ''}</span>
-        <span className="in-row-glyph">{tool && <Glyph tool={tool} />}</span>
-        <div className="in-row-body">
-          <div className="in-row-top">
-            <div className="in-row-line">
-              <span className="in-row-title">{title}</span>
-              {inline && <span className="in-row-inline">{inline}</span>}
-              {ports && ports.length > 0 && <span className="in-ports">{ports.map((p) => <span key={p} className="in-port">:{p}</span>)}</span>}
-              {chevron && <Chevron open={open} />}
-            </div>
-            <span className="in-row-value">{value}</span>
-          </div>
-          {caption && (
-            <div className="in-row-caption" data-mono={caption.mono || undefined}>
-              <span>{caption.text}</span>
-              {caption.plus && <span className="in-plus">{caption.plus}</span>}
-              {caption.tail && <span className="in-tail">{caption.tail}</span>}
-            </div>
-          )}
-        </div>
-      </div>
-      {below && <div className="in-row-below">{below}</div>}
-    </div>
-  )
-}
-
-/* ---------- Runway ---------- */
+/* ---------- A limit's forecast, drawn ---------- */
 
 export type RunwayState = { kind: 'onCourse' } | { kind: 'runsOutEarly'; at: number } | { kind: 'tooEarly' } | { kind: 'usedUp'; since: number }
 
@@ -156,7 +173,7 @@ export type RunwaySpec = {
   today?: [number, number]
 }
 
-/** The drawing alone (`Runway`), 20 tall by default, at `width` points: never stretched, so dashes and dots keep
+/** The drawing a limit opens into (`Runway`), at `width` points: never stretched, so dashes and dots keep
  *  their size. The only word is "100%" at the dotted line's left end, as the app's panel runway names it (so the
  *  height reads as the share used, not a progress bar); the dotted line starts after it. */
 export function Runway({ spec, tool, width = 388, height = 20 }: { spec: RunwaySpec; tool: Tool; width?: number; height?: number }) {
@@ -230,49 +247,9 @@ export function Runway({ spec, tool, width = 388, height = 20 }: { spec: RunwayS
 
 export type Verdict = { lead: string; rest?: string; reset?: string }
 
-/** A whole runway (`RunwayBlock`): the title row, the drawing and the verdict in words under it. `drawn` false hides
- *  the used line, dot and forecast, so a demo can draw them in. */
-export function RunwayBlock({ tool, name, window, used, spec, verdict, tone, drawn = true, width, usedSlot }: {
-  tool?: Tool; name?: string; window: string; used: number; spec: RunwaySpec; verdict: Verdict
-  tone?: 'warn' | 'bad' | 'stale'; drawn?: boolean; width?: number; usedSlot?: ReactNode
-}) {
-  return (
-    <div className="in-runway" data-tone={tone} data-drawn={String(drawn)}>
-      <div className="in-runway-title">
-        <span className="in-runway-name">
-          {tool && name && <Glyph tool={tool} />}
-          {name && <span>{name}</span>}
-          <span className="in-runway-window" data-alone={!name || undefined}>{window}</span>
-        </span>
-        <span className="in-runway-used"><b>{usedSlot ?? `${used}%`}</b> used</span>
-      </div>
-      <Runway spec={spec} tool={tool ?? 'server'} width={width} />
-      <div className="in-runway-verdict">
-        <span><b>{verdict.lead}</b>{verdict.rest}</span>
-        {verdict.reset && <span className="in-runway-reset">{verdict.reset}</span>}
-      </div>
-    </div>
-  )
-}
-
-/* ---------- Pills, key hints ---------- */
-
-export function Pill({ title, keyGlyph, style = 'outline' }: { title: string; keyGlyph?: string; style?: 'filled' | 'outline' | 'text' | 'danger' }) {
-  return <span className="in-pill" data-style={style}>{title}{keyGlyph && <span className="in-pill-key">{keyGlyph}</span>}</span>
-}
-
-/** The footer's key hints: "↑↓ select", "⏎ open", "1–5 tabs", "⌘K filter". */
-export function KeyHints({ hints }: { hints: [string, string][] }) {
-  return (
-    <div className="in-keys">
-      {hints.map(([k, w]) => <span key={k + w} className="in-key"><b>{k}</b>{w}</span>)}
-    </div>
-  )
-}
-
 /* ---------- Header and tab bar ---------- */
 
-/** The tab bar: five words, each with its number, spread over a hairline; the selected one underlined. `targets`
+/** The tab bar: five words spread over a hairline; the selected one underlined. `targets`
  *  names each tab for a Stage script's cursor. */
 export function TabBar({ tabs, on, targets }: { tabs: string[]; on: number; targets?: string[] }) {
   return (
@@ -280,7 +257,6 @@ export function TabBar({ tabs, on, targets }: { tabs: string[]; on: number; targ
       {tabs.map((t, i) => (
         <span key={t} className="in-tab" data-on={i === on || undefined} data-target={targets?.[i]}>
           <span className="in-tab-word">{t}</span>
-          <span className="in-tab-n">{i + 1}</span>
         </span>
       ))}
     </div>
@@ -290,7 +266,7 @@ export function TabBar({ tabs, on, targets }: { tabs: string[]; on: number; targ
 export const PANEL_TABS = ['Overview', 'Usage', 'Servers', 'System', 'Clean-up']
 
 /* ============================================================================================================
-   Window: the Dashbar window's own parts (UI.Instrument.Window and .Page in DesignTokens.swift; Trace, TraceBand,
+   Window: the Dashbar window's own parts (UI.Instrument.Window and .Page in DesignTokens.swift; Trace,
    WindowActionPill in Instrument.swift and WorkspaceDetail.swift). Classes in the "Window"
    section of instrument.css.
    ============================================================================================================ */
@@ -323,7 +299,7 @@ export function BrandMark({ size = 14 }: { size?: number }) {
  *  hides the line and dot so a demo can draw them in. */
 export function Trace({ values, width, height, range, endDot, baseline, drawn = true, className }: {
   values: number[]; width: number; height: number; range?: [number, number]; endDot?: boolean; baseline?: boolean; drawn?: boolean
-  /** Added to `in-trace` (the System tab's metric rows pass `in-metric-viz`). */
+  /** Added to `in-trace` . */
   className?: string
 }) {
   const lo = range ? range[0] : Math.min(...values)
@@ -345,21 +321,6 @@ export function Trace({ values, width, height, range, endDot, baseline, drawn = 
   )
 }
 
-/** A trace as a readout band (`TraceBand`, 27 tall): "CPU, 2 min ago" … "now" above the line. Pass it to `<Readout>`
- *  as its child, so it sits between the sentence and the cells. */
-export function TraceBand({ values, width, start, end = 'now', drawn, range }: {
-  values: number[]; width: number; start: string; end?: string; drawn?: boolean
-  /** The scale (`TraceBand.range`), by default 0 to the highest sample. The System tab's CPU uses 0…100. */
-  range?: [number, number]
-}) {
-  return (
-    <div className="in-band">
-      <div className="in-band-tags"><span>{start}</span><span>{end}</span></div>
-      <Trace values={values} width={width} height={16} range={range ?? [0, Math.max(...values, 0.02)]} endDot baseline drawn={drawn} />
-    </div>
-  )
-}
-
 /** The workspace page's action pill (`WindowActionPill`): a word, secondary. */
 export function ActionPill({ title }: { title: string }) {
   return <span className="in-action">{title}</span>
@@ -370,50 +331,9 @@ export function ActionPill({ title }: { title: string }) {
    the same name in Sources/Dashbar and emits the classes under FEATURE PARTS at the top of instrument.css.
    ============================================================================================================ */
 
-/** The readout's band while a prompt waits (`CountdownRuler`): "asked" at the left, the end at the right, 60 ticks
- *  (a major every 10), the elapsed part hatched and an amber playhead labelled "now". `width` is the band's width. */
-export function CountdownRuler({ waited, total, endLabel, width = 388 }: { waited: number; total: number; endLabel: string; width?: number }) {
-  const id = useId().replace(/:/g, '')
-  const w = width
-  const H = 16 // the drawing under the 11-pt tags
-  const h = H - 2
-  const px = Math.min(1, Math.max(0, waited / total)) * w
-  const ticks = Array.from({ length: 61 }, (_, i) => i)
-  return (
-    <div className="in-band" data-ruler="">
-      <div className="in-band-tags">
-        <span>asked</span>
-        <span className="in-band-now" style={{ left: Math.min(Math.max(px, 10), w - 10) }}>now</span>
-        <span>{endLabel}</span>
-      </div>
-      <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} aria-hidden="true">
-        <defs>
-          <pattern id={id} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2="4" stroke="var(--in-hatch)" strokeWidth="1" />
-          </pattern>
-        </defs>
-        <rect x={0} y={0} width={px} height={h} fill={`url(#${id})`} style={{ transition: 'width 0.9s linear' }} />
-        {ticks.map((i) => {
-          const x = Math.min(w - 0.5, Math.max(0.5, (i / 60) * w))
-          const major = i % 10 === 0
-          return <line key={i} x1={x} x2={x} y1={h - (major ? 9 : 4)} y2={h} stroke="var(--in-tick)" strokeOpacity={major ? 1 : 0.6} strokeWidth={1} />
-        })}
-        <line x1={0} x2={w} y1={h + 0.5} y2={h + 0.5} stroke="var(--in-hair)" strokeWidth={1} />
-        <rect x={px - 1} y={-1} width={2} height={h + 1} rx={1} fill="var(--in-amber)" style={{ transition: 'x 0.9s linear' }} />
-      </svg>
-    </div>
-  )
-}
-
-/** A share as a line: the System tab's own level line (PanelSystem.swift's private `LevelLine`): the strong hairline track, the share drawn over it in secondary, centred in a 64 × 18 box. */
-export function ShareLine({ fraction, width = 64, height = 18, className }: { fraction: number; width?: number; height?: number; className?: string }) {
-  const y = height / 2
-  return (
-    <svg className={className} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-      <line x1={0} x2={width} y1={y} y2={y} stroke="var(--in-hair-strong)" strokeWidth={1} />
-      <line x1={0.75} x2={Math.max(0.75, fraction * width)} y1={y} y2={y} stroke="var(--in-text2)" strokeWidth={1.5} strokeLinecap="round" />
-    </svg>
-  )
+/** The readout's band while a prompt waits (`CountdownBar`): the time gone, in amber, along the time there is. */
+export function CountdownBar({ waited, total }: { waited: number; total: number }) {
+  return <div className="in-countdown"><i style={{ width: `${Math.min(100, (waited / total) * 100)}%` }} /></div>
 }
 
 /** A permission prompt under its row (`OverviewPromptBlock`, the panel's form): the command in SF Mono over its reason
@@ -436,12 +356,32 @@ export function PromptBlock({ command, reason, allowTarget }: { command: string;
   )
 }
 
-/** An open row's lines (`DetailLines`): 22 tall beside a tree line; the first `mono` of them in SF Mono. */
+/** An open row's lines (`DetailLines`), in line with its name; the first `mono` of them in SF Mono. */
 export function DetailLines({ lines, mono = 0 }: { lines: string[]; mono?: number }) {
   return (
     <div className="in-detail">
       {lines.map((l, i) => <div key={l} data-mono={i < mono || undefined}>{l}</div>)}
     </div>
+  )
+}
+
+/** The panel's footer (`PanelFooter`): the way to Clean-up while there is something to rebuild, the filter and the gear. */
+export function PanelFooter({ link = true }: { link?: boolean }) {
+  return (
+    <div className="in-footer">
+      {link && <span className="in-link-btn"><b>7.0 GB</b>&nbsp;rebuildable ›</span>}
+      <span className="in-iconbtn" data-lucide><Search strokeWidth={1.8} /></span>
+      <span className="in-iconbtn" data-lucide><Settings strokeWidth={1.6} /></span>
+    </div>
+  )
+}
+
+/** "Today 7d 14d" (`UsageRangeControl`), beside the Tokens heading. */
+export function RangePicker({ on, target }: { on: number; target?: string }) {
+  return (
+    <span className="in-range">
+      {['Today', '7d', '14d'].map((w, i) => <span key={w} data-on={i === on || undefined} data-target={i === 1 ? target : undefined}>{w}</span>)}
+    </span>
   )
 }
 
@@ -451,83 +391,5 @@ export function TickBox({ on }: { on: boolean }) {
     <span className="in-tickbox" data-on={on || undefined}>
       <svg viewBox="0 0 8 8" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M1.4 4.2 3.2 6 6.6 2" /></svg>
     </span>
-  )
-}
-
-/** The table row (`InstrumentRow`) with what the hero's `Row` leaves out: any glyph (a tick box), the fill of an open or
- *  hovered row (`hl`), and quick actions in the value's place. Same classes as `Row`. */
-export function RichRow({ n, glyph, title, inline, ports, caption, value, chevron = true, open, hl, actions, compact, below, target }: {
-  n?: number; glyph?: ReactNode; title: string; inline?: string; ports?: number[]; caption?: Caption; value?: string
-  chevron?: boolean; open?: boolean; hl?: boolean; actions?: ReactNode; compact?: boolean; below?: ReactNode; target?: string
-}) {
-  return (
-    <div className="in-row" data-compact={compact || undefined} data-hl={hl || undefined}>
-      <div className="in-row-main" data-target={target}>
-        <span className="in-row-n">{n !== undefined ? String(n).padStart(2, '0') : ''}</span>
-        <span className="in-row-glyph">{glyph}</span>
-        <div className="in-row-body">
-          <div className="in-row-top">
-            <div className="in-row-line">
-              <span className="in-row-title">{title}</span>
-              {inline && <span className="in-row-inline">{inline}</span>}
-              {ports && ports.length > 0 && <span className="in-ports">{ports.map((p) => <span key={p} className="in-port">:{p}</span>)}</span>}
-              {chevron && <Chevron open={open} />}
-            </div>
-            {actions ? <span className="in-row-actions">{actions}</span> : <span className="in-row-value">{value}</span>}
-          </div>
-          {caption && (
-            <div className="in-row-caption" data-mono={caption.mono || undefined}>
-              <span>{caption.text}</span>
-              {caption.plus && <span className="in-plus">{caption.plus}</span>}
-              {caption.tail && <span className="in-tail">{caption.tail}</span>}
-            </div>
-          )}
-        </div>
-      </div>
-      {below && <div className="in-row-below">{below}</div>}
-    </div>
-  )
-}
-
-/** The System tab's metric row: name (and a quiet note) over a caption, a 64 × 18 drawing, the figure and its unit
- *  over a word. */
-export function MetricRow({ title, inline, caption, viz, value, unit, sub }: {
-  title: string; inline?: string; caption: string; viz?: ReactNode; value: string; unit?: string; sub?: string
-}) {
-  return (
-    <div className="in-metric">
-      <div className="in-metric-text">
-        <div className="in-metric-name"><span className="in-metric-title">{title}</span>{inline && <span className="in-metric-inline">{inline}</span>}</div>
-        <div className="in-metric-cap">{caption}</div>
-      </div>
-      {viz}
-      <div className="in-metric-end">
-        <span className="in-metric-fig">{value}{unit && <small data-tight={tightUnit(unit) || undefined}>{unit}</small>}</span>
-        <span className="in-metric-sub">{sub}</span>
-      </div>
-    </div>
-  )
-}
-
-/** Tokens by hour over the last 24 hours (`UsageHourStrip`): 24 slots, bars 8 wide, the current hour in Claude's
- *  colour, an empty hour left blank; `labels` maps a slot to its label ("now" last). `flat` draws them at nothing so
- *  a demo can raise them. */
-export function HourStrip({ bars, labels, width = 388, flat }: { bars: number[]; labels: Record<number, string>; width?: number; flat?: boolean }) {
-  const slot = width / bars.length
-  const peak = Math.max(...bars) || 1
-  return (
-    <>
-      <div className="in-strip" data-flat={flat || undefined}>
-        {bars.map((v, i) => v > 0 && (
-          <i key={i} data-now={i === bars.length - 1 || undefined}
-            style={{ left: (i + 0.5) * slot, height: (v / peak) * 27, transitionDelay: `${(i - (bars.length - 8)) * 40}ms` }} />
-        ))}
-      </div>
-      <div className="in-strip-labels">
-        {Object.entries(labels).map(([i, l]) => (
-          <span key={i} style={{ left: +i === bars.length - 1 ? width : (+i + 0.5) * slot }}>{l}</span>
-        ))}
-      </div>
-    </>
   )
 }

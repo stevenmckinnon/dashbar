@@ -33,11 +33,14 @@ DASHBAR_DEMO_RATE_LIMITED=1 Dashbar --snapshot out.png --demo  # the Claude plan
 DASHBAR_DEMO_RUNS_OUT=early Dashbar --snapshot out.png --demo  # Claude's 5-hour at 83%, running out 1h 22m before its reset (=reset: within a minute of it)
 DASHBAR_DEMO_QUIET=1 Dashbar --snapshot out.png --demo     # a quiet moment: all agents idle, no servers, limits at 0%
 DASHBAR_DEMO_QUIET=long Dashbar --snapshot out.png --demo  # the same, with every agent idle 30m or more (nothing under Just finished)
-DASHBAR_DEMO_IDLE=1 DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Codex unused today: its Usage block folds to its heading
+DASHBAR_DEMO_IDLE=1 DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Codex unused today and with no limits
 DASHBAR_DEMO_SHARE=over DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Claude's Weekly past today's share
 DASHBAR_OVERVIEW_ROW=docs-site DASHBAR_APP_PAGE=overview Dashbar --snapshot out.png --demo --app  # the window's Overview with that workspace's row as if pointed at
 DASHBAR_USAGE_RANGE=7d DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # the Usage range: today, 7d or 14d (in memory only)
-DASHBAR_USAGE_OPEN=claude DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # that block's Today row opened (claude, codex, google, opencode, copilot)
+DASHBAR_USAGE_OPEN=claude DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # that tool's line opened (claude, codex, google, opencode, copilot)
+DASHBAR_USAGE_LIMIT="claude|Weekly" DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # that limit's forecast open (on Overview, just the tool: claude)
+DASHBAR_PANEL_ROW=docs-site DASHBAR_TAB=overview Dashbar --snapshot out.png --demo  # the panel's row with that name as if pointed at (any tab)
+DASHBAR_PANEL_OPEN=storefront-web DASHBAR_TAB=overview Dashbar --snapshot out.png --demo  # that workspace opened (on System: Memory, GPU…)
 DASHBAR_APP_PAGE=agents DASHBAR_USAGE_LIMIT="claude|Weekly" DASHBAR_USAGE_TOOLS=1 Dashbar --snapshot out.png --demo --app  # the window's Usage page with that limit's forecast open, and each tool's figures
 DASHBAR_DEMO_SERVER=open DASHBAR_TAB=servers Dashbar --snapshot out.png --demo  # the first server opened (=stop: asking to stop it)
 DASHBAR_DEMO_SERVER=stopped DASHBAR_TAB=servers Dashbar --snapshot out.png --demo  # the message after stopping the first server (=running: it is still running after Stop)

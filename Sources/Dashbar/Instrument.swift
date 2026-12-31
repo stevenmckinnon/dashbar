@@ -3,8 +3,8 @@ import AppKit
 
 // MARK: - Instrument: the panel's shared parts
 //
-// The panel's "Instrument" design: no cards, hairlines and alignment do the grouping. Every tab opens with a
-// `ReadoutView`, lists are hairline tables of `InstrumentRow`s under `GroupHeading`s, and plan limits are `RunwayBlock`s.
+// The panel's "Instrument" design: no cards; space and alignment do the grouping. Every tab opens with a `ReadoutView`,
+// lists are `PanelRow`s under `PanelHeading`s, and a plan limit is a bar (`ForecastBar`) that opens its `Runway`.
 // Each part takes plain values (strings, numbers, colours, closures) and reads no store, so tabs, the gallery
 // (`--snapshot out.png --demo --gallery`) and tests can build them from anything. Sizes and colours come from
 // `UI.Instrument` only. Nothing here animates unless it must, and nothing animates under Reduce Motion.
@@ -178,33 +178,26 @@ struct ReadoutFigure: Hashable {
     var caption: String = ""
     /// Before the caption, secondary and medium: "storefront-web" in "storefront-web, the longest".
     var captionLead: String? = nil
+    /// More about it, when it is pointed at.
+    var detail: String? = nil
 
     /// A countdown (a value with tenths, "0:24") is minutes and seconds, said as such, never as a time of day; spans
     /// written short ("37m", "4m 10s") are spelled out.
     var spoken: String {
         let figure = dim != nil ? InstrumentSpeech.countdown(value) : InstrumentSpeech.expand(value + (unit.map { " " + $0 } ?? ""))
         return [figure, InstrumentSpeech.expand((captionLead ?? "") + caption)]
-            .filter { !$0.isEmpty }.joined(separator: " ")
+            .filter { !$0.isEmpty }.joined(separator: " ") + (detail.map { ", " + InstrumentSpeech.expand($0) } ?? "")
     }
 }
 
-/// One of the readout's four cells: a label over a value.
+/// A small labelled figure: a label over a value.
 struct ReadoutCell: Hashable {
     var label: String
     var value: String
-    /// After the value, tertiary and smaller: "s" in "35 s", "%" in "12%" (tight; see `UnitGap`).
-    var unit: String? = nil
-    /// A tool glyph before the value ("✳ Claude · Opus").
-    var tool: InstrumentTool? = nil
-    /// The value's colour when it isn't primary: `UI.Instrument.link` for a port.
-    var color: Color? = nil
-    /// What VoiceOver says for the label when the drawn one leans on the glyph ("Antigravity Weekly" for "Weekly").
-    var spokenLabel: String? = nil
 }
 
 /// The top of every tab: a sentence of at most two lines (first primary, second secondary), a large figure beside it,
-/// an optional band (the countdown ruler or a trace), and up to four cells split by hairlines. 114 tall without a
-/// band, 149 with one.
+/// and an optional band under them (the countdown bar or the CPU trace).
 struct ReadoutView<Band: View>: View {
     var first: String
     var second: String? = nil
@@ -213,7 +206,6 @@ struct ReadoutView<Band: View>: View {
     var firstKeep: String? = nil
     var figure: ReadoutFigure
     var tone: ReadoutTone = .plain
-    var cells: [ReadoutCell] = []
     @ViewBuilder var band: () -> Band
 
     var body: some View {
@@ -227,13 +219,7 @@ struct ReadoutView<Band: View>: View {
             }
             .frame(minHeight: T.Readout.topMinHeight, alignment: .top)
             if Band.self != EmptyView.self {
-                band()
-                    .frame(height: T.Readout.bandHeight)
-                    .padding(.top, T.Readout.bandGap)
-            }
-            if !cells.isEmpty {
-                ReadoutCells(cells: cells)
-                    .padding(.top, T.Readout.cellsGap)
+                band().padding(.top, T.Readout.bandGap)
             }
         }
         .padding(.top, T.Readout.top)
@@ -274,8 +260,8 @@ struct ReadoutView<Band: View>: View {
 
 extension ReadoutView where Band == EmptyView {
     init(first: String, second: String? = nil, firstKeep: String? = nil, figure: ReadoutFigure,
-         tone: ReadoutTone = .plain, cells: [ReadoutCell] = []) {
-        self.init(first: first, second: second, firstKeep: firstKeep, figure: figure, tone: tone, cells: cells) { EmptyView() }
+         tone: ReadoutTone = .plain) {
+        self.init(first: first, second: second, firstKeep: firstKeep, figure: figure, tone: tone) { EmptyView() }
     }
 }
 
@@ -301,6 +287,7 @@ struct ReadoutFigureView: View {
                 .lineLimit(1)
                 .frame(height: T.Readout.captionHeight)
         }
+        .help(figure.detail ?? "")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(figure.spoken)
     }
@@ -316,24 +303,11 @@ struct ReadoutCells: View {
                 HStack(spacing: 0) {
                     if i > 0 { Hairline(axis: .vertical).padding(.trailing, T.Readout.cellInset) }
                     VStack(alignment: .leading, spacing: 0) {
-                        // A long label ("Antigravity weekly") scales down a little before it truncates.
                         Text(cell.label).font(T.Font.l1).foregroundStyle(T.text3).lineLimit(1)
-                            .minimumScaleFactor(T.Readout.labelMinScale)
-                            .fixedSize(horizontal: false, vertical: true)   // scaled for width only, never for its line box
                             .frame(height: T.Size.l1Line)
                         Spacer(minLength: 0)
-                        HStack(spacing: 0) {
-                            if let tool = cell.tool {
-                                ToolGlyph(tool: tool, size: T.Size.cellGlyph).padding(.trailing, T.Step.s4)
-                            }
-                            Text(cell.value).font(T.Font.f1).foregroundStyle(cell.color ?? T.text)
-                                .lineLimit(1).truncationMode(.tail).layoutPriority(1)
-                            if let unit = cell.unit {
-                                Text(unit).font(T.Font.l2).foregroundStyle(T.text3).padding(.leading, UnitGap.padding(unit))
-                                    .lineLimit(1).fixedSize()
-                            }
-                        }
-                        .frame(height: T.Size.f1Line)
+                        Text(cell.value).font(T.Font.f1).foregroundStyle(T.text).lineLimit(1)
+                            .frame(height: T.Size.f1Line)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     // The same room before the next cell's divider as after this one's: nothing runs into it.
@@ -341,15 +315,10 @@ struct ReadoutCells: View {
                 }
                 .frame(height: T.Readout.cellHeight)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel([cell.spokenLabel ?? cell.label, cell.value + (cell.unit.map { " " + $0 } ?? "")].joined(separator: ", "))
+                .accessibilityLabel("\(cell.label), \(cell.value)")
             }
         }
     }
-}
-
-extension UI.Instrument.Readout {
-    /// The least a readout cell's label scales to before it truncates.
-    static let labelMinScale: CGFloat = 0.85
 }
 
 /// Lays its children out side by side with widths in proportion to `weights`.
@@ -381,36 +350,33 @@ struct WeightedColumns: Layout {
 // MARK: RulesReadout
 
 /// Every readout drawn from its rules' `Readout` (`ReadoutRules`): the one wrapper the panel's five tabs and the window's
-/// pages use. The figure's emphasised lead, the tone and the cells are mapped once here.
+/// pages use. The figure's emphasised lead and its tone are mapped once here.
 struct RulesReadout: View {
-    /// What a cell's note becomes: appended to the value, or left out.
-    enum Notes { case appended, dropped }
-
     let readout: Readout
-    /// The trace's start tag, and what VoiceOver hears for it.
+    /// What the trace covers: what pointing at it says, and what VoiceOver hears.
     var bandLabel = ""
     var bandSpoken = ""
     /// Overview: "billing-api wants" / "to run a command." — the name gives way, the verb never does.
     var keepsVerb = false
-    var notes: Notes = .appended
-    /// The hairline that tops the table under the readout.
-    var hairline = true
 
     var body: some View {
-        VStack(spacing: 0) {
-            switch readout.band {
-            case .cpuTrace(let values)?:
-                ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells) {
-                    TraceBand(values: values, range: 0...1, startLabel: bandLabel, accessibilityText: bandSpoken)
-                }
-            case .countdown(let waited, let total, let end)?:
-                ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells) {
-                    CountdownRuler(waited: waited, total: total, endLabel: end)
-                }
-            case nil:
-                ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone, cells: cells)
+        switch readout.band {
+        case .cpuTrace(let values)?:
+            ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone) {
+                Trace(values: values, range: 0...1, endDot: true)
+                    .frame(height: T.Readout.trace)
+                    .contentShape(Rectangle())
+                    .help(bandLabel)
+                    .accessibilityElement()
+                    .accessibilityHidden(false)
+                    .accessibilityLabel(bandSpoken)
             }
-            if hairline { Hairline() }
+        case .countdown(let waited, let total, let end)?:
+            ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone) {
+                CountdownBar(waited: waited, total: total, endLabel: end)
+            }
+        case nil:
+            ReadoutView(first: first, second: second, firstKeep: keep, figure: figure, tone: tone)
         }
     }
 
@@ -426,22 +392,12 @@ struct RulesReadout: View {
         let f = readout.figure
         let lead = f.emphasis.flatMap { e in f.caption.hasPrefix(e) ? e : nil }
         return ReadoutFigure(value: f.value, dim: f.tenths, unit: f.unit,
-                             caption: lead.map { String(f.caption.dropFirst($0.count)) } ?? f.caption, captionLead: lead)
+                             caption: lead.map { String(f.caption.dropFirst($0.count)) } ?? f.caption, captionLead: lead,
+                             detail: f.detail)
     }
 
     private var tone: ReadoutTone { ReadoutTone(readout.figure.tone) }
 
-    private var cells: [ReadoutCell] {
-        readout.cells.map { c in
-            var cell = ReadoutCell(label: c.label, value: c.value, unit: c.unit, tool: c.tool.flatMap(InstrumentTool.init(rawValue:)),
-                                   color: c.isLink ? T.link : nil, spokenLabel: c.spokenLabel)
-            switch notes {
-            case .appended: if let n = c.note { cell.value += " " + n }
-            case .dropped: break
-            }
-            return cell
-        }
-    }
 }
 
 extension ReadoutTone {
@@ -457,19 +413,9 @@ extension ReadoutTone {
 
 extension View {
     /// An Instrument tab's body inside the panel's scroll area: the Instrument gutter (16, not the old 12), and its first
-    /// heading or row `Readout.below` under the readout's hairline (the panel's content has 12 above it already). Every
-    /// tab's body uses it.
+    /// heading or row `Readout.below` under the readout (the panel's content has 12 above it already).
     func instrumentTabBody() -> some View {
         padding(.horizontal, UI.Instrument.gutter - UI.gutter).padding(.top, T.Readout.below - UI.Space.m)
-    }
-
-    /// The hairline over a heading that follows other content, `Group.above` over the heading: the space between groups.
-    @ViewBuilder func headingRule(_ shown: Bool = true) -> some View {
-        if shown {
-            padding(.top, T.Group.above).overlay(alignment: .top) { Hairline() }
-        } else {
-            self
-        }
     }
 }
 
@@ -492,84 +438,30 @@ enum Hatch {
     }
 }
 
-// MARK: Countdown ruler
+// MARK: Countdown
 
-/// The ticked ruler under a readout while something needs you: "asked" at the left, "times out at 1:00" at the right,
-/// 60 ticks over the minute the prompt waits (a major every 10), the elapsed part hatched, and an amber playhead
-/// labelled "now". Only for a prompt with a timeout.
-struct CountdownRuler: View {
+/// The bar under the readout while a prompt waits: amber for the time gone, the track for what is left. Only for a prompt
+/// with a timeout.
+struct CountdownBar: View {
     /// Seconds since the prompt was asked.
     let waited: TimeInterval
-    /// Seconds from asked to timeout.
+    /// Seconds from asked to when Dashbar stops waiting.
     let total: TimeInterval
-    /// "times out at 1:00".
+    /// "then in the session": what happens then.
     let endLabel: String
-    var startLabel = "asked"
-    var nowLabel = "now"
-    var tone: Color = T.amber
-
-    private var fraction: CGFloat { total > 0 ? CGFloat(min(1, max(0, waited / total))) : 0 }
-
-    /// A tag's width at l1, to tell when two would touch.
-    private static func width(_ s: String, bold: Bool = false) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: T.Size.l1, weight: bold ? .semibold : .regular)
-        return (s as NSString).size(withAttributes: [.font: font]).width
-    }
 
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let px = fraction * w
-            // "now" wins where the tags would touch: the end tags give way to it.
-            let nowHalf = Self.width(nowLabel, bold: true) / 2 + T.Step.s6
-            ZStack(alignment: .topLeading) {
-                Text(startLabel).font(T.Font.l1).foregroundStyle(T.text3)
-                    .opacity(px - nowHalf < Self.width(startLabel) ? 0 : 1)
-                Text(endLabel).font(T.Font.l1).foregroundStyle(T.text3)
-                    .frame(width: w, alignment: .trailing)
-                    .opacity(px + nowHalf > w - Self.width(endLabel) ? 0 : 1)
-                NowTag(text: nowLabel, x: px, width: w, color: tone)
-                Canvas { ctx, size in
-                    let h = size.height - 2   // 14: the ticks' height; the baseline sits under it
-                    Hatch.fill(CGRect(x: 0, y: 0, width: px, height: h), in: &ctx, color: T.hatch)
-                    let n = T.Readout.rulerTicks
-                    for i in 0...n {
-                        let x = min(size.width - 0.5, max(0.5, CGFloat(i) / CGFloat(n) * size.width))
-                        let major = i % T.Readout.rulerMajorEvery == 0
-                        var p = Path()
-                        p.move(to: CGPoint(x: x, y: h - (major ? T.Readout.rulerMajor : T.Readout.rulerMinor)))
-                        p.addLine(to: CGPoint(x: x, y: h))
-                        ctx.stroke(p, with: .color(T.tick.opacity(major ? 1 : T.Opacity.minorTick)), lineWidth: T.hairline)
-                    }
-                    var base = Path()
-                    base.move(to: CGPoint(x: 0, y: h + 0.5))
-                    base.addLine(to: CGPoint(x: size.width, y: h + 0.5))
-                    ctx.stroke(base, with: .color(T.hair), lineWidth: T.hairline)
-                    let head = CGRect(x: px - T.Readout.playhead / 2, y: -1, width: T.Readout.playhead, height: h + 1)
-                    ctx.fill(Path(roundedRect: head, cornerRadius: T.Readout.playhead / 2), with: .color(tone))
-                }
-                .frame(height: T.Readout.bandHeight - T.Readout.bandTags)
-                .offset(y: T.Readout.bandTags)
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Rectangle().fill(T.hair)
+                Rectangle().fill(T.amber).frame(width: g.size.width * (total > 0 ? min(1, max(0, waited / total)) : 0))
             }
         }
-        .frame(height: T.Readout.bandHeight)
+        .clipShape(Capsule())
+        .frame(height: T.Readout.countdown)
+        .help("When the time is up, answer it in its session")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Asked \(InstrumentSpeech.seconds(waited)) ago, \(endLabel), \(InstrumentSpeech.seconds(total - waited)) left")
-    }
-}
-
-/// A tag centred over `x`, kept inside the band.
-private struct NowTag: View {
-    let text: String
-    let x: CGFloat
-    let width: CGFloat
-    let color: Color
-    var body: some View {
-        Text(text).font(T.Font.l1).fontWeight(.semibold).foregroundStyle(color).fixedSize()
-            .alignmentGuide(.leading) { d in
-                let left = min(max(0, x - d.width / 2), max(0, width - d.width))
-                return -left
-            }
     }
 }
 
@@ -585,17 +477,9 @@ struct Trace: View {
     var endDot = false
     /// Room kept after the latest value, so its dot is drawn whole.
     var endInset: CGFloat = 0
-    /// A hairline along the bottom.
-    var baseline = false
 
     var body: some View {
         Canvas { ctx, size in
-            if baseline {
-                var b = Path()
-                b.move(to: CGPoint(x: 0, y: size.height + 0.5))
-                b.addLine(to: CGPoint(x: size.width, y: size.height + 0.5))
-                ctx.stroke(b, with: .color(T.hair), lineWidth: T.hairline)
-            }
             guard values.count > 1 else { return }
             let lo = range?.lowerBound ?? (values.min() ?? 0)
             let hi = range?.upperBound ?? (values.max() ?? 1)
@@ -620,70 +504,7 @@ struct Trace: View {
     }
 }
 
-/// A trace as a readout band: tags above ("CPU, 2 min ago" … "now"), the line under them.
-struct TraceBand: View {
-    let values: [Double]
-    var range: ClosedRange<Double>? = nil
-    let startLabel: String
-    var endLabel = "now"
-    /// What VoiceOver hears: "CPU over the last two minutes, now 34%".
-    var accessibilityText: String
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(startLabel)
-                Spacer(minLength: T.Step.s8)
-                Text(endLabel)
-            }
-            .font(T.Font.l1).foregroundStyle(T.text3)
-            .frame(height: T.Readout.bandTags, alignment: .top)
-            Trace(values: values, range: range, endDot: true, baseline: true)
-        }
-        .frame(height: T.Readout.bandHeight)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
-    }
-}
-
-// MARK: Group heading
-
-/// The state a group of rows is in: its word is amber for "Needs you", green for "Working", secondary otherwise.
-enum GroupTone: Hashable {
-    case needsYou, working, plain
-    var color: Color {
-        switch self {
-        case .needsYou: return T.amber
-        case .working: return T.green
-        case .plain: return T.text2
-        }
-    }
-}
-
-/// "Working 2 … running for": the state in words in its colour, the count, and a column note on the right. 22 tall.
-/// `rule` draws the hairline above it (every group but the first under a readout).
-struct GroupHeading: View {
-    let title: String
-    var count: Int? = nil
-    var tone: GroupTone = .plain
-    var column: String? = nil
-    var rule = false
-
-    var body: some View {
-        HStack(spacing: T.Group.gap) {
-            Text(title).font(T.Font.l2Bold).foregroundStyle(tone.color)
-            if let count { Text(verbatim: "\(count)").font(T.Font.l2).monospacedDigit().foregroundStyle(T.text3) }
-            Spacer(minLength: T.Step.s8)
-            if let column { Text(column).font(T.Font.l1).foregroundStyle(T.text3) }
-        }
-        .lineLimit(1)
-        .frame(height: T.Group.height)
-        .headingRule(rule)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title, count.map(String.init), column].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityAddTraits(.isHeader)
-    }
-}
+// MARK: Headings
 
 /// A section's heading on a calm page: the space above it separates it, so it needs no hairline or column note.
 struct PageHeading: View {
@@ -691,6 +512,49 @@ struct PageHeading: View {
     var color: Color = T.text
     var body: some View {
         Text(title).font(T.Font.l3Bold).foregroundStyle(color).lineLimit(1).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A group's heading in the panel, 18 tall: its words (amber for Needs you, green for Working), and one quiet control on
+/// the right when the group has one.
+struct PanelHeading<Trailing: View>: View {
+    let title: String
+    var color: Color = T.text
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: T.Step.s8) {
+            PageHeading(title: title, color: color)
+            Spacer(minLength: T.Step.s8)
+            trailing()
+        }
+        .frame(height: T.Panel.heading)
+        .padding(.bottom, T.Panel.headingBelow)
+    }
+}
+
+extension PanelHeading where Trailing == EmptyView {
+    init(title: String, color: Color = T.text) { self.init(title: title, color: color) { EmptyView() } }
+}
+
+/// A quiet word that goes somewhere or does something: "Usage ›", "Select all".
+struct QuietLink: View {
+    let title: String
+    let help: String
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(T.Font.l2).foregroundStyle(hover ? T.text : T.text2)
+                .touchTarget()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+        .help(help)
+        .accessibilityLabel(title.replacingOccurrences(of: " ›", with: ""))
+        .accessibilityHint(help)
     }
 }
 
@@ -809,7 +673,8 @@ struct InstrumentPill: View {
 
 // MARK: Key hints
 
-/// A key glyph and a word: "⏎ open", "1–5 tabs". The key is secondary, the word tertiary, both l1.
+/// A key glyph and a word, where a key needs saying ("esc clears", beside the filter). The key is secondary, the word
+/// tertiary, both l1.
 struct KeyHint: View, Hashable {
     let key: String
     let word: String
@@ -823,34 +688,7 @@ struct KeyHint: View, Hashable {
         .lineLimit(1)
         .fixedSize()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(Self.spoken(key)), \(word)")
-    }
-
-    static func spoken(_ key: String) -> String {
-        switch key {
-        case "⏎": return "Return"
-        case "⌫": return "Delete"
-        case "↑↓": return "Up and down arrows"
-        case "←→": return "Left and right arrows"
-        case "⌘K": return "Command K"
-        case "⌘O": return "Command O"
-        case "1–5": return "1 to 5"
-        default: return key
-        }
-    }
-}
-
-/// Key hints in a row, 10 apart; those that don't fit are left out from the end.
-struct KeyHintBar: View {
-    let hints: [KeyHint]
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(Array(stride(from: hints.count, through: 0, by: -1)), id: \.self) { n in
-                HStack(spacing: T.hintGap) { ForEach(hints.prefix(n), id: \.self) { $0 } }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Keys")
+        .accessibilityLabel("\(key), \(word)")
     }
 }
 
@@ -875,227 +713,310 @@ extension View {
     }
 }
 
-// MARK: Table row
+// MARK: Rows
 
-/// What sits in a row's glyph column.
+/// What sits at a row's start.
 enum RowGlyph {
     case none
     /// A tool's glyph in its colour.
     case tool(InstrumentTool)
-    /// A neutral SF Symbol in tertiary.
-    case symbol(String)
-    /// Anything else (a checkbox, an app icon).
+    /// Anything else (a tick box, an app icon).
     case custom(AnyView)
 }
 
-/// A row's caption: the text truncates first; `plus` (green, "+3" subagents) and `tail` ("· Sonnet · 34%") never do.
-struct RowCaption {
-    var text: String
-    var plus: String? = nil
-    var tail: String? = nil
-    /// A folder kind or command: SF Mono at l1.
-    var mono = false
+/// The fill behind a row the pointer or the keyboard is on, 8 past its content; the ring only for the keyboard.
+struct RowFill: View {
+    let shown: Bool
+    var ringed = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
+            .fill(shown ? T.fillHover : Color.clear)
+            .overlay {
+                if shown && ringed {
+                    RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
+                        .strokeBorder(T.link.opacity(T.Opacity.selectionRing), lineWidth: T.FocusRing.rowWidth)
+                }
+            }
+            .padding(.horizontal, -T.Row.hoverInset)
+    }
 }
 
-/// The table row. Columns: number 24 · glyph 18 · title (flexible) · trailing (min 56, 8 before it). Two lines (41)
-/// with a caption, one line (24) without. Hover, keyboard selection or an open row show the fill, and swap the trailing
-/// value for the quick actions; on a touch Mac the actions sit under the caption at 30 pt and the value stays.
-struct InstrumentRow: View {
-    var number: Int? = nil
+/// The panel's row: a glyph, a name, its ports, one quiet word, and its figure on the right. One line (32), or two (46)
+/// with `caption` under the name for an agent that is working or waiting. What else is known (`detail`) shows while the
+/// pointer or the keyboard is on the row, or it is open; a touch Mac has no hover to wait for, so it always shows there.
+struct PanelRow: View {
+    /// A session's title, which truncates, and what must not be cut short ("· 3 subagents").
+    struct Caption {
+        var text: String
+        var tail: String? = nil
+    }
+
     var glyph: RowGlyph = .none
     let title: String
-    /// Secondary text on the title's line, after it ("Sonnet", "python jupyter-lab").
-    var inline: String? = nil
-    /// Links on the title's line after `inline` (ports): any view, usually `PortLink`s.
-    var inlineLinks: AnyView? = nil
-    var caption: RowCaption? = nil
-    /// The right-aligned figure: "4:09", "412 MB".
+    /// After the name: ports, usually.
+    var links: AnyView? = nil
+    /// One quiet word or two after it: "barely used", "node_modules · in use".
+    var quiet: String? = nil
+    var caption: Caption? = nil
+    /// Shown while the row is pointed at, selected or open.
+    var detail: AnyView? = nil
+    /// Shown in its place the rest of the time (a context window filling up).
+    var note: AnyView? = nil
+    /// Before the figure: a small trace.
+    var drawing: AnyView? = nil
     var value: String? = nil
-    var valueColor: Color? = nil
-    /// A chevron after the title, turned down while `isOpen`.
-    var chevron = false
+    var valueColor: Color = T.text2
+    var valueWidth: CGFloat = T.Panel.value
     var isOpen = false
-    /// Keyboard selection: the fill and a thin link ring.
+    /// The keyboard is on it.
     var isSelected = false
-    /// One line (24) without a caption, regular weight and secondary title; set to override.
-    var compact: Bool? = nil
-    /// Quick actions, shown on hover, selection or while open (always on touch).
-    var actions: AnyView? = nil
-    /// Under the row, indented to the glyph column: a prompt, or an open row's detail.
+    /// Under the row, in line with its name: a prompt, a question, what a click opened.
     var below: AnyView? = nil
-    /// Overrides what VoiceOver says for the row.
-    var accessibilityText: String? = nil
+    /// What VoiceOver says for the row.
+    let spoken: String
+    /// A click opens it, rather than doing something else (ticking a folder).
+    var expands = true
+    /// Nil for a row with nothing to open.
     var action: (() -> Void)? = nil
 
     @Environment(\.touchFriendly) private var touch
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hover = false
 
-    /// The trailing value's drawn width (f1, monospaced digits), so the caption stops at its left edge. Measured from
-    /// the font rather than read back from layout, so the first frame (and an offline render) is already right.
-    private var valueWidth: CGFloat {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: T.Size.f1, weight: .regular)
-        return ceil(((value ?? "") as NSString).size(withAttributes: [.font: font]).width)
-    }
+    /// A render shows one row as if the pointer were on it with `DASHBAR_PANEL_ROW="docs-site"`.
+    private static let pointed = CommandLine.arguments.contains("--demo") ? ProcessInfo.processInfo.environment["DASHBAR_PANEL_ROW"] : nil
 
-    @State private var actionsWidth: CGFloat = 0
-    private var isCompact: Bool { compact ?? (caption == nil) }
-    private var showsActions: Bool { actions != nil && (touch || hover || isSelected || isOpen) }
+    private var isLit: Bool { hover || isSelected || isOpen || Self.pointed == title }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             main
-            if let below {
-                below.padding(.leading, T.Row.belowIndent)
-            }
+            if let below { below.padding(.leading, indent) }
         }
     }
 
+    private var indent: CGFloat { if case .none = glyph { return 0 }; return T.Panel.indent }
+
     private var main: some View {
-        HStack(alignment: .top, spacing: 0) {
-            Text(number.map { String(format: "%02d", $0) } ?? "")
-                .font(T.Font.l1Mono).foregroundStyle(T.text3)
-                .frame(width: T.Row.number, height: T.Size.l3Line, alignment: .leading)
-                .accessibilityHidden(true)
+        HStack(alignment: .top, spacing: T.Step.s8) {
             glyphView
-                .frame(width: T.Row.glyph, height: T.Size.l3Line, alignment: .leading)
             VStack(alignment: .leading, spacing: 0) {
-                // The value sits on the title's line only: the caption under it runs on to the value's own left edge,
-                // not to the trailing column's 56-point minimum.
-                HStack(alignment: .top, spacing: 0) {
-                    fittedTitleLine.frame(height: T.Size.l3Line).frame(maxWidth: .infinity, alignment: .leading)
-                    trailing
-                }
-                if let caption {
-                    captionLine(caption).frame(height: T.Size.l2Line)
-                        .padding(.trailing, (value ?? "").isEmpty ? 0 : valueWidth + T.Row.trailingLead)
-                }
-                if touch, let actions {
-                    HStack(spacing: T.IconButton.spacing) { actions }
-                        .frame(minHeight: TouchSize.target)
-                        .padding(.leading, -T.Step.s4)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, isCompact ? T.Row.compactVertical : T.Row.vertical)
-        .background {
-            RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
-                .fill(hover || isOpen || isSelected ? T.fillHover : Color.clear)
-                .overlay {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
-                            .strokeBorder(T.link.opacity(T.Opacity.selectionRing), lineWidth: T.FocusRing.rowWidth)
+                HStack(spacing: T.Step.s8) {
+                    // The ports sit closer to the name than their own hover fill's room would put them.
+                    HStack(spacing: T.Step.s4) {
+                        Text(title).font(caption == nil ? T.Font.l3 : T.Font.l3Medium).foregroundStyle(T.text)
+                            .lineLimit(1).truncationMode(.middle)
+                        if let links { links.fixedSize() }
+                    }
+                    .layoutPriority(1)
+                    if let quiet { Text(quiet).font(T.Font.l2).foregroundStyle(T.text2).lineLimit(1).truncationMode(.tail) }
+                    Spacer(minLength: 0)
+                    if caption == nil { extra.layoutPriority(0.5) }   // the quiet word gives way first
+                    if let drawing { drawing }
+                    if let value {
+                        Text(value).font(T.Font.f1).foregroundStyle(valueColor).lineLimit(1).fixedSize()
+                            .frame(minWidth: valueWidth, alignment: .trailing)
                     }
                 }
-                .padding(.horizontal, -T.Row.hoverInset)
+                .frame(height: T.Size.l3Line)
+                if let caption {
+                    HStack(spacing: T.Row.captionGap) {
+                        Text(caption.text).lineLimit(1).truncationMode(.tail)
+                        if let tail = caption.tail { Text(tail).fixedSize() }
+                        Spacer(minLength: T.Step.s8)
+                        extra
+                    }
+                    .font(T.Font.l2).foregroundStyle(T.text2)
+                    .frame(height: T.Size.l2Line)
+                }
+            }
         }
+        .frame(height: caption == nil ? T.Panel.row : T.Panel.twoLineRow)
+        .background { RowFill(shown: isLit, ringed: isSelected) }
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { action?() }
-        .help(title)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText ?? spoken)
+        .accessibilityLabel(spoken)
+        .accessibilityValue(action == nil || !expands ? "" : isOpen ? "Expanded" : "Collapsed")
         .accessibilityAddTraits(action != nil ? .isButton : [])
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction { action?() }
     }
 
-    private var spoken: String {
-        [title, inline, caption.map { [$0.text, $0.plus, $0.tail].compactMap { $0 }.joined(separator: " ") }, value]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
-    }
-
     @ViewBuilder private var glyphView: some View {
         switch glyph {
-        case .none: Color.clear
-        case .tool(let tool): ToolGlyph(tool: tool)
-        case .symbol(let name):
-            Image(systemName: name).font(.system(size: T.Size.glyph)).foregroundStyle(T.text3)
-                .frame(width: T.Size.glyph, height: T.Size.glyph).accessibilityHidden(true)
-        case .custom(let view): view
+        case .none: EmptyView()
+        case .tool(let tool): ToolGlyph(tool: tool).frame(width: T.Size.glyph, height: T.Size.l3Line)
+        case .custom(let view): view.frame(width: T.Size.glyph, height: T.Size.l3Line)
         }
     }
 
-    private func titleLine(links: Bool, inline showsInline: Bool) -> some View {
-        // Without the links, the "·" that led up to them goes too.
-        let inline = showsInline ? (links ? inline : inline.map { $0.hasSuffix(" ·") ? String($0.dropLast(2)) : $0 }) : nil
-        return HStack(spacing: T.Row.titleGap) {
-            Text(title)
-                .font(isCompact ? T.Font.l3 : T.Font.l3Medium)
-                .foregroundStyle(isCompact ? T.text2 : T.text)
-                .lineLimit(1).truncationMode(.middle)
-                .layoutPriority(1)
-            if let inline {
-                // Short (a model, a command): kept whole, so the title is what gives way.
-                Text(inline).font(T.Font.l2).foregroundStyle(T.text3).lineLimit(1).fixedSize()
-            }
-            if links, let inlineLinks { inlineLinks.fixedSize() }
-            if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: T.Size.chevron, weight: .semibold))
-                    .foregroundStyle(T.text3)
-                    .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: isOpen)
-                    .accessibilityHidden(true)
-            }
-        }
-    }
-
-    private func captionLine(_ c: RowCaption) -> some View {
-        HStack(spacing: T.Row.captionGap) {
-            Text(c.text)
-                .font(c.mono ? T.Font.l1Mono : T.Font.l2)
-                .foregroundStyle(T.text2)
-                .lineLimit(1).truncationMode(.tail)
-            if let plus = c.plus { Text(plus).font(T.Font.l2).foregroundStyle(T.green).fixedSize() }
-            if let tail = c.tail { Text(tail).font(T.Font.l2).foregroundStyle(T.text3).fixedSize() }
-        }
-    }
-
-    /// How far the quick actions reach left of the trailing column, over the title line.
-    private var actionsReach: CGFloat {
-        guard showsActions, !touch else { return 0 }
-        return max(0, actionsWidth - T.Row.actionsOverhang - max(valueWidth, T.Row.trailingMin) - T.Row.trailingLead)
-    }
-
-    /// The title line gives way to the quick actions instead of running under them: with room it is whole; else it
-    /// drops its links (the ports, which the actions offer too), then its inline words, and last the title cuts short.
-    @ViewBuilder private var fittedTitleLine: some View {
-        if actionsReach > 0 {
-            ViewThatFits(in: .horizontal) {
-                titleLine(links: true, inline: true)
-                titleLine(links: false, inline: true)
-                titleLine(links: false, inline: false)
-            }
-            .padding(.trailing, actionsReach + T.Step.s8)
+    @ViewBuilder private var extra: some View {
+        if isLit || touch {
+            if let detail { detail } else { note }
         } else {
-            titleLine(links: true, inline: true)
+            note
+        }
+    }
+}
+
+/// A row's hover words: "Opus · context 12%", "up 52m".
+struct RowDetail: View {
+    let text: String
+    var body: some View {
+        Text(text).font(T.Font.l2).monospacedDigit().foregroundStyle(T.text2).lineLimit(1).truncationMode(.tail)
+    }
+}
+
+/// Up to three ports as links, then "+9".
+struct PortLinks: View {
+    let ports: [Int]
+    var body: some View {
+        let p = OverviewRules.shownPorts(ports)
+        HStack(spacing: 0) {
+            ForEach(p.shown, id: \.self) { port in PortLink(port: port) { Launcher.browse(port: port) } }
+            if p.more > 0 {
+                Text(verbatim: "+\(p.more)").font(T.Font.l2).monospacedDigit().foregroundStyle(T.text2)
+                    .help("Ports " + ports.map { ":\($0)" }.joined(separator: ", "))
+                    .accessibilityLabel("and \(p.more) more ports")
+            }
+        }
+    }
+}
+
+// MARK: Plan limits as bars
+
+/// A limit as a bar: the track is the whole limit, solid to what is used, faint on to where it is heading at its reset
+/// (amber if it runs out first), red once used up.
+struct ForecastBar: View {
+    let used: Double
+    let model: RunwayModel?
+    let color: Color
+
+    var body: some View {
+        Canvas { ctx, size in
+            func bar(_ f: Double, _ color: Color) {
+                guard f > 0 else { return }
+                ctx.fill(Path(CGRect(x: 0, y: 0, width: size.width * min(f, 1), height: size.height)), with: .color(color))
+            }
+            ctx.clip(to: Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2))
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(T.hair))
+            if let end = model?.forecastEnd {
+                bar(end.y, (model?.isRunningOut == true ? T.amber : color).opacity(T.Opacity.forecast))
+            }
+            bar(LimitBar.shownFraction(used), used >= 100 ? T.red : color)
+        }
+        .frame(height: T.Page.limitBar)
+        .opacity(model?.staleSince != nil ? T.Opacity.stale : 1)
+    }
+}
+
+/// One plan limit in the panel: its tool and window, its bar, how much is used and when it resets (or, in amber, when it
+/// runs out). A click opens how it was used and the forecast.
+struct PanelLimitLine: View {
+    let tool: InstrumentTool
+    let account: String?
+    let label: String
+    let limit: RateLimit
+    let model: RunwayModel?
+    let now: Date
+    let columns: Columns
+    let isOpen: Bool
+    var isSelected = false
+    /// Today's share of it, under the forecast (Usage).
+    var share: TodayShare? = nil
+    /// Added to what pointing at it says.
+    var note: String? = nil
+    let toggle: () -> Void
+    @State private var hover = false
+
+    /// The name and the words columns, as wide as the widest in the list so every bar starts and ends together. Measured
+    /// from the font, so the first frame is already right.
+    struct Columns: Equatable {
+        var name = T.Panel.limitName
+        var words = T.Panel.limitReset
+
+        static func fitting(_ lines: [(tool: InstrumentTool, account: String?, label: String, words: String)]) -> Columns {
+            func width(_ s: String, _ size: CGFloat) -> CGFloat {
+                ceil((s as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)]).width)
+            }
+            var c = Columns()
+            for l in lines {
+                let names = names(l.tool, l.account, l.label)
+                c.name = max(c.name, width(names.lead, T.Size.l3) + T.Step.s6 + width(names.rest, T.Size.l3))
+                c.words = max(c.words, width(l.words, T.Size.l2))
+            }
+            let fixed = T.Panel.indent + T.Panel.limitBarLeast + T.Panel.limitPercent + 3 * T.Step.s8
+            c.name = min(c.name, T.contentWidth - fixed - c.words)
+            return c
         }
     }
 
-    private var trailing: some View {
-        Text(value ?? "")
-            .font(T.Font.f1)
-            .foregroundStyle(valueColor ?? (isCompact ? T.text3 : T.text2))
-            .lineLimit(1)
-            .opacity(showsActions && !touch ? 0 : 1)
-            .frame(minWidth: T.Row.trailingMin, alignment: .trailing)
-            .frame(height: T.Size.l3Line)
-            .padding(.leading, T.Row.trailingLead)
-            .overlay(alignment: .trailing) {
-                if !touch, let actions {
-                    // No patch behind the actions: the panel's real ground isn't always `T.panel`, so a painted one showed
-                    // as a box on the row's fill. The title line makes room for them instead (`fittedTitleLine`).
-                    HStack(spacing: T.IconButton.spacing) { actions }
-                        .fixedSize()   // wider than the value it covers: never squeezed to its width
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actionsWidth = $0 }
-                        .offset(x: T.Row.actionsOverhang)
-                        .opacity(showsActions ? 1 : 0)
-                        .allowsHitTesting(showsActions)
-                        .accessibilityHidden(!showsActions)
-                }
+    /// What the line is called: "Claude" and "Work · 5-hour". A limit of one of a tool's model groups goes by the group's
+    /// name ("Gemini", "Weekly"), beside the tool's glyph: with the tool's name too, the window would be cut off.
+    static func names(_ tool: InstrumentTool, _ account: String?, _ label: String) -> (lead: String, rest: String) {
+        if let dot = label.range(of: " · ") { return (String(label[..<dot.lowerBound]), String(label[dot.upperBound...])) }
+        return (tool.name, [account, label].compactMap { $0 }.joined(separator: " · "))
+    }
+
+    private var percent: Int { Int(max(0, limit.usedPercent).rounded()) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if model == nil {
+                line   // no window, so nothing to forecast or open
+            } else {
+                Button(action: toggle) { line }
+                    .buttonStyle(PressStyle())
+                    .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+                    .accessibilityHint(isOpen ? "Hides the forecast" : "Shows how it was used and the forecast")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
+            if isOpen, let model { chart(model).transition(.opacity) }
+        }
+    }
+
+    private var line: some View {
+        let words = UsageRules.shortLimitWords(limit, verdict: model?.verdict, now: now)
+        let names = Self.names(tool, account, label)
+        return HStack(spacing: T.Step.s8) {
+            ToolGlyph(tool: tool)
+            HStack(spacing: T.Step.s6) {
+                Text(names.lead).foregroundStyle(T.text).fixedSize()
+                Text(names.rest).foregroundStyle(T.text2)
+            }
+            .frame(width: columns.name, alignment: .leading)
+            ForecastBar(used: limit.usedPercent, model: model, color: tool.color)
+            Text("\(percent)%").foregroundStyle(T.text).frame(width: T.Panel.limitPercent, alignment: .trailing)
+            Text(words.text).font(T.Font.l2)
+                .foregroundStyle(words.tone == .problem ? T.red : words.tone == .attention ? T.amber : T.text2)
+                .frame(width: columns.words, alignment: .trailing)
+        }
+        .font(T.Font.l3).monospacedDigit().lineLimit(1)
+        .frame(height: T.Panel.row)
+        .background { RowFill(shown: hover || isSelected || isOpen, ringed: isSelected) }
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .help([names.lead == tool.name ? nil : tool.name, model.map { $0.verdictText }, LimitBar.sourceNote(limit), note].compactMap { $0 }.joined(separator: "\n"))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(InstrumentSpeech.expand([tool.name, account, label, "\(percent)% used", model?.verdictText ?? words.text]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
+    }
+
+    private func chart(_ m: RunwayModel) -> some View {
+        VStack(alignment: .leading, spacing: T.Step.s4) {
+            UsageRunwayView.drawing(m, color: tool.color, height: T.Panel.limitChart)
+            UsageRunwayView.verdict(m)
+            if let share {
+                Text(UsageRules.shareLine(share, pace: limit.pace(now: now), limit: label, now: now))
+                    .font(T.Font.l2).foregroundStyle(T.text2).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                    .help(share.help)
+                    .accessibilityLabel(share.spoken)
+            }
+        }
+        .padding(.top, T.Step.s4)
+        .padding(.bottom, T.Step.s10)
     }
 }
 
@@ -1141,7 +1062,7 @@ struct Runway: View {
     var today: ClosedRange<Double>? = nil
     /// Taller where a page opens one limit's drawing.
     var height: CGFloat = T.Runway.height
-    /// What VoiceOver hears when the drawing is used on its own (a `RunwayBlock` says it for the whole block).
+    /// What VoiceOver hears for the drawing; nil when the line above it has said it.
     var accessibilityText: String? = nil
 
     private var used: Double { points.last?.used ?? 0 }
@@ -1230,47 +1151,6 @@ enum RunwayTone: Hashable {
     case normal, warn, bad, stale
 }
 
-/// The name row over a runway (18 tall): glyph, tool name, the window in secondary; on the right "55% used".
-struct RunwayTitle: View {
-    var tool: InstrumentTool? = nil
-    /// "Claude"; nil shows only the window (Usage, under the tool's own heading).
-    var name: String? = nil
-    /// "5-hour", "Weekly".
-    let window: String
-    let usedPercent: Int
-    var tone: RunwayTone = .normal
-
-    var body: some View {
-        HStack(spacing: T.Step.s8) {
-            HStack(spacing: T.Step.s6) {
-                if let tool { ToolGlyph(tool: tool) }
-                if let name {
-                    Text(name).foregroundStyle(T.text)
-                    Text(window).foregroundStyle(T.text2)
-                } else {
-                    Text(window).foregroundStyle(T.text)
-                }
-            }
-            .font(T.Font.l3)
-            .lineLimit(1)
-            Spacer(minLength: 0)
-            (Text("\(usedPercent)%").font(T.Font.f1Bold).foregroundStyle(figureColor)
-             + Text(" used").font(T.Font.l2).foregroundStyle(T.text2))
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .frame(height: T.Runway.titleHeight)
-    }
-
-    private var figureColor: Color {
-        switch tone {
-        case .warn: return T.amber
-        case .bad: return T.red
-        case .normal, .stale: return T.text
-        }
-    }
-}
-
 /// The words under a runway (15 tall): the verdict on the left ("On course" · "about 88% at reset"), the reset on the
 /// right in tertiary. Where the whole verdict and the reset don't fit on one line the verdict's rest is left out and
 /// the lead stands alone; the reset is never cut.
@@ -1319,33 +1199,5 @@ struct RunwayVerdict: View {
         case .bad: return T.red
         case .stale: return T.text3
         }
-    }
-}
-
-/// A whole runway: title, drawing and words (59 tall), one VoiceOver element that reads as "Claude 5-hour, 55% used,
-/// on course, about 88% at reset, resets 16:43, in 2 hours 11 minutes".
-struct RunwayBlock: View {
-    let title: RunwayTitle
-    let runway: Runway
-    let verdict: RunwayVerdict
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: T.Runway.gap) {
-            title
-            runway
-            verdict
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
-    }
-
-    var spoken: String {
-        let who = [title.name ?? title.tool?.name, title.window].compactMap { $0 }.joined(separator: " ")
-        let rest = verdict.rest.trimmingCharacters(in: CharacterSet(charactersIn: " ·,"))
-        var words = ["\(who), \(title.usedPercent)% used", verdict.lead.lowercased()]
-        if !rest.isEmpty { words.append(rest) }
-        if !verdict.reset.isEmpty { words.append(verdict.reset) }
-        if runway.stale { words.append("as of the last reading") }
-        return InstrumentSpeech.expand(words.joined(separator: ", "))
     }
 }

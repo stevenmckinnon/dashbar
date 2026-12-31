@@ -40,8 +40,7 @@ struct UsagePage: View {
                         NoticeBanner(text: warning, dismiss: nil).padding(.bottom, T.Step.s12)
                     }
                     RulesReadout(readout: UsagePanelModel.readout(store: store, settings: settings, antigravityInstalled: installed,
-                                                                  showCost: showCost, period: period, page: true, now: ctx.date),
-                                 hairline: false)
+                                                                  showCost: showCost, period: period, page: true, now: ctx.date))
                         .padding(.horizontal, -T.gutter)
                     let limited = blocks.filter { !$0.inline }
                     if limited.isEmpty {
@@ -80,7 +79,7 @@ struct UsagePage: View {
                         // Something to set up, wait for or fix: always in view, after the tool it is about.
                         HStack(alignment: .firstTextBaseline, spacing: T.Step.s16) {
                             LimitName(tool: b.tool, account: b.account, limit: nil)
-                            UsageLimitsArea(block: b, now: now, notesOnly: true)
+                            UsageLimitsArea(block: b, now: now)
                         }
                         .frame(minHeight: P.limitRow)
                     } else {
@@ -88,7 +87,7 @@ struct UsagePage: View {
                             UsageLimitLine(block: b, row: row, now: now, nameColumn: min(nameColumn, P.limitName),
                                            isOpen: openLimit == row.id, isSelected: selected == row.id) { toggle(row.id) }
                         }
-                        UsageLimitsArea(block: b, now: now, notesOnly: true)
+                        UsageLimitsArea(block: b, now: now)
                     }
                 }
             }
@@ -255,7 +254,6 @@ struct LimitLine: View {
     let isLit: Bool
     var note: String? = nil
 
-    private var stale: Bool { model?.staleSince != nil }
     private var percent: Int { Int(max(0, limit.usedPercent).rounded()) }
 
     var body: some View {
@@ -266,7 +264,7 @@ struct LimitLine: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .background { GeometryReader { g in Color.clear.preference(key: UsageNameWidth.self, value: g.size.width) } }
                 .frame(width: nameColumn > 0 ? nameColumn : nil, alignment: .leading)
-            Canvas { ctx, size in draw(&ctx, size) }.frame(height: P.limitBar).opacity(stale ? T.Opacity.stale : 1)
+            ForecastBar(used: limit.usedPercent, model: model, color: tool.color)
             Text("\(percent)%").foregroundStyle(T.text).frame(width: P.limitPercent, alignment: .trailing)
             Text(words.text)
                 .foregroundStyle(words.tone == .problem ? T.red : words.tone == .attention ? T.amber : T.text2)
@@ -274,32 +272,13 @@ struct LimitLine: View {
         }
         .font(T.Font.l3).monospacedDigit().lineLimit(1)
         .frame(height: P.limitRow)
-        .background {
-            RoundedRectangle(cornerRadius: T.Radius.rowHover, style: .continuous)
-                .fill(isLit ? T.fillHover : Color.clear)
-                .padding(.horizontal, -T.Row.hoverInset)
-        }
+        .background { RowFill(shown: isLit) }
         .contentShape(Rectangle())
         .help([model.map { $0.verdictText }, LimitBar.sourceNote(limit), note]
             .compactMap { $0 }.joined(separator: "\n"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(InstrumentSpeech.expand([tool.name, account, label, "\(percent)% used", model?.verdictLead, words.text]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
-    }
-
-    /// The track is the whole limit: solid to what is used, faint on to the reset's forecast (amber if it runs out).
-    private func draw(_ ctx: inout GraphicsContext, _ size: CGSize) {
-        func bar(_ f: Double, _ color: Color) {
-            guard f > 0 else { return }
-            ctx.fill(Path(CGRect(x: 0, y: 0, width: size.width * min(f, 1), height: size.height)), with: .color(color))
-        }
-        ctx.clip(to: Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2))
-        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(T.hair))
-        if let end = model?.forecastEnd {
-            bar(end.y, (model?.isRunningOut == true ? T.amber : tool.color).opacity(T.Opacity.forecast))
-        }
-        let used = limit.usedPercent
-        bar(LimitBar.shownFraction(used), used >= 100 ? T.red : tool.color)
     }
 }
 
@@ -332,7 +311,7 @@ private struct UsageLimitLine: View {
 
     private var line: some View {
         LimitLine(tool: block.tool, account: block.account, label: row.label, limit: row.limit, model: row.model, now: now,
-                  nameColumn: nameColumn, isLit: hover || isSelected, note: block.badge == nil ? nil : InstrumentTag.experimental)
+                  nameColumn: nameColumn, isLit: hover || isSelected, note: block.badge == nil ? nil : ExperimentalLimits.note)
     }
 
     private func detail(_ m: RunwayModel) -> some View {

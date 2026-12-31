@@ -30,55 +30,19 @@
     pointer-events: none;
   }
 
-  /* A panel with its footer: the readout, the table (cut off where the panel ends) and what is pinned under it */
-  .fd-col { height: 100%; display: flex; flex-direction: column; }
-  .fd-body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-  .fd-table { padding: 8px var(--in-gutter) 0; }
+  /* Usage's last section on its own */
+  .fd-crop { padding-top: 16px; }
 
-  /* Usage's range row and a tool's block (as the hero's) */
-  .fd-range {
-    height: 22px;
-    padding: 0 var(--in-gutter);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: var(--in-l2);
-    color: var(--in-text3);
-    box-shadow: inset 0 1px 0 var(--in-hair);
-  }
-  .fd-range-pick { height: 100%; display: flex; gap: 10px; color: var(--in-text2); }
-  .fd-range-pick > * { position: relative; display: flex; align-items: center; }
-  .fd-range-pick b { font-weight: 500; color: var(--in-text); }
-  .fd-range-pick b::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    bottom: -0.75px;
-    width: 16px;
-    height: 1.5px;
-    margin-left: -8px;
-    border-radius: 1px;
-    background: var(--in-text);
-  }
-  .fd-block {
-    padding: 12px var(--in-gutter) 4px;
-    box-shadow: inset 0 1px 0 var(--in-hair);
-  }
-  .fd-block-h { height: 26px; display: flex; align-items: center; gap: 6px; }
-  .fd-block-h b { font-size: var(--in-l3); font-weight: 600; }
-  .fd-history { margin-left: auto; margin-right: -6px; color: var(--in-text2); }
-  .fd-history svg { width: 22px; height: 22px; }
-  .fd-today { margin-top: 4px; }
+  /* "runs out 15:31" is the widest of its list */
+  .fd-early { --in-limit-words: 76px; }
 
-  /* Something opening under a row or a Today row */
-  .fd-fold {
-    display: grid;
-    grid-template-rows: 0fr;
-    opacity: 0;
-    transition: grid-template-rows 0.45s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.3s ease;
-  }
-  .fd-fold[data-open] { grid-template-rows: 1fr; opacity: 1; }
-  .fd-fold-in { min-height: 0; overflow: hidden; }
+  /* System's figures, wide enough for "2.4 MB/s", so the traces line up (T.Metric.value) */
+  .fd-metrics .in-prow-value { min-width: 76px; }
+
+  /* What a figure is made of, under its row */
+  .fd-made-of { padding: 4px 0 10px; font-size: var(--in-l2); line-height: var(--in-l2-line); color: var(--in-text2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  /* Something opening under a row */
   .fd-unfold { overflow: hidden; animation: fd-unfold 0.45s cubic-bezier(0.25, 0.8, 0.25, 1) both; }
 
   /* A state that replaces the table's rows (a prompt arriving, then answered) */
@@ -91,14 +55,6 @@
     transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.25, 0.8, 0.25, 1);
   }
   .fd-arrive[data-show] { opacity: 1; transform: none; }
-
-  /* System: the metric rows stand on hairlines */
-  .fd-metrics { padding-top: 4px; }
-  .fd-metrics > .fd-arrive + .fd-arrive { box-shadow: inset 0 1px 0 var(--in-hair); }
-
-  /* Plan limits: the verdicts arrive after the runways have drawn */
-  .fd-verdicts .in-runway-verdict { opacity: 0; transform: translateY(2px); transition: opacity 0.4s ease, transform 0.4s ease; }
-  .fd-verdicts[data-on] .in-runway-verdict { opacity: 1; transform: none; }
 
   /* A pill being pressed */
   .in-pill[data-pressed] { opacity: 0.7; }
@@ -114,6 +70,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fd .fd-fold, .fd .fd-arrive, .fd .in-runway-verdict { transition: none; }
+  .fd .fd-arrive { transition: none; }
   .fd .fd-unfold, .fd .fd-swap { animation: none; }
 }

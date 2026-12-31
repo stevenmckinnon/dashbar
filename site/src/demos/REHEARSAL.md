@@ -133,3 +133,16 @@ Updated for the app as of the permission prompts, cost and History work: the age
 - `legacy-cards.tsx` / `legacy-cards.css` and their re-export from `DashbarDemo.tsx` are deleted: nothing used them.
 - Checked in headless Chrome: side-by-sides with the app at the same scale, light and dark; each demo filmed from a
   fresh load; the page at 390, 905, 1000, 1180 and 1280, light and dark, no horizontal overflow. The film gate was not run.
+
+## Rebuilt for the calmer panel
+
+- **Shared layer:** `PanelHeading`, `PanelRow`, `LimitLine` (a bar, opening into `Runway` and its verdict), `CountdownBar`,
+  `RangePicker` and `PanelFooter` replace the readout's cells, `GroupHeading`, `Row`, `RichRow`, `RunwayBlock`, `MetricRow`,
+  `HourStrip`, `CountdownRuler`, `TraceBand` and `KeyHints`, as in the app.
+- **Hero:** the same story (Overview, Servers, Usage). The panel takes each tab's height as the app fits it (572, 348, 512)
+  in a 628 stage.
+- **Feature demos:** limits opens Claude's 5-hour into its chart; usage opens Claude Code's tokens, then 7d; system opens
+  Memory; clean-up's move bar arrives with the first tick. The panels fit what is in them. The pace calculator uses `LimitLine`.
+- Words copied from `--snapshot --demo` renders with `DASHBAR_DEMO_STATUSLINE=1`.
+- Checked in headless Chrome at 390, 905, 1000, 1180 and 1280, light and dark: no horizontal overflow, no errors, every demo
+  plays once to its poster, reduced motion shows the poster. The film gate was not run.

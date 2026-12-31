@@ -66,7 +66,8 @@ hardware: the touch paths are checked only with the demo flag.
   direction (`IslandSettings.enabledAtLaunch`, tested). Settings → Notifications says why under the toggle while it's off.
 - The panel and the window set `\.touchFriendly` at their root. On, rows whose actions wait for a hover (Servers,
   Clean-up) always show them, and `IconButton`, `ConfirmButton`, the prompt's Allow/Deny, the gear menu and the filter's
-  clear button get a 30-point hit area through `.touchTarget()`, with the drawn glyph unchanged. Off, every view must
+  clear button get a 30-point hit area through `.touchTarget()`, with the drawn glyph unchanged. Overview's quick
+  actions show once a row is opened with a tap, and every row's hover details always show. Off, every view must
   stay pixel-identical: compare offline renders against a build of the previous commit when touching this.
 
 ## Local builds and the release
@@ -249,20 +250,23 @@ images stay clean.
   (an error, a limit used up). Indigo is Google's agents (Gemini CLI, Antigravity), `UI.google`. OpenCode, GitHub Copilot CLI and any later tool are neutral grey (`UI.neutralTool`).
   Do not add decorative tints, gradients or coloured icon tiles. Workspace tiles show the project's own icon
   or a neutral monogram.
-- The panel speaks one language, Instrument (the mocks are in `dashbar-design/instrument/`). No cards: hairlines and
+- The panel speaks one language, Instrument (the mocks are in `dashbar-design/instrument/`). No cards: space and
   alignment group things. Every tab, and every page of the window, opens with one readout through `RulesReadout`: a
-  sentence of at most two lines, one large figure, up to four cells, sometimes a band. Lists are `InstrumentRow`s under
-  a `GroupHeading`; plan limits are `Runway`s with a verdict in words; the footer shows the keys that work. On Overview,
+  sentence of at most two lines, one large figure, sometimes a band (a prompt's countdown, the CPU trace). Lists are
+  `PanelRow`s under a `PanelHeading`: one line each, two only for an agent that is working or waiting, with `detail` on a
+  hover or the keyboard (always shown when `touchFriendly`). Plan limits are `PanelLimitLine`s (bars), which open into a
+  `Runway` and a verdict in words. Keys are not drawn (except on a prompt's buttons and Clean-up's move button): tooltips,
+  the README and the site's docs list them, so update those when a key changes. On Overview,
   state decides order (Needs you, Working, Just finished, then Idle) and each group's heading says the state in words.
   Sentences use only what the app knows (tool, state, counts, names, times), never what an agent is doing, and their
   words come from the rules files (`ReadoutRules`, `RunwayModel`, `OverviewRules`, `UsageRules`), never from a view.
-  Space between groups is at least twice the space inside one (`UI.Instrument.Group`, `.Readout`, `.Runway.spacing`,
-  `.Page.runwayGap`), without loosening the rows. Spacing, sizes, type, radii and colours come from the `UI.Instrument`
+  Space between groups is at least twice the space inside one (`UI.Instrument.Panel.groupGap`, `.Readout`,
+  `.Page.sectionGap`), without loosening the rows. Spacing, sizes, type, radii and colours come from the `UI.Instrument`
   tokens (`Step`, `Size`, `Font`, `Row`, `Radius`, `Window`, `Page`) only, never a literal. One colour per tool
   everywhere (panel, window, island, Settings, widgets), each at least 4.5:1 as text in both themes.
 - Calm pages: say each fact once, one main thing per page, details on demand (a click or a hover), nothing empty takes
   space. The window's Overview (`WindowOverviewPage`), workspace pages (`WorkspaceDetailPage`), History and its Usage page
-  (`UsagePage`; the panel's tab is `UsagePanel`) are done this way (`PageHeading`, `Page.sectionGap`); live limits belong to Usage, never to History. The design and what comes next are in
+  (`UsagePage`; the panel's tab is `UsagePanel`) and the panel's five tabs are done this way; the window's Servers, System and Clean-up pages are the panel's tabs (`PageHeading`, `Page.sectionGap`); live limits belong to Usage, never to History. The design is in
   `docs/superpowers/specs/2026-12-31-calmer-pages-design.md`.
 - Demo and screenshot data is invented (`Demo.swift`). Never put a real project name, path or token in
   anything that gets published.

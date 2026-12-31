@@ -21,105 +21,54 @@ struct SystemReadout: View {
     }
 }
 
-/// One row per figure (Memory, Network, GPU, Disk, Battery), each with a small trace or level line and the figure on
-/// the right, then the busiest apps with their share of all CPU.
+/// One line per figure (Memory, Network, GPU, Disk, Battery), with a small trace where it moves; a click opens what it is
+/// made of. Then the busiest apps with their share of all CPU.
 struct SystemTab: View {
     @EnvironmentObject var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let query: String
+    /// The figures opened. A render opens one with `DASHBAR_PANEL_OPEN=Memory`.
+    @State private var open: Set<String> = Set([DemoData.panelOpen].compactMap { $0 })
 
     var body: some View {
-        let rows = ReadoutRules.systemRows(store.system, history: store.history)
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                if i > 0 { Hairline() }
-                MetricRow(line: row)
+        VStack(alignment: .leading, spacing: T.Panel.groupGap) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(ReadoutRules.systemRows(store.system, history: store.history), id: \.title, content: row)
             }
             BusiestTable(apps: store.topApps, query: query)
         }
     }
-}
 
-/// A metric: its name (and a quiet note) over a caption, the drawing, the figure with its unit over a word. 41 tall.
-private struct MetricRow: View {
-    let line: ReadoutRules.MetricLine
-
-    var body: some View {
-        HStack(alignment: .center, spacing: T.Step.s12) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: T.Row.titleGap) {
-                    Text(line.title).font(T.Font.l3Medium).foregroundStyle(T.text)
-                    if let inline = line.inline { Text(inline).font(T.Font.l2).foregroundStyle(T.text3) }
-                }
-                .lineLimit(1)
-                .frame(height: T.Size.l3Line)
-                Text(line.caption).font(T.Font.l2).foregroundStyle(T.text2).lineLimit(1)
-                    .frame(height: T.Size.l2Line)
+    private func row(_ line: ReadoutRules.MetricLine) -> some View {
+        let isOpen = open.contains(line.title)
+        return PanelRow(title: line.title, quiet: line.inline,
+                        drawing: line.trace.isEmpty ? nil : AnyView(
+                            Trace(values: line.trace, range: 0...max(line.trace.max() ?? 0, .ulpOfOne))
+                                .frame(width: T.Metric.width, height: T.Metric.height)),
+                        value: line.value + UnitGap.joined(line.unit), valueColor: color(line.tone), valueWidth: T.Metric.value,
+                        isOpen: isOpen,
+                        below: isOpen ? AnyView(Text(line.caption).font(T.Font.l2).foregroundStyle(T.text2).monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, T.Step.s4).padding(.bottom, T.Step.s10)) : nil,
+                        spoken: line.spoken) {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+                if isOpen { open.remove(line.title) } else { open.insert(line.title) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            viz.frame(width: UI.Instrument.Metric.width, height: UI.Instrument.Metric.height)
-            VStack(alignment: .trailing, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(line.value).font(T.Font.f1).foregroundStyle(color)
-                    if let unit = line.unit {
-                        Text(unit).font(T.Font.l1).foregroundStyle(T.text3).padding(.leading, UnitGap.padding(unit))
-                    }
-                }
-                .frame(height: T.Size.l3Line)
-                Text(line.sub ?? "").font(T.Font.l1).foregroundStyle(T.text3)
-                    .frame(height: T.Size.l2Line)
-            }
-            .lineLimit(1)
-            .fixedSize()
-            .frame(minWidth: T.Row.trailingMin, alignment: .trailing)
         }
-        .padding(.vertical, T.Row.vertical)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(line.spoken)
     }
 
-    private var color: Color {
-        switch line.tone {
+    private func color(_ tone: Readout.Tone) -> Color {
+        switch tone {
         case .problem: return T.red
         case .needsYou: return T.amber
         case .working: return T.green
         case .neutral: return T.text
         }
     }
-
-    @ViewBuilder private var viz: some View {
-        switch line.viz {
-        case .trace(let values):
-            Trace(values: values, range: 0...max(values.max() ?? 0, .ulpOfOne), color: T.text2, baseline: true)
-        case .level(let f):
-            LevelLine(fraction: f, color: line.tone == .problem ? T.red : T.text2)
-        case .none:
-            Color.clear
-        }
-    }
 }
 
-/// A share as a line: the hairline track, the share drawn over it.
-private struct LevelLine: View {
-    let fraction: Double
-    var color: Color = T.text2
-
-    var body: some View {
-        Canvas { ctx, size in
-            let y = size.height / 2
-            var track = Path()
-            track.move(to: CGPoint(x: 1, y: y)); track.addLine(to: CGPoint(x: size.width - 1, y: y))
-            ctx.stroke(track, with: .color(T.hairStrong), style: StrokeStyle(lineWidth: T.Runway.line, lineCap: .round))
-            let f = CGFloat(min(max(fraction, 0), 1))
-            guard f > 0 else { return }
-            var on = Path()
-            on.move(to: CGPoint(x: 1, y: y)); on.addLine(to: CGPoint(x: 1 + f * (size.width - 2), y: y))
-            ctx.stroke(on, with: .color(color), style: StrokeStyle(lineWidth: T.Runway.line, lineCap: .round))
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// "Busiest right now": each app's icon and name, its share as a level line (against the busiest), and the figure.
+/// "Busiest right now": each app's icon, its name and its share of all CPU.
 private struct BusiestTable: View {
     let apps: [AppUsage]
     let query: String
@@ -128,35 +77,20 @@ private struct BusiestTable: View {
     var body: some View {
         let q = query.lowercased().trimmingCharacters(in: .whitespaces)
         let shown = q.isEmpty ? apps : apps.filter { $0.name.lowercased().contains(q) }
-        let peak = max(shown.first?.cpu ?? 0, 0.01)
         VStack(alignment: .leading, spacing: 0) {
-            GroupHeading(title: SW.busiest, column: SW.busiestColumn, rule: true)
-            if apps.isEmpty || shown.isEmpty {
+            PanelHeading(title: SW.busiest)
+            if shown.isEmpty {
                 Text(apps.isEmpty ? SW.measuring : ReadoutRules.noMatch("apps", query: query))
                     .font(T.Font.l2).foregroundStyle(T.text2)
-                    .frame(height: T.Row.oneLine, alignment: .leading)
+                    .frame(height: T.Panel.row, alignment: .leading)
             } else {
-                ForEach(Array(shown.enumerated()), id: \.element.id) { i, app in
-                    HStack(spacing: 0) {
-                        Text(String(format: "%02d", i + 1)).font(T.Font.l1Mono).foregroundStyle(T.text3)
-                            .frame(width: T.Row.number, alignment: .leading)
-                        AppIcon(path: app.appPath, size: T.Size.glyph)
-                            .frame(width: T.Row.glyph, alignment: .leading)
-                        Text(app.name).font(T.Font.l3).foregroundStyle(T.text2).lineLimit(1).truncationMode(.middle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        LevelLine(fraction: app.cpu / peak).frame(width: UI.Instrument.Metric.width, height: UI.Instrument.Metric.height)
-                        Text(SW.share(app.cpu)).font(T.Font.f1).foregroundStyle(T.text2)
-                            .frame(minWidth: T.Row.trailingMin, alignment: .trailing)
-                            .padding(.leading, T.Row.trailingLead)
-                    }
-                    .frame(height: T.Size.l3Line)
-                    .padding(.vertical, T.Row.compactVertical)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(app.name), \(SW.share(app.cpu)) of CPU")
+                ForEach(shown) { app in
+                    PanelRow(glyph: .custom(AnyView(AppIcon(path: app.appPath, size: T.Size.glyph))), title: app.name,
+                             value: SW.share(app.cpu), spoken: "\(app.name), \(SW.share(app.cpu)) of CPU")
+                        .help(SW.shareHelp)
                 }
             }
         }
-        .padding(.bottom, T.Group.bottom)
     }
 }
 
