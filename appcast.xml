@@ -3,6 +3,16 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.19.1</title>
+            <pubDate>Thu, 31 Dec 2026 23:06:59 +0000</pubDate>
+            <sparkle:version>382</sparkle:version>
+            <sparkle:shortVersionString>0.19.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- Google's usage now goes by the same name as its plan limits. If you use Antigravity and still have old Gemini CLI logs, the Usage tab called the same tool "Antigravity" in one place and "Gemini CLI" in another. It now says "Antigravity", or "Antigravity · Gemini CLI" if the last 30 days have usage and you have both.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.19.1/Dashbar-0.19.1.dmg" length="13412623" type="application/octet-stream" sparkle:edSignature="W+aQdKmmEGk0Kp1NzEkBo39RBWg1QPmQIiFiE+ONSfmNbfaLbWehkK34X+osWmHP2T3N2xptkjXAcJctZAl7Dw=="/>
+        </item>
+        <item>
             <title>0.19.0</title>
             <pubDate>Thu, 31 Dec 2026 22:53:22 +0000</pubDate>
             <sparkle:version>379</sparkle:version>
@@ -29,17 +39,6 @@
             <description sparkle:format="markdown"><![CDATA[- Other apps and scripts can now send you to the agent that needs you by opening `dashbar://jump` (in Terminal, `open dashbar://jump`). It does what the jump shortcut does, even if you haven't set one: it brings forward the app of the session that has waited longest for you, or the one that finished last. It only brings an app forward, and never answers a prompt or hands anything back.
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.18.2/Dashbar-0.18.2.dmg" length="13905995" type="application/octet-stream" sparkle:edSignature="un7uBvpxuDznFVl9xeq+bal0n9qiS4LPFCKr2aYzb80J/cENflsnI4jHN3AsTrwWWeDOb33GSMj/Hg6UmdIhCg=="/>
-        </item>
-        <item>
-            <title>0.18.1</title>
-            <pubDate>Fri, 18 Dec 2026 18:11:19 +0000</pubDate>
-            <sparkle:version>360</sparkle:version>
-            <sparkle:shortVersionString>0.18.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- A Codex fork started with a prompt (`codex exec fork <id> "…"`) now counts its first request. Codex 0.171 logs it straight after the fork, where Dashbar took it for copied history. Codex usage is reread once after this update, so missed requests in the last 30 days are counted.
-- When Antigravity is the only Google tool you use, its Usage heading now reads "Antigravity".
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.18.1/Dashbar-0.18.1.dmg" length="13887338" type="application/octet-stream" sparkle:edSignature="dWwPHnJiYV95U5PRzlCyviXyKF9F2ZS1I1Glo19GQXN8itvUDc4Q1p/l2Vq1TCJvTEw7Q8U1KUKK+gbIAZtfCQ=="/>
         </item>
     </channel>
 </rss>
