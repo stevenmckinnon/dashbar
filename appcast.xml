@@ -3,6 +3,24 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.19.0</title>
+            <pubDate>Thu, 31 Dec 2026 22:53:22 +0000</pubDate>
+            <sparkle:version>379</sparkle:version>
+            <sparkle:shortVersionString>0.19.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- Dashbar is much calmer to look at. Every tab in the panel, and every page in the window, opens with one sentence and one large figure, then one line per thing. Details show when you point at a line, move to it with the keyboard or open it.
+- Plan limits are now bars: solid for what you've used, faint for where it's heading by the reset. One that would run out first turns amber and says when. Click a limit for its chart, the forecast in words and, for weekly limits, today's share.
+- The panel's Usage tab lists every plan limit, the closest to running out first, then each tool's tokens. Click a tool for its models, estimated cost and sessions. The hourly chart and the in, out and cache figures are on the window's Usage page.
+- Servers and Clean-up are each one list, largest first. In Clean-up, the bar for moving folders to the Trash appears once you tick something.
+- The window's Overview lists workspaces by what needs you first. Point at one for its agent, context, CPU and memory, or right-click it for its quick actions. A context window that is filling up always shows. The table and the "Today" figures are gone, along with Today's setting.
+- A workspace's page starts with what its agent is doing and for how long. Finished subagents and the list of processes open with a click.
+- History says how close you came to each limit in one line, and shows 7 or 30 days on one chart. Click a day for its own figures, or open the table of every day.
+- Every keyboard shortcut still works. They're now in the tooltips and the docs instead of along the bottom of the panel. Permission prompts are answered exactly as before.
+- Lighter in the background: a closed panel or window no longer keeps its clocks running, and the menu bar icon sweeps every 15 seconds while agents work instead of every 5.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.19.0/Dashbar-0.19.0.dmg" length="13410693" type="application/octet-stream" sparkle:edSignature="FQi0DQNyWTj+Wopm0haCQNNjSPuNeocXfBsF8wIbvB1zspaI2dUz+ueEb1y/b5hM0Wt1TDrhMPd+M0BWaGk0Aw=="/>
+        </item>
+        <item>
             <title>0.18.2</title>
             <pubDate>Fri, 18 Dec 2026 18:28:20 +0000</pubDate>
             <sparkle:version>363</sparkle:version>
@@ -22,22 +40,6 @@
 - When Antigravity is the only Google tool you use, its Usage heading now reads "Antigravity".
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.18.1/Dashbar-0.18.1.dmg" length="13887338" type="application/octet-stream" sparkle:edSignature="dWwPHnJiYV95U5PRzlCyviXyKF9F2ZS1I1Glo19GQXN8itvUDc4Q1p/l2Vq1TCJvTEw7Q8U1KUKK+gbIAZtfCQ=="/>
-        </item>
-        <item>
-            <title>0.18.0</title>
-            <pubDate>Tue, 15 Dec 2026 21:46:04 +0000</pubDate>
-            <sparkle:version>354</sparkle:version>
-            <sparkle:shortVersionString>0.18.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- Each tool now shows its own mark: the Claude spark, the OpenAI Blossom for Codex, the Antigravity arch for Google's agents, OpenCode's logo and the GitHub Copilot head, in the same colours as before.
-- Google's agents are led by Antigravity, since the Gemini CLI moved to Antigravity CLI: the Usage heading reads "Antigravity · Gemini CLI" when you use both.
-- Codex usage is counted per request where Codex logs it, so compaction is included. A forked session no longer counts its parent's history again, and a resumed session's new requests show straight away instead of after it passes its old total.
-- Codex requests in Fast mode (once called Priority) are priced at the Fast rate, 2× for most models and 2.5× for GPT-5.5. Ultrafast is priced for the models OpenAI lists it for, and shows no estimate for the rest.
-- Claude Code's advisor calls are now counted, under the model that answered them.
-- Prices after promotions ended: GPT-5.6 Sol is $5 / $30, and Gemini 4 Carbon and Argon are $4 / $20 per million input and output tokens. Argon's requests now go to Carbon.
-- Codex and Claude usage is reread once after this update, so the last 30 days are counted the new way.
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.18.0/Dashbar-0.18.0.dmg" length="13887016" type="application/octet-stream" sparkle:edSignature="BmDLX5XhXifZGogZcmhLp8KD38cjwhl6B7WXweNl+Stsb9VcY/+u0iw93h8r2UCSpsQdB0cp5ti7dyelIJ0vDw=="/>
         </item>
     </channel>
 </rss>

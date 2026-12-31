@@ -1,6 +1,6 @@
 cask "dashbar" do
-  version "0.18.2"
-  sha256 "aad1f4600a75312c41ddbe09614083f88cc7fa7e0d60f3b1e76ebbf761f52524"
+  version "0.19.0"
+  sha256 "f6b1ffda6aad771ab3944a586fd2390ac25c810dea1634b6bcaf32f302bf3bf7"
 
   url "https://github.com/stevenmckinnon/dashbar/releases/download/v#{version}/Dashbar-#{version}.dmg"
   name "Dashbar"
