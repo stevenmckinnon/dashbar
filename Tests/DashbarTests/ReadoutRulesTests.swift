@@ -416,6 +416,29 @@ import Testing
         #expect(lines(r).allSatisfy { $0.count <= ReadoutRules.usageLineFits })
     }
 
+    /// The window's page: no cells, the cost under the total, and the time a limit runs out.
+    @Test func usagePageWords() {
+        func page(_ verdicts: [RunwayModel.Verdict], cost: Double? = 58.6, period: UsagePeriod = .today) -> Readout {
+            let names = [("Claude", "5-hour"), ("Claude", "Weekly")]
+            let ls = zip(names, verdicts).map { ReadoutRules.UsageInput.Limit(tool: $0.0.0, window: $0.0.1, verdict: $0.1, resetsAt: now.addingTimeInterval(72 * 60)) }
+            return ReadoutRules.usagePage(.init(limits: ls, tokensToday: 167_000_000, toolTokens: todayTools, costToday: cost, period: period), now: now, format: fmt)
+        }
+        let ok = RunwayModel.Verdict.onCourse(atReset: 60)
+        let r = page([ok, ok])
+        #expect(lines(r) == ["Every limit is on course.", "Claude did 92% of today's work."])
+        #expect(r.cells.isEmpty && r.figure.caption == "tokens today · ≈ $59 at API prices")
+        #expect(page([ok], cost: nil).figure.caption == "tokens today")
+        #expect(page([ok], period: .week).figure.caption == "tokens in 7 days · ≈ $59 at API prices")
+
+        let at = now.addingTimeInterval(30 * 60)
+        let out = RunwayModel.Verdict.runsOut(at: at, held: false)
+        #expect(lines(page([out, ok])) == ["Claude's 5-hour limit runs out at \(fmt.time(at)).", "That's 42m before it resets."])
+        // At the reset, with a second limit in trouble or one used up, the panel's words stand.
+        #expect(lines(page([.runsOut(at: at, held: true), ok])) == ["Claude's 5-hour runs out", "about when it resets."])
+        #expect(lines(page([out, out])).first == "Two limits run out early.")
+        #expect(lines(page([out, .usedUp])).first == "Claude's weekly is used up.")
+    }
+
     // MARK: Servers
 
     private func mb(_ n: UInt64) -> UInt64 { n * 1_048_576 }

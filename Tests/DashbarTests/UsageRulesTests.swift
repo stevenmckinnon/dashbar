@@ -21,6 +21,44 @@ import Testing
 
     func order(_ d: [UsageRules.Digest]) -> [UsageRules.Service] { UsageRules.order(d, now: now).map(\.service) }
 
+    @Test func limitLineWords() {
+        let f = ReadoutFormat.current
+        func words(_ l: RateLimit, _ v: RunwayModel.Verdict?) -> String { UsageRules.limitWords(l, verdict: v, now: now).text }
+        func tone(_ l: RateLimit, _ v: RunwayModel.Verdict?) -> UsageRules.LimitTone { UsageRules.limitWords(l, verdict: v, now: now).tone }
+        let five = fiveHour(55), week = weekly(38)
+        #expect(words(five, .onCourse(atReset: 90)) == "resets in 2h 30m" && tone(five, .tooEarly) == .plain)
+        #expect(words(week, .onCourse(atReset: 90)) == "resets \(f.dayAndTime(week.resetsAt!))")
+        let at = now.addingTimeInterval(60)
+        #expect(words(five, .runsOut(at: at, held: false)) == "runs out \(f.time(at))" && tone(five, .runsOut(at: at, held: false)) == .attention)
+        #expect(words(five, .runsOut(at: at, held: true)) == "runs out at the reset")
+        #expect(words(five, .usedUp) == "used up · resets in 2h 30m" && tone(five, .usedUp) == .problem)
+        // No window: the money behind it.
+        let extra = RateLimit(label: "Extra usage", usedPercent: 100, resetsAt: nil, window: nil)
+        #expect(words(extra, nil) == "" && tone(extra, nil) == .problem)
+    }
+
+    /// The same project in two tools is one line; a plan-billed tool adds tokens and never a cost.
+    @Test func toolsAreMerged() {
+        let m = UsageRules.merged([
+            (items: [Ranked(name: "site", value: 5, cost: 1), Ranked(name: "api", value: 9, cost: nil)], priced: true),
+            (items: [Ranked(name: "site", value: 6, cost: 2)], priced: true),
+            (items: [Ranked(name: "site", value: 1, cost: nil), Ranked(name: "notes", value: 2, cost: nil)], priced: false),
+        ])
+        #expect(m == [.init(name: "site", tokens: 12, cost: 3, priced: true), .init(name: "api", tokens: 9, cost: nil, priced: true),
+                      .init(name: "notes", tokens: 2, cost: nil, priced: false)])
+    }
+
+    /// A tool's own list keeps its top four projects; the full list is there to add across tools.
+    @Test func everyProjectIsKeptForMerging() {
+        var book = UsageBook()
+        for i in 1...6 {
+            book.add(TokenTotals(input: i, output: 0, cacheRead: 0, cacheWrite: 0), at: Date(), model: "m\(i)", project: "p\(i)")
+        }
+        let today = book.summary(found: true).period(.today)
+        #expect(today.projects.count == 4 && today.allProjects.map(\.name) == ["p6", "p5", "p4", "p3", "p2", "p1"])
+        #expect(today.models.count == 3 && today.allModels.count == 6)
+    }
+
     @Test func tightestLimitLeads() {
         // Codex's weekly is the tightest limit on the tab, so Codex leads though Claude used far more tokens.
         let claude = digest(.claude, [fiveHour(20), weekly(30)], tokens: 150_000_000)

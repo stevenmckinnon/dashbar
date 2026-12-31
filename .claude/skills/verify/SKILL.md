@@ -37,6 +37,7 @@ DASHBAR_DEMO_IDLE=1 DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hoste
 DASHBAR_DEMO_SHARE=over DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Claude's Weekly past today's share
 DASHBAR_USAGE_RANGE=7d DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # the Usage range: today, 7d or 14d (in memory only)
 DASHBAR_USAGE_OPEN=claude DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # that block's Today row opened (claude, codex, google, opencode, copilot)
+DASHBAR_APP_PAGE=agents DASHBAR_USAGE_LIMIT="claude|Weekly" DASHBAR_USAGE_TOOLS=1 Dashbar --snapshot out.png --demo --app  # the window's Usage page with that limit's forecast open, and each tool's figures
 DASHBAR_DEMO_SERVER=open DASHBAR_TAB=servers Dashbar --snapshot out.png --demo  # the first server opened (=stop: asking to stop it)
 DASHBAR_DEMO_SERVER=stopped DASHBAR_TAB=servers Dashbar --snapshot out.png --demo  # the message after stopping the first server (=running: it is still running after Stop)
 DASHBAR_DEMO_TICKED=2 DASHBAR_TAB=cleanup Dashbar --snapshot out.png --demo  # the first 2 folders ticked (=confirm: two ticked and the move asking)

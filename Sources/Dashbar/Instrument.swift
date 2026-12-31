@@ -1160,6 +1160,8 @@ struct Runway: View {
     var dayTicks: [Double] = []
     /// Today's span inside the window, shaded (Usage's weekly runways).
     var today: ClosedRange<Double>? = nil
+    /// Taller where a page opens one limit's drawing.
+    var height: CGFloat = T.Runway.height
     /// What VoiceOver hears when the drawing is used on its own (a `RunwayBlock` says it for the whole block).
     var accessibilityText: String? = nil
 
@@ -1167,7 +1169,7 @@ struct Runway: View {
 
     var body: some View {
         Canvas { ctx, size in draw(&ctx, size) }
-            .frame(height: T.Runway.height)
+            .frame(height: height)
             .opacity(stale ? T.Opacity.stale : 1)
             .accessibilityElement()
             .accessibilityLabel(accessibilityText ?? "")

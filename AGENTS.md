@@ -13,7 +13,7 @@ What the code doesn't tell you:
 - `Sources/Dashbar/` is the app. Every word on a tab comes from the pure, tested rules files (`ReadoutRules`,
   `RunwayModel`, `PromptFocus`, `OverviewRules`, `UsageRules`), never from a view. `Demo.swift` invents data for screenshots.
 - `UI.Instrument` tokens are for the panel and the window. The older `UI` tokens, `Card`, `SectionHeader` and `ListRow` remain
-  only for Settings, the island and the window's Usage and System pages. The Usage tab's enum case is still `.agents`.
+  only for Settings, the island and the window's System page. The Usage tab's enum case is still `.agents`.
 - `URLScheme.swift` installs the "open URL" Apple event handler itself, because SwiftUI drops URLs in an app whose only
   scenes are a MenuBarExtra and Settings.
 - `Diagnostics.swift` (Copy Diagnostics): add a line only after checking it can carry no project or folder name, session,
@@ -261,8 +261,9 @@ images stay clean.
   tokens (`Step`, `Size`, `Font`, `Row`, `Radius`, `Window`, `Page`) only, never a literal. One colour per tool
   everywhere (panel, window, island, Settings, widgets), each at least 4.5:1 as text in both themes.
 - Calm pages: say each fact once, one main thing per page, details on demand (a click or a hover), nothing empty takes
-  space. History is done this way (`PageHeading`, `Page.sectionGap`); live limits belong to Usage, never to History. The
-  design and what comes next are in `docs/superpowers/specs/2026-12-31-calmer-pages-design.md`.
+  space. History and the window's Usage page (`UsagePage`; the panel's tab is `UsagePanel`) are done this way
+  (`PageHeading`, `Page.sectionGap`); live limits belong to Usage, never to History. The design and what comes next are in
+  `docs/superpowers/specs/2026-12-31-calmer-pages-design.md`.
 - Demo and screenshot data is invented (`Demo.swift`). Never put a real project name, path or token in
   anything that gets published.
 - The site is content first: no gradients, glows, shadows at rest, mono labels or eyebrows. One typeface

@@ -1019,7 +1019,7 @@ enum OpenCodeUsageText {
 // longer range) that folds everything about the range (`UsageTodayFold`). The runways never follow the range. One
 // tool's row is open at a time. A tool with no limits block carries its row in its heading row; a tool unused in the
 // range folds to its heading. With more than one account, each account is a block
-// of its own, labelled. The window still shows the cards above (`UsageTab(wide: true)`) until it is redesigned.
+// of its own, labelled. The window's page is `UsagePage`.
 
 private typealias IU = UI.Instrument
 
@@ -1217,7 +1217,7 @@ extension UsagePeriod {
 
     /// The readout, from the same runways the list draws.
     static func readout(store: Store, settings: AppSettings, antigravityInstalled: Bool, showCost: Bool,
-                        period: UsagePeriod = .today, now: Date) -> Readout {
+                        period: UsagePeriod = .today, page: Bool = false, now: Date) -> Readout {
         let services = store.usageServices(settings: settings, antigravityInstalled: antigravityInstalled)
         let limits = blocks(store: store, settings: settings, antigravityInstalled: antigravityInstalled, period: period, now: now).flatMap { b in
             b.rows.compactMap { r in
@@ -1232,8 +1232,8 @@ extension UsagePeriod {
                                         sessions: s.summary.sessionsToday, subagentTokens: range.subagentTokens,
                                         hours: s.summary.last24, days: s.summary.last14)
         }
-        return ReadoutRules.usage(UsageRules.readoutInput(tools: tools, limits: limits, showCost: showCost, now: now, period: period),
-                                  now: now)
+        let input = UsageRules.readoutInput(tools: tools, limits: limits, showCost: showCost, now: now, period: period)
+        return page ? ReadoutRules.usagePage(input, now: now) : ReadoutRules.usage(input, now: now)
     }
 
     static func tool(_ s: UsageRules.Service) -> InstrumentTool {
@@ -1517,6 +1517,7 @@ struct UsageNameWidth: PreferenceKey {
 
 /// "Experimental": a small outlined tag after a tool's name.
 struct InstrumentTag: View {
+    static let experimental = "Experimental. Read from Anthropic with Claude Code's sign-in, through an undocumented request that may stop working. Claude Code's status line, in Settings → Integrations, is the steadier source."
     let text: String
     var body: some View {
         Text(text).font(IU.Font.l1).foregroundStyle(IU.text2)
@@ -1524,7 +1525,7 @@ struct InstrumentTag: View {
             .overlay(Capsule().strokeBorder(IU.hairStrong, lineWidth: IU.hairline))
             .lineLimit(1)
             .fixedSize()
-            .help("Read from Anthropic with Claude Code's sign-in, through an undocumented request that may stop working. Claude Code's status line, in Settings → Integrations, is the steadier source.")
+            .help(Self.experimental)
     }
 }
 
@@ -1535,12 +1536,14 @@ struct UsageLimitsArea: View {
     @ObservedObject private var antigravity = AntigravitySettings.shared
     let block: UsageBlock
     let now: Date
+    /// Only the lines, no runways: the window's page draws the limits its own way.
+    var notesOnly = false
     @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: IU.Runway.spacing) {
             above
-            if !block.rows.isEmpty { runways }
+            if !block.rows.isEmpty && !notesOnly { runways }
             below
         }
     }
@@ -1716,8 +1719,15 @@ struct UsageRunwayView: View {
         .help(LimitBar.sourceNote(row.limit) ?? "")
     }
 
-    private func runway(_ m: RunwayModel) -> some View {
-        let tone: RunwayTone = m.staleSince != nil ? .stale : m.isUsedUp ? .bad : m.isRunningOut ? .warn : .normal
+    private static func tone(_ m: RunwayModel) -> RunwayTone {
+        m.staleSince != nil ? .stale : m.isUsedUp ? .bad : m.isRunningOut ? .warn : .normal
+    }
+
+    static func verdict(_ m: RunwayModel) -> RunwayVerdict {
+        RunwayVerdict(lead: m.verdictLead, rest: m.verdictRest, reset: m.resetText, tone: tone(m))
+    }
+
+    static func drawing(_ m: RunwayModel, color: Color, height: CGFloat = IU.Runway.height) -> Runway {
         let state: RunwayState
         var forecast: Double?
         switch m.verdict {
@@ -1726,12 +1736,17 @@ struct UsageRunwayView: View {
         case .tooEarly: state = .tooEarly
         case .usedUp: state = .usedUp(since: m.usedUpAt ?? m.current.x)
         }
+        return Runway(points: m.points.map { RunwayPoint(elapsed: $0.x, used: $0.y) }, now: m.current.x, forecast: forecast,
+                      color: color, state: state, stale: m.staleSince != nil, dayTicks: m.dayTicks, today: m.today, height: height)
+    }
+
+    private func runway(_ m: RunwayModel) -> some View {
+        let tone = Self.tone(m)
         return RunwayBlock(
             title: RunwayTitle(window: row.label, usedPercent: Int(max(0, row.limit.usedPercent).rounded()),
                                tone: tone == .stale ? .normal : tone),
-            runway: Runway(points: m.points.map { RunwayPoint(elapsed: $0.x, used: $0.y) }, now: m.current.x, forecast: forecast,
-                           color: tool.color, state: state, stale: m.staleSince != nil, dayTicks: m.dayTicks, today: m.today),
-            verdict: RunwayVerdict(lead: m.verdictLead, rest: m.verdictRest, reset: m.resetText, tone: tone))
+            runway: Self.drawing(m, color: tool.color),
+            verdict: Self.verdict(m))
     }
 
     private var plain: some View {

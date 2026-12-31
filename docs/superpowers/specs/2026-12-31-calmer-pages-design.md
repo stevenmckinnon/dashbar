@@ -32,6 +32,22 @@ It answers: where did my usage go, and how close did I come to a limit?
 
 The "even pace" line goes entirely, since only History drew it.
 
+## Usage (the window's page)
+
+Approved from its mockup on 31 December 2026. It answers: will a limit run out, and where did the tokens go?
+
+- **Top:** the limits in one sentence, then who did the work, and the range's total with its estimated cost under it. A
+  limit running out early is named with its time, and how long before its reset.
+- **Limits:** one line each: name, a bar (solid to what is used, faint on to the forecast at the reset), the percentage,
+  and when it resets. Only a limit in trouble says so: "runs out 20:58" amber, "used up" red. A click opens its runway,
+  the forecast in words and, for a weekly limit, today's share. Setup steps, problems and old readings always show.
+- **Where it went:** Today, 7 or 14 days; projects and models with every tool's tokens together, cost on hover. Logs that
+  can't be read are always named.
+- **Each tool:** hours or days, sessions, models, in, out and cache, subagents, accounts and premium requests, behind "Show
+  each tool". "Experimental" is on a limit's hover.
+
+The menu bar panel's Usage tab is not changed.
+
 ## Approaches considered
 
 - **Cut and fold on the same page (chosen).** Everything worth keeping is one click or a hover away.
@@ -40,7 +56,7 @@ The "even pace" line goes entirely, since only History drew it.
 
 ## Not changing
 
-What Dashbar reads or keeps, the Usage page, the menu bar panel and the colours. Words stay in the rules files, and sizes
+What Dashbar reads or keeps, the menu bar panel and the colours. Words stay in the rules files, and sizes
 in the `UI.Instrument` tokens.
 
 ## Order of work
@@ -49,4 +65,4 @@ in the `UI.Instrument` tokens.
 2. The page (`HistoryView.swift`), then remove what only it used.
 3. README, agent notes and render flags; check light, dark, narrow, one tool, 7 days, a picked day and no limits.
 
-Usage, Overview, the workspace pages and the panel follow, each with its own mockup first.
+Usage is done. Overview, the workspace pages and the panel follow, each with its own mockup first.

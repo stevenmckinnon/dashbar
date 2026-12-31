@@ -590,6 +590,29 @@ enum ReadoutRules {
                        cells: cells)
     }
 
+    /// The window's Usage page: the panel's sentence and figure with no cells, the estimated cost under the total. It has
+    /// room to say when a limit runs out, so with one running out early the sentence names the time.
+    static func usagePage(_ u: UsageInput, now: Date, format: ReadoutFormat = .current) -> Readout {
+        var r = usage(u, now: now, format: format)
+        r.cells = []
+        r.figure.caption = (u.period == .today ? "tokens today" : "tokens \(u.period.span)")
+            + (u.costToday.map { " · \(UsageRules.estimate($0)) at API prices" } ?? "")
+        let out = u.limits.compactMap { l -> (limit: UsageInput.Limit, at: Date)? in
+            if case let .runsOut(at, false) = l.verdict { return (l, at) }
+            return nil
+        }
+        let trouble = u.limits.filter { l in
+            if case .runsOut = l.verdict { return true }
+            return l.verdict == .usedUp
+        }
+        if trouble.count == 1, let (l, at) = out.first, let resets = l.resetsAt, !RunwayModel.runsOutAtReset(at, resetsAt: resets) {
+            let when = format.calendar.isDate(at, inSameDayAs: now) ? "at \(format.time(at))" : format.dayAndTime(at)
+            r.sentence = .init(line1: "\(possessive(l)) limit runs out \(when).",
+                               line2: "That's \(Words.minutes(resets.timeIntervalSince(at))) before it resets.")
+        }
+        return r
+    }
+
     // MARK: Servers
 
     struct ServersInput {
@@ -1161,8 +1184,6 @@ extension ReadoutRules {
         /// The Overview table's column titles after "#" and the Workspace column.
         static let agent = "Agent", forTime = "For", context = "Context", subagents = "Subagents", server = "Server"
         static let cpu = "CPU", memory = "Memory", energy = "Energy"
-        static let byWorkspace = "Workspaces", byModel = "Models", byAccount = "Accounts"
-        static let whereItWent = "Where it went"
     }
 
     /// The Overview table's Workspace column title, each number with what it counts: "6 workspaces · 7 sessions",

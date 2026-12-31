@@ -86,7 +86,7 @@ struct HistoryPage: View {
                 if selected != nil {
                     Button(W.allDays) { selected = nil }.buttonStyle(.link).font(T.Font.l2Medium)
                 }
-                HistoryRangeControl(days: $range)
+                PageRangeControl(options: HistoryRange.offered(), selection: $range, label: { "\($0) days" }, spoken: { "Last \($0) days" })
             }
             if store.usageLoading {
                 HStack(spacing: T.Step.s8) {
@@ -167,9 +167,9 @@ struct HistoryPage: View {
         let unpriced = Array(Set(ledgers.filter(\.priced).flatMap { $0.history.ranks(days: range).unpriced })).sorted()
         return VStack(alignment: .leading, spacing: T.Step.s12) {
             HStack(alignment: .top, spacing: UI.Instrument.Page.sectionGap) {
-                HistoryRankTable(title: W.projects, rows: projectRows(ledgers))
+                PageRankTable(title: W.projects, rows: projectRows(ledgers))
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                HistoryRankTable(title: W.models, rows: modelRows(ledgers))
+                PageRankTable(title: W.models, rows: modelRows(ledgers))
                     .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             if !unpriced.isEmpty {
@@ -180,7 +180,7 @@ struct HistoryPage: View {
     }
 
     /// Top projects over the range, every tool's tokens together.
-    private func projectRows(_ ledgers: [Ledger]) -> [HistoryRankTable.Row] {
+    private func projectRows(_ ledgers: [Ledger]) -> [PageRankTable.Row] {
         var tokens: [String: Int] = [:]
         var cost: [String: Double] = [:]
         for l in ledgers {
@@ -190,14 +190,14 @@ struct HistoryPage: View {
             }
         }
         return tokens.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(6).map { name, value in
-            HistoryRankTable.Row(name: name, tokens: value, cost: cost[name].map { ReadoutRules.historyCost($0, priced: true) })
+            PageRankTable.Row(name: name, tokens: value, cost: cost[name].map { ReadoutRules.historyCost($0, priced: true) })
         }
     }
 
-    private func modelRows(_ ledgers: [Ledger]) -> [HistoryRankTable.Row] {
+    private func modelRows(_ ledgers: [Ledger]) -> [PageRankTable.Row] {
         ledgers.flatMap { l in
             l.history.ranks(days: range).models.map { m in
-                HistoryRankTable.Row(name: m.name, tokens: m.value, cost: ReadoutRules.historyCost(m.cost, priced: l.priced))
+                PageRankTable.Row(name: m.name, tokens: m.value, cost: ReadoutRules.historyCost(m.cost, priced: l.priced))
             }
         }
         .sorted { $0.tokens > $1.tokens }.prefix(6).map { $0 }
@@ -207,16 +207,7 @@ struct HistoryPage: View {
 
     private func everyDay(_ days: [ReadoutRules.HistoryInput.Day], ledgers: [Ledger]) -> some View {
         VStack(alignment: .leading, spacing: T.Step.s12) {
-            Button { showsDays.toggle() } label: {
-                HStack(spacing: T.Step.s6) {
-                    Text(showsDays ? W.hideDays : W.everyDay).font(T.Font.l3)
-                    Image(systemName: showsDays ? "chevron.up" : "chevron.right").font(T.Font.l1)
-                }
-                .foregroundStyle(T.text2)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityAddTraits(.isButton)
+            Disclosure(title: showsDays ? W.hideDays : W.everyDay, isOpen: showsDays) { showsDays.toggle() }
             if showsDays {
                 HistoryDaysTable(days: days, ledgers: ledgers,
                                  shown: ledgers.indices.filter { i in days.contains { $0.tools[i].tokens > 0 } }, selected: $selected)
@@ -238,25 +229,28 @@ struct HistoryPage: View {
     }
 }
 
-/// 7 days | 30 days: 22 tall, a strong hairline round it, the chosen one filled. Only the ranges the data fills.
-struct HistoryRangeControl: View {
-    @Binding var days: Int
-    var offered = HistoryRange.offered()
+/// A calm page's range, "7 days | 30 days": 22 tall, a strong hairline round it, the chosen one filled.
+struct PageRangeControl<Value: Hashable>: View {
+    let options: [Value]
+    @Binding var selection: Value
+    let label: (Value) -> String
+    /// As VoiceOver says it: "Last 7 days".
+    let spoken: (Value) -> String
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(offered, id: \.self) { d in
-                Button { days = d } label: {
-                    Text("\(d) days").font(T.Font.l2).foregroundStyle(d == days ? T.text : T.text2)
+            ForEach(options, id: \.self) { v in
+                Button { selection = v } label: {
+                    Text(label(v)).font(T.Font.l2).foregroundStyle(v == selection ? T.text : T.text2)
                         .padding(.horizontal, UI.Instrument.Page.rangeSegment)
                         .frame(maxHeight: .infinity)
                         .background(RoundedRectangle(cornerRadius: UI.Instrument.Page.rangeRadius - T.Step.s2, style: .continuous)
-                            .fill(d == days ? T.fillPress : Color.clear))
+                            .fill(v == selection ? T.fillPress : Color.clear))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
-                .accessibilityLabel("Last \(d) days")
-                .accessibilityAddTraits(d == days ? [.isButton, .isSelected] : .isButton)
+                .accessibilityLabel(spoken(v))
+                .accessibilityAddTraits(v == selection ? [.isButton, .isSelected] : .isButton)
             }
         }
         .padding(T.Step.s2)
@@ -456,8 +450,8 @@ private struct HistoryShareLine: View {
     }
 }
 
-/// Projects or Models over the range: the name and its tokens, with the estimated cost on hover.
-private struct HistoryRankTable: View {
+/// Projects or Models over a calm page's range: the name and its tokens, with the estimated cost on hover.
+struct PageRankTable: View {
     struct Row: Identifiable {
         var id: String { name }
         let name: String
@@ -466,11 +460,17 @@ private struct HistoryRankTable: View {
         let cost: String?
     }
     let title: String
+    /// Under a heading of the page's own, so this one is quieter (Usage).
+    var quiet = false
     let rows: [Row]
 
     var body: some View {
         VStack(alignment: .leading, spacing: T.Step.s4) {
-            PageHeading(title: title)
+            if quiet {
+                Text(title).font(T.Font.l2).foregroundStyle(T.text2).accessibilityAddTraits(.isHeader)
+            } else {
+                PageHeading(title: title)
+            }
             ForEach(rows) { r in
                 HStack(spacing: T.Step.s12) {
                     Text(r.name).font(T.Font.l3).foregroundStyle(T.text).truncationMode(.middle)

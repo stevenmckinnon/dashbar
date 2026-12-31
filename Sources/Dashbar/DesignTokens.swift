@@ -223,6 +223,8 @@ extension UI {
             static let figureUnit = 0.7
             /// A stale runway's drawing.
             static let stale = 0.45
+            /// Where a limit is heading by its reset, past the part already used.
+            static let forecast = 0.32
             /// A minor tick on the countdown ruler.
             static let minorTick = 0.6
             /// A keyboard-selected row's ring (of `link`).
@@ -479,11 +481,6 @@ extension UI.Instrument {
         static let runwayMin: CGFloat = 264
         static let todayLine: CGFloat = 24
 
-        // Usage's range control
-        static let rangeHeight: CGFloat = 22
-        static let rangeSegment: CGFloat = 44
-        static let shareLine: CGFloat = 64
-        static let dayStrip: CGFloat = 40
     }
 
     /// The window's workspace and History pages (the mock's window Spec): widths, heights and gaps only.
@@ -524,6 +521,12 @@ extension UI.Instrument {
         static let limitVerdict: CGFloat = 150
         static let shareLine: CGFloat = 64
         static let shareLineHeight: CGFloat = 2
+        /// Usage: a limit's bar, its percentage, when it resets, the widest its name gets, and the chart it opens.
+        static let limitBar: CGFloat = 6
+        static let limitPercent: CGFloat = 40
+        static let limitReset: CGFloat = 176
+        static let limitName: CGFloat = 240
+        static let limitChart: CGFloat = 64
         /// The range control: 22 tall, radius 6, a strong hairline.
         static let rangeHeight: CGFloat = 22
         static let rangeRadius: CGFloat = 6
