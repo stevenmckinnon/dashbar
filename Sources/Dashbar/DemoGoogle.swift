@@ -51,6 +51,17 @@ extension DemoData {
                 RateLimit(label: "Weekly", usedPercent: 27, resetsAt: now.addingTimeInterval(2.6 * 86400), window: 7 * 86400),
             ]),
         ], fetchedAt: minutes(1))
+        // DASHBAR_DEMO_GOOGLE=unused: old Gemini CLI logs with nothing in the last 30 days, and Antigravity known only by
+        // its limits, so everything is called Antigravity.
+        if ProcessInfo.processInfo.environment["DASHBAR_DEMO_GOOGLE"] == "unused" {
+            store.google = UsageSummary(found: true)
+            store.googleSources = [.geminiCLI]
+            store.antigravityLimits = AntigravityLimits(planTier: "Antigravity Starter Quota", groups: [
+                .init(key: "gemini", name: "Gemini", limits: [
+                    RateLimit(label: "Weekly", usedPercent: 0, resetsAt: now.addingTimeInterval(6.8 * 86400), window: 7 * 86400),
+                ]),
+            ], fetchedAt: minutes(330))
+        }
         // DASHBAR_DEMO_GOOGLE=weekly: both groups well into their weekly limits and barely into their 5-hour ones, so the
         // tightest two are weekly limits of different groups (the medium widget names them by group).
         if ProcessInfo.processInfo.environment["DASHBAR_DEMO_GOOGLE"] == "weekly" {

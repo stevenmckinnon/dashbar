@@ -35,7 +35,7 @@ struct HistoryPage: View {
         var out = [Ledger(name: "Claude Code", tool: .claude, color: T.claude, history: store.claude.history, priced: true)]
         if store.codex.found { out.append(Ledger(name: "Codex", tool: .codex, color: T.codex, history: store.codex.history, priced: true)) }
         if store.google.found {
-            out.append(Ledger(name: GoogleUsage.title(store.googleSources), tool: .google, color: T.google, history: store.google.history, priced: true))
+            out.append(Ledger(name: store.googleTitle(), tool: .google, color: T.google, history: store.google.history, priced: true))
         }
         if store.opencode.found { out.append(Ledger(name: "OpenCode", tool: .opencode, color: T.other, history: store.opencode.history, priced: true)) }
         if store.copilot.summary.found {

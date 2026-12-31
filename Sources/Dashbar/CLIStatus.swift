@@ -162,7 +162,7 @@ enum CLIStatus {
                          cost: cost, premiumRequests: premium, model: top)
         }
         let tools = [tokens("claude", "Claude", store.claude), tokens("codex", "Codex", store.codex),
-                     tokens("google", GoogleUsage.title(store.googleSources), store.google),
+                     tokens("google", store.googleTitle(), store.google),
                      tokens("opencode", "OpenCode", store.opencode, model: true),
                      tokens("copilot", CopilotCLI.displayName, store.copilot.summary, priced: false,
                             premium: store.copilot.premium(.today, now: now))].compactMap { $0 }

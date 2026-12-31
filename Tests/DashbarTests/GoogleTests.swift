@@ -528,4 +528,29 @@ import SQLite3
         #expect(GoogleUsage.isAntigravityAlone(GoogleUsage.title([.antigravityCLI])))
         #expect(!GoogleUsage.isAntigravityAlone(GoogleUsage.title([.geminiCLI])))
     }
+
+    /// Antigravity known only by its limits, beside Gemini CLI logs: the row can't say "Gemini CLI" under an
+    /// "Antigravity" limit and beside Antigravity's plan.
+    @Test func antigravityLimitsCountAsUsingItAndUnusedGeminiLogsDoNotName() {
+        #expect(GoogleUsage.title([.geminiCLI], antigravity: true, used: true) == "Antigravity · Gemini CLI")
+        #expect(GoogleUsage.title([.geminiCLI], antigravity: true, used: false) == "Antigravity")
+        #expect(GoogleUsage.title([.geminiCLI, .antigravityCLI], antigravity: true, used: false) == "Antigravity")
+        #expect(GoogleUsage.title([], antigravity: true, used: false) == "Antigravity")
+        // Without Antigravity, the Gemini CLI keeps its own name, used lately or not.
+        #expect(GoogleUsage.title([.geminiCLI], antigravity: false, used: false) == "Gemini CLI")
+    }
+
+    @MainActor @Test func usageAndTheStatusFileNameGooglesToolsTheSameWay() throws {
+        let store = Store(demo: true)
+        store.google = UsageSummary(found: true)
+        store.googleSources = [.geminiCLI]
+        store.antigravityLimits = AntigravityLimits(planTier: "Antigravity Starter Quota", groups: [
+            .init(key: "gemini", name: "Gemini", limits: [RateLimit(label: "Weekly", usedPercent: 0, resetsAt: nil)])], fetchedAt: Date())
+        #expect(store.googleTitle() == "Antigravity")
+        let tools = CLIStatus.snapshot(of: store, showsClaudeLimits: true, visibility: .all).usageToday?.tools ?? []
+        #expect(tools.first { $0.tool == "google" }?.name == "Antigravity")
+        store.antigravityLimits = nil
+        #expect(store.googleTitle() == "Gemini CLI")
+        #expect(store.googleTitle(antigravityInstalled: true) == "Antigravity")
+    }
 }

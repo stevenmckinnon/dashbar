@@ -17,6 +17,13 @@ enum GoogleUsage {
         }
     }
 
+    /// The same, when Antigravity may be known only by its limits (they come from its status line, not its logs). Then its
+    /// name leads, and the Gemini CLI is named only if the last 30 days have usage: old logs of it don't rename the row.
+    static func title(_ sources: [SessionAgent], antigravity: Bool, used: Bool) -> String {
+        guard antigravity else { return title(sources) }
+        return used ? title(sources + [.antigravityCLI]) : antigravityTitle
+    }
+
     /// Whether a card named `name` is the Antigravity CLI's alone, so its title already says whose plan and limits
     /// they are. A card shared with the Gemini CLI names Antigravity under it instead.
     static func isAntigravityAlone(_ name: String) -> Bool { name == antigravityTitle }

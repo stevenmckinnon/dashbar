@@ -73,7 +73,7 @@ extension DemoData {
                           current5h: (five.usedPercent, r5), currentWeek: (week.usedPercent, rw),
                           windowsPerDay: 1, peakScale: group.key == "gemini" ? 0.5 : 0.3, account: AntigravityLimits.historyKey(group.key))
         }
-        if store.google.found {
+        if store.google.found, ProcessInfo.processInfo.environment["DASHBAR_DEMO_GOOGLE"] != "unused" {
             var google = UsageBook()
             for (i, m) in millions.enumerated() where m > 50 && rng.next() < 0.6 {
                 guard let day = cal.date(byAdding: .day, value: i - (millions.count - 1), to: today) else { continue }

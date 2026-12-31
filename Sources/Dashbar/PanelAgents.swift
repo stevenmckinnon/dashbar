@@ -49,6 +49,11 @@ struct ServiceUsage: Identifiable {
 }
 
 extension Store {
+    /// What Google's usage is called, the same on Usage, on History and in the status file.
+    func googleTitle(antigravityInstalled: Bool = false) -> String {
+        GoogleUsage.title(googleSources, antigravity: antigravityLimits != nil || antigravityInstalled, used: google.history.totals.total > 0)
+    }
+
     /// The tools the Usage tab has a card for, in Claude Code, Codex, Google, opencode, Copilot order (`UsageRules.order`
     /// sorts them). Claude Code always has one; the others only for someone who uses them and hasn't switched them off.
     func usageServices(settings: AppSettings, antigravityInstalled: Bool) -> [ServiceUsage] {
@@ -75,7 +80,7 @@ extension Store {
         }
         // Only for someone with Google's tools: their transcripts, or the Antigravity CLI's bridge or a reading it left.
         if shows.shows(.google), google.found || antigravityLimits != nil || antigravityInstalled {
-            let name = google.found ? GoogleUsage.title(googleSources) : GoogleUsage.antigravityTitle
+            let name = googleTitle(antigravityInstalled: antigravityInstalled)
             // The plan tier names Antigravity's plan, so it joins the title only when the card is Antigravity's alone.
             let tier = GoogleUsage.isAntigravityAlone(name) ? antigravityLimits?.planTier : nil
             out.append(ServiceUsage(

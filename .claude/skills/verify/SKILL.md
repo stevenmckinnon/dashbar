@@ -53,6 +53,7 @@ DASHBAR_DEMO_NO_LIMITS=1 Dashbar --snapshot out.png --demo # no plan limits from
 Dashbar --snapshot out.png --demo --gallery                   # every Instrument part in every state, dark beside light (InstrumentGallery)
 Dashbar --snapshot out.png --demo --glyphs                    # the menu bar glyph at 4x on light and dark bars
 DASHBAR_DEMO_CODEX=1 Dashbar --snapshot out.png --demo     # adds a working and an idle Codex session
+DASHBAR_DEMO_GOOGLE=unused DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # Antigravity known only by its limits, beside old Gemini CLI logs (=1, =weekly, =quota: other readings)
 DASHBAR_DEMO_OPENCODE=1 Dashbar --snapshot out.png --demo  # adds a working OpenCode session and its Usage card (=waiting: it needs you); also shows its Integrations row
 DASHBAR_DEMO_COPILOT=1 Dashbar --snapshot out.png --demo   # adds a working GitHub Copilot session and its Usage card (=waiting: asking permission); also shows its Integrations section
 DASHBAR_DEMO_HIDDEN=copilot,codex Dashbar --snapshot out.png --demo  # those tools switched off (codex, google, opencode, copilot), in memory only
