@@ -23,7 +23,7 @@ const Frame = ({ children }: { children: ReactNode }) => (
 // The menu bar item, working, with the panel open under it.
 const BAR_H = 64, K = BAR_H / 144; // menubar.png rows are 144 px at 6x
 const ITEM_X = 1250, ITEM_CX = ITEM_X + 65 * K;
-const PS = 940 / 2480; // overview.png at 4x, cut above its footer (whose gear menu the offline renderer can't draw)
+const PS = 860 / 2112; // overview.png at 4x, cut above its footer (whose gear menu the offline renderer can't draw)
 const PW = 1680 * PS;
 
 export const StillMenuBar = () => (
@@ -43,7 +43,7 @@ export const StillMenuBar = () => (
     </div>
     <div style={{ position: "absolute", left: ITEM_CX - PW / 2, top: BAR_H + 14, borderRadius: 20, overflow: "hidden",
       boxShadow: `0 0 0 1.5px ${C.hairStrong}` }}>
-      <Crop src={shot("overview")} sw={1680} sh={2640} x={0} y={0} w={1680} h={2480} scale={PS} />
+      <Crop src={shot("overview")} sw={1680} sh={2288} x={0} y={0} w={1680} h={2112} scale={PS} />
     </div>
     <div style={{ position: "absolute", left: 140, top: 330 }}>
       <Head title="Your agents, in the menu bar" sub="Which Claude Code and Codex sessions are working, which one needs you, and how much of your plan is left." />

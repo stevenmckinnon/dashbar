@@ -13,6 +13,7 @@ final class AppSettings: ObservableObject {
         static let editorID = "editorID"
         static let terminalID = "terminalID"
         static let refreshSeconds = "refreshSeconds"
+        /// "Today's totals": no longer read, but a copy that saved it was used before (`Onboarding.earlierUseKeys`).
         static let showWidgets = "showWidgets"
         static let showServers = "showServers"
         static let menuCPU = "menuCPU"
@@ -39,7 +40,6 @@ final class AppSettings: ObservableObject {
     @Published var terminalID: String { didSet { defaults.set(terminalID, forKey: Key.terminalID) } }
     /// Base refresh cadence for live data (sessions, CPU). Servers and usage run at multiples of it.
     @Published var refreshSeconds: Double { didSet { defaults.set(refreshSeconds, forKey: Key.refreshSeconds) } }
-    @Published var showWidgets: Bool { didSet { defaults.set(showWidgets, forKey: Key.showWidgets) } }
     @Published var showServers: Bool { didSet { defaults.set(showServers, forKey: Key.showServers) } }
     /// Live stats shown beside the menu bar icon.
     @Published var menuCPU: Bool { didSet { defaults.set(menuCPU, forKey: Key.menuCPU) } }
@@ -244,7 +244,7 @@ final class AppSettings: ObservableObject {
 
     private init() {
         defaults.register(defaults: [
-            Key.refreshSeconds: 3.0, Key.showWidgets: true, Key.showServers: true,
+            Key.refreshSeconds: 3.0, Key.showServers: true,
             Notifier.defaultsKey: true, Key.permissionWait: PermissionBridge.defaultWait,
             Key.menuAnimate: true, Key.menuDone: true,
         ])
@@ -254,7 +254,6 @@ final class AppSettings: ObservableObject {
         editorID = defaults.string(forKey: Key.editorID) ?? ""
         terminalID = defaults.string(forKey: Key.terminalID) ?? ""
         refreshSeconds = defaults.double(forKey: Key.refreshSeconds)
-        showWidgets = defaults.bool(forKey: Key.showWidgets)
         showServers = defaults.bool(forKey: Key.showServers)
         menuCPU = defaults.bool(forKey: Key.menuCPU)
         menuMemory = defaults.bool(forKey: Key.menuMemory)
@@ -565,15 +564,8 @@ private struct GeneralSettings: View {
                     Text("30 seconds").tag(30.0)
                 }
             }
-            // Split by where each toggle applies: servers change only the panel, the token totals only the window.
-            Section("Overview in the panel") {
+            Section("Overview") {
                 Toggle("Servers outside projects", isOn: $settings.showServers)
-            }
-            Section("Overview in the window") {
-                // The panel's Usage tab always shows each tool's totals. The stored key is still `showWidgets`, from
-                // when this switched the old Today and This week cards.
-                Toggle("Today's totals", isOn: $settings.showWidgets)
-                    .help("The Today column beside the plan limits at the foot of the Dashbar window's Overview: tokens, estimated cost, subagents' share, servers and what can be rebuilt. In the panel, the Usage tab has them.")
             }
             Section("Usage") {
                 Toggle("Estimated cost at API prices", isOn: $showCost)

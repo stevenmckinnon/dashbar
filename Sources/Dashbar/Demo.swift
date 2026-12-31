@@ -6,6 +6,11 @@ enum DemoData {
     /// DASHBAR_DEMO_SUBAGENTS_OPEN=1 renders the panel's subagent line opened into its list.
     nonisolated static var subagentsOpen: Bool { ProcessInfo.processInfo.environment["DASHBAR_DEMO_SUBAGENTS_OPEN"] != nil }
 
+    /// DASHBAR_PANEL_OPEN=docs-site renders that row opened (a workspace on Overview, "Memory" on System).
+    nonisolated static var panelOpen: String? {
+        CommandLine.arguments.contains("--demo") ? ProcessInfo.processInfo.environment["DASHBAR_PANEL_OPEN"] : nil
+    }
+
     static func apply(to store: Store) {
         let now = Date()
         func minutes(_ m: Double) -> Date { now.addingTimeInterval(-m * 60) }
@@ -419,7 +424,8 @@ enum DemoData {
         store.antigravityLimits = AntigravityStatusLine.parseLimits(Data(json.utf8), now: now)
     }
 
-    /// DASHBAR_DEMO_WORST=1: data that strains the layout. Ten sessions (the island lists five), a dev server on twelve
+    /// DASHBAR_DEMO_WORST=1: data that strains the layout. Ten sessions (the island lists five), two context windows filling
+    /// up, a dev server on twelve
     /// ports and, with DASHBAR_DEMO_PERMISSION=1, a long command and three more prompts (one with no session row).
     @MainActor static func applyWorstCase(to store: Store, now: Date, home: String) {
         func minutes(_ m: Double) -> Date { now.addingTimeInterval(-m * 60) }
@@ -432,6 +438,8 @@ enum DemoData {
                         waitingFor: i < 2 && !store.permissionRequests.isEmpty ? "permission prompt" : nil)
         }
         store.sessions += extra
+        store.contexts["w2"] = ContextInfo(used: 780_000, window: 1_000_000, model: "claude-opus-5-5")
+        store.contexts["w4"] = ContextInfo(used: 912_000, window: 1_000_000, model: "claude-opus-5-5")
         // One process on twelve ports, outside any project (so the Servers card lists it on Overview too).
         store.listeners += (8080...8091).map { port in
             var l = Listener(pid: 9300, port: port, command: "node", address: "127.0.0.1")

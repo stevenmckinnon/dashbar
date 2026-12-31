@@ -5,18 +5,11 @@ private typealias T = UI.Instrument
 
 // MARK: - Overview: keyboard state
 
-/// Overview's keyboard and open state, kept by the panel so the footer's hints can follow the ring: which prompt is
-/// ringed and where the keyboard is (`PromptFocus`), which rows are open, and whether Idle's fold is open.
+/// Overview's keyboard and open state, kept while the panel changes tabs: which prompt is ringed and where the keyboard is (`PromptFocus`), which rows are open, and whether Idle's fold is open.
 @MainActor final class OverviewKeys: ObservableObject {
     @Published var focus = PromptFocus(now: Date())
     @Published var opened: Set<String> = []
     @Published var idleOpened = false
-
-    /// The footer's hints for where the keyboard is now.
-    var hints: [KeyHint] {
-        let onRow: Bool = { if case .row? = focus.cursor { return true }; return false }()
-        return OverviewRules.keyHints(target: focus.target, cursorOnRow: onRow).map { KeyHint(key: $0.key, word: $0.word) }
-    }
 
     func toggle(_ root: String) {
         if opened.contains(root) { opened.remove(root) } else { opened.insert(root) }
@@ -95,26 +88,20 @@ enum OverviewPrompt: Identifiable {
     static func input(_ store: Store, now: Date) -> OverviewInput {
         let working = working(store)
         let name = { (root: String) in URL(fileURLWithPath: root).lastPathComponent }
-        let ports = Dictionary(store.workspaces.map { ($0.root, $0.ports.first) }, uniquingKeysWith: { a, _ in a })
         var i = OverviewInput()
         i.agents = store.sessions.map { s in
             .init(id: s.id, workspace: name(s.root), state: OverviewRules.agentState(s, now: now, working: working), since: s.since)
         }
         i.asks = prompts(store).map { p in
             let s = p.session
-            let model = s.flatMap { store.contexts[$0.id]?.model }
             let kind: OverviewInput.Ask.Kind
             switch p {
             case .permission(let r, _): kind = .permission(action: r.action)
             case .waiting(let s): kind = s.waitingFor == "permission prompt" ? .needsPermission : .question
             }
             return .init(id: p.id, sessionID: s?.id ?? p.request?.sessionId ?? p.id, workspace: name(p.root), kind: kind,
-                         agent: OverviewRules.agentLabel(p.agent, model: model), tool: tool(p.agent).rawValue,
-                         asked: p.asked, expires: p.request?.expires,
-                         context: contextPercent(s.flatMap { store.contexts[$0.id] }), port: ports[p.root] ?? nil)
+                         asked: p.asked, expires: p.request?.expires)
         }
-        i.subagentsRunning = store.sessions.reduce(0) { $0 + store.subagents(for: $1).running.count }
-        i.servers = Set(store.devListeners.map(\.pid)).count
         i.limits = OverviewLimitRow.rows(store).compactMap { row in
             guard let l = row.limit else { return nil }
             return .init(tool: row.toolName, window: PlanStrip.shortLabel(l), usedPercent: l.usedPercent,
@@ -130,8 +117,7 @@ enum OverviewPrompt: Identifiable {
 
 // MARK: - Overview: the readout
 
-/// Overview's fixed top: the readout (`ReadoutRules.overview`), a red line under it while a log can't be read, and the
-/// hairline that holds under it while the table scrolls. Ticks every tenth of a second while a prompt's countdown runs
+/// Overview's fixed top: the readout (`ReadoutRules.overview`) and a red line under it while a log can't be read. Ticks every tenth of a second while a prompt's countdown runs
 /// (every second under Reduce Motion, without the tenths), every second otherwise.
 struct OverviewReadoutArea: View {
     @EnvironmentObject var store: Store
@@ -140,11 +126,10 @@ struct OverviewReadoutArea: View {
     var body: some View {
         let counting = !store.paused && !store.permissionRequests.isEmpty
         VStack(alignment: .leading, spacing: 0) {
-            TimelineView(.periodic(from: .now, by: counting && !reduceMotion ? 0.1 : 1)) { ctx in
-                RulesReadout(readout: readout(ctx.date), keepsVerb: true, notes: .dropped, hairline: false)
+            SurfaceClock(by: counting && !reduceMotion ? 0.1 : 1) { ctx in
+                RulesReadout(readout: readout(ctx.date), keepsVerb: true)
             }
             if let warning = store.formatWarning { WarningLine(text: warning) }
-            Hairline()
         }
     }
 
@@ -187,9 +172,9 @@ struct WarningLine: View {
 
 // MARK: - Overview: the table
 
-/// Overview's body under the readout: the workspaces in their state groups (Needs you, Working, Just finished, Idle) as
-/// one hairline table, each waiting prompt under its workspace's row, then dev servers outside every workspace, "Also
-/// running", and the plan limits as runways. ↑↓ move through rows and prompts, Return and Delete answer the ringed
+/// Overview's body under the readout: the workspaces in their state groups (Needs you, Working, Just finished, Idle), each
+/// waiting prompt under its workspace's row, then dev servers outside every workspace, "Also running", and the plan
+/// limits as bars. ↑↓ move through rows and prompts, Return and Delete answer the ringed
 /// prompt (`PromptFocus`), ⌘O opens its session; none of them while the filter field has the keyboard.
 struct OverviewTab: View {
     @EnvironmentObject var store: Store
@@ -215,16 +200,14 @@ struct OverviewTab: View {
                                         idleOpened: keys.idleOpened, working: OverviewInputs.working(store))
         let signature = prompts.map { "\($0.id):\($0.clamped)" }
         ScrollViewReader { proxy in
-            VStack(alignment: .leading, spacing: 0) {
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: T.Panel.groupGap) {
+                SurfaceClock(by: 1) { ctx in
+                    VStack(alignment: .leading, spacing: T.Panel.groupGap) {
                         if table.groups.isEmpty { empty }
-                        ForEach(Array(table.groups.enumerated()), id: \.element.id) { i, g in
-                            group(g, rule: i > 0, prompts: prompts, now: ctx.date)
-                        }
+                        ForEach(table.groups) { g in group(g, prompts: prompts, now: ctx.date) }
                     }
                 }
-                LooseServers(query: query, rule: !table.groups.isEmpty)
+                LooseServers(query: query)
                 alsoRunning
                 if !filtering { OverviewPlanLimits(openUsage: openUsage) }
             }
@@ -237,29 +220,23 @@ struct OverviewTab: View {
 
     // MARK: Groups
 
-    @ViewBuilder private func group(_ g: OverviewRules.TableGroup, rule: Bool, prompts: [OverviewPrompt], now: Date) -> some View {
-        let tone: GroupTone = g.group == .needsYou ? .needsYou : g.group == .working ? .working : .plain
+    private func group(_ g: OverviewRules.TableGroup, prompts: [OverviewPrompt], now: Date) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            GroupHeading(title: g.group.title, count: g.count, tone: tone, column: OverviewRules.column(g.group), rule: rule)
+            PanelHeading(title: g.group.title, color: g.group == .needsYou ? T.amber : g.group == .working ? T.green : T.text)
             ForEach(g.rows.prefix(g.rows.count - g.hidden)) { row in
                 OverviewWorkspaceRow(keys: keys, row: row, group: g.group, now: now,
-                                     compact: g.group == .idle,
                                      prompts: row.prompts.compactMap { p in prompts.first { $0.id == p.id } },
                                      severalPrompts: prompts.count > 1)
                     .id(row.id)
             }
-            if g.foldShown { foldRow(hidden: g.hidden) }
+            if g.foldShown {
+                Disclosure(title: OverviewRules.idleFoldTitle(hidden: g.hidden, opened: keys.idleOpened), isOpen: keys.idleOpened,
+                           toggle: toggleFold)
+                    .frame(maxWidth: .infinity, minHeight: T.Panel.row, alignment: .leading)
+                    .background { RowFill(shown: keys.focus.cursor == .row(OverviewRules.foldStop), ringed: true) }
+                    .id(OverviewRules.foldStop)
+            }
         }
-        .padding(.bottom, T.Group.bottom)
-    }
-
-    private func foldRow(hidden: Int) -> some View {
-        InstrumentRow(title: OverviewRules.idleFoldTitle(hidden: hidden, opened: keys.idleOpened), chevron: true,
-                      isOpen: keys.idleOpened, isSelected: keys.focus.cursor == .row(OverviewRules.foldStop), compact: true,
-                      accessibilityText: keys.idleOpened ? "Show fewer idle workspaces" : "\(hidden) more idle workspaces") {
-            toggleFold()
-        }
-        .id(OverviewRules.foldStop)
     }
 
     private func toggleFold() {
@@ -273,24 +250,22 @@ struct OverviewTab: View {
                 Spacer(minLength: 0)
                 InstrumentPill(title: "Clear filter", style: .text, action: clearQuery)
             }
-            .frame(minHeight: T.Row.twoLine)
+            .frame(minHeight: T.Panel.row)
         } else {
             Text("No agents or dev servers running. Start Claude Code or a dev server and it shows up here.")
                 .font(T.Font.l2).foregroundStyle(T.text2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, T.Step.s12)
         }
     }
 
-    /// "Also running: Cursor": agent apps Dashbar sees but doesn't read, one quiet line at the table's end.
+    /// "Also running: Cursor": agent apps Dashbar sees but doesn't read, one quiet line at the table's end. A tool whose
+    /// plan limit is in the list below is plainly there already, so it isn't named again.
     @ViewBuilder private var alsoRunning: some View {
-        let items = filtering ? [] : AgentChips.items(store.otherAgents, sessions: store.sessions)
+        let items = filtering ? [] : OverviewRules.alsoRunning(AgentChips.items(store.otherAgents, sessions: store.sessions),
+                                                                 shown: OverviewLimitRow.rows(store).map(\.toolName))
         if !items.isEmpty {
             Text("Also running: " + items.joined(separator: ", "))
-                .font(T.Font.l2).foregroundStyle(T.text3).lineLimit(1).truncationMode(.tail)
-                .frame(maxWidth: .infinity, minHeight: T.Row.oneLine, alignment: .leading)
-                .overlay(alignment: .top) { Hairline() }
-                .padding(.bottom, T.Group.bottom)
+                .font(T.Font.l2).foregroundStyle(T.text2).lineLimit(1).truncationMode(.tail)
                 .help("Running on this Mac. Dashbar doesn't list their sessions by workspace.")
         }
     }

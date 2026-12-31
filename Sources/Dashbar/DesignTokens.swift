@@ -136,7 +136,7 @@ extension UI {
         static let panelCap: CGFloat = 760
         static let headerHeight: CGFloat = 40
         static let tabRowHeight: CGFloat = 28
-        static let footerHeight: CGFloat = 36
+        static let footerHeight: CGFloat = 40
         /// Above the footer's hairline.
         static let footerGap: CGFloat = 4
         /// Clean-up's move bar, pinned between the list and the footer: one pill with room above and below, and the
@@ -144,8 +144,6 @@ extension UI {
         static let moveBarHeight: CGFloat = Pill.height + 2 * Step.s8
         /// Between a header's or footer's items.
         static let barGap: CGFloat = 10
-        /// Between a footer's key hints.
-        static let hintGap: CGFloat = 10
         /// From a key glyph to its word in a key hint.
         static let hintKeyGap: CGFloat = 3
 
@@ -223,8 +221,8 @@ extension UI {
             static let figureUnit = 0.7
             /// A stale runway's drawing.
             static let stale = 0.45
-            /// A minor tick on the countdown ruler.
-            static let minorTick = 0.6
+            /// Where a limit is heading by its reset, past the part already used.
+            static let forecast = 0.32
             /// A keyboard-selected row's ring (of `link`).
             static let selectionRing = 0.7
             /// The key glyph on a filled pill (of the panel colour).
@@ -240,76 +238,58 @@ extension UI {
         enum Readout {
             /// Above the sentence.
             static let top: CGFloat = 10
-            /// From the cells (or the band, or the sentence) to the hairline under the readout: wider than any gap
-            /// inside it, so the readout reads as one block.
+            /// Under the readout: with `below`, the 24 that stands between any two groups.
             static let bottom: CGFloat = 16
-            /// From the readout's hairline to the first heading's or row's frame: with the line's own room the text sits
-            /// 12 under the hairline.
+            /// From the readout's end to the first heading's or row's frame.
             static let below: CGFloat = 8
             /// Between the sentence and the figure.
             static let columnGap: CGFloat = 14
             static let topMinHeight: CGFloat = 54
             static let sentenceTop: CGFloat = 3
             static let captionHeight: CGFloat = 12
-            /// Above a band (the countdown ruler or a trace).
-            static let bandGap: CGFloat = 8
-            static let bandHeight: CGFloat = 27
-            /// The band's tags ("asked", "now") above its drawing.
-            static let bandTags: CGFloat = 11
-            /// Above the four cells.
-            static let cellsGap: CGFloat = 10
+            /// Above a band (the countdown bar or the CPU trace), and how tall each is.
+            static let bandGap: CGFloat = 10
+            static let countdown: CGFloat = 6
+            static let trace: CGFloat = 22
+            /// Small labelled cells (a tool's figures on the window's Usage page).
             static let cellHeight: CGFloat = 30
             static let cellInset: CGFloat = 10
             /// The first cell's share against the others' 1.
             static let firstCellWeight: CGFloat = 1.2
-            /// The countdown ruler's ticks: one per second of a minute, a major every 10.
-            static let rulerTicks = 60
-            static let rulerMajorEvery = 10
-            static let rulerMajor: CGFloat = 9
-            static let rulerMinor: CGFloat = 4
-            static let playhead: CGFloat = 2
         }
 
-        /// Group headings over a table's rows.
-        enum Group {
-            static let height: CGFloat = 22
-            static let gap: CGFloat = 6
-            /// Under a group's last row.
-            static let bottom: CGFloat = 4
-            /// Between the hairline over a heading that follows other content and the heading's frame: with the
-            /// heading's own room its text sits 16 under the hairline. Rows inside a group are 8 apart text to text, so
-            /// groups stand at least twice as far apart as the rows in them.
-            static let above: CGFloat = 12
+        /// The panel's rows and headings. A row is a glyph, a name, what it adds when pointed at, and its figure.
+        enum Panel {
+            /// A one-line row, and one that is working or waiting, with its session under the name.
+            static let row: CGFloat = 32
+            static let twoLineRow: CGFloat = 46
+            /// Between groups, a group's heading and the room under it.
+            static let groupGap: CGFloat = 24
+            static let heading: CGFloat = 18
+            static let headingBelow: CGFloat = 4
+            /// What sits under a row lines up with its name: the glyph and the gap after it.
+            static let indent: CGFloat = Size.glyph + Step.s8
+            /// The least a figure's column takes.
+            static let value: CGFloat = 48
+            /// A limit's line: its name, its bar at the least, its percentage, when it resets, and the chart it opens.
+            static let limitName: CGFloat = 112
+            static let limitBarLeast: CGFloat = 60
+            static let limitPercent: CGFloat = 34
+            static let limitReset: CGFloat = 64
+            static let limitChart: CGFloat = 46
         }
 
-        /// The table row: number 24 · glyph 18 · title (flexible) · trailing (min 56, 8 before it).
+        /// Rows, wherever they are.
         enum Row {
-            static let number: CGFloat = 24
-            static let glyph: CGFloat = 18
-            static let trailingMin: CGFloat = 56
-            static let trailingLead: CGFloat = 8
-            /// Above and below a two-line row's content (4 + 18 + 15 + 4 = 41).
-            static let vertical: CGFloat = 4
-            /// Above and below a one-line row's content (3 + 18 + 3 = 24).
-            static let compactVertical: CGFloat = 3
-            static let twoLine: CGFloat = 41
-            static let oneLine: CGFloat = 24
-            /// Between the title, its inline detail and the chevron.
-            static let titleGap: CGFloat = 6
             /// Between a caption's parts.
             static let captionGap: CGFloat = 4
             /// How far the hover fill reaches past the content on each side.
             static let hoverInset: CGFloat = 8
-            /// A prompt under a row starts under the glyph.
-            static let belowIndent: CGFloat = number
-            /// Detail lines of an open row: 22 tall, indented 42, with a tree line.
+            /// Detail lines of an open row.
             static let detailLine: CGFloat = 22
-            static let detailIndent: CGFloat = 42
-            /// Where quick actions sit past the trailing edge (they overhang it a little, as in the mock).
-            static let actionsOverhang: CGFloat = 4
-            /// A prompt block under its row: above it, and under it before the next row or hairline.
+            /// A prompt block under its row: above it, and under it before the next row.
             static let promptTop: CGFloat = 8
-            static let promptBottom: CGFloat = 12
+            static let promptBottom: CGFloat = 16
         }
 
         /// Plan limits as runways: title 18, 3, drawing 20, 3, verdict 15 (59), 10 apart.
@@ -318,9 +298,6 @@ extension UI {
             static let gap: CGFloat = 3
             static let height: CGFloat = 20
             static let verdictHeight: CGFloat = 15
-            /// Between stacked runway blocks (a verdict line and the next limit's title): twice the 3 inside a block
-            /// and more.
-            static let spacing: CGFloat = 16
             static let line: CGFloat = 1.5
             static let dot: CGFloat = 2.5
             static let dash: [CGFloat] = [3, 3]
@@ -329,8 +306,7 @@ extension UI {
             static let dayTick: CGFloat = 5
             /// From the 100% line to the top of the drawing, and the baseline's room at the bottom.
             static let topRoom: CGFloat = 3
-            /// History's scale gutter left of the plot ("100%", "50%"), and from those words to the plot.
-            static let scaleGutter: CGFloat = 32
+            /// From the word "100%" to the plot.
             static let scaleGap: CGFloat = 4
         }
 
@@ -404,12 +380,8 @@ extension UI {
         static let other = Color(light: .init(hex: 0x6E6E73), dark: .init(hex: 0x98989D))
         /// Links (ports) and the focus ring only.
         static let link = Color(light: .init(hex: 0x0B5CD5), dark: .init(hex: 0x80BBFF))
-        /// The hatch over elapsed time: 22% of the text colour.
-        static let hatch = Color(light: .init(hex: 0x111111, alpha: 0.22), dark: .init(hex: 0xF2F2F0, alpha: 0.22))
         /// The red hatch where a limit runs out: 55% of red.
         static let hatchRed = Color(light: .init(hex: 0xC4320A, alpha: 0.55), dark: .init(hex: 0xFF6B5E, alpha: 0.55))
-        /// Ruler ticks.
-        static let tick = Color(light: .init(hex: 0x111111, alpha: 0.42), dark: .init(hex: 0xF2F2F0, alpha: 0.42))
         /// A runway's "now" line.
         static let nowLine = Color(light: .init(hex: 0x111111, alpha: 0.45), dark: .init(hex: 0xF2F2F0, alpha: 0.5))
     }
@@ -429,8 +401,6 @@ extension UI.Instrument {
         static let toolbarHeight: CGFloat = 52
         /// The page's side margin (the panel's gutter is 16).
         static let margin: CGFloat = 24
-        /// From the readout's hairline to what follows it on a workspace's page (the action row's pills).
-        static let belowReadout: CGFloat = 24
         /// The page title: the macOS window-title size, the only new type size.
         static let title: CGFloat = 15
         static let titleFont = SwiftUI.Font.system(size: title, weight: .semibold)
@@ -452,76 +422,49 @@ extension UI.Instrument {
         /// Above a sidebar section's label.
         static let sectionTop: CGFloat = 16
         static let footerHeight: CGFloat = 44
-
-        // The Overview table
-        static let columnHeader: CGFloat = 22
-        static let columnGap: CGFloat = 8
-        static let agentColumn: CGFloat = 84
-        static let forColumn: CGFloat = 64
-        static let contextColumn: CGFloat = 64
-        static let subagentsColumn: CGFloat = 72
-        static let serverColumn: CGFloat = 64
-        static let cpuColumn: CGFloat = 52
-        static let memoryColumn: CGFloat = 72
-        static let energyColumn: CGFloat = 60
-        /// The least the Workspace column keeps before Energy, then CPU, give way.
-        static let workspaceMin: CGFloat = 180
-        /// The context column's small level line.
-        static let contextLine: CGFloat = 40
-        static let contextLineHeight: CGFloat = 2
-        /// A prompt under its row starts this far in, past the number and the glyph.
-        static let promptIndent: CGFloat = 42
-
-        // Under the table
-        /// Between the plan limits' columns, and between them and Today.
-        static let lowerGap: CGFloat = 24
-        static let todayWidth: CGFloat = 232
-        /// The narrowest a compact runway gets before Plan limits drops to one column.
-        static let runwayMin: CGFloat = 264
-        static let todayLine: CGFloat = 24
-
-        // Usage's range control
-        static let rangeHeight: CGFloat = 22
-        static let rangeSegment: CGFloat = 44
-        static let shareLine: CGFloat = 64
-        static let dayStrip: CGFloat = 40
     }
 
     /// The window's workspace and History pages (the mock's window Spec): widths, heights and gaps only.
     enum Page {
-        /// Between side-by-side columns (the workspace page's lower band, History's Claude | Codex).
+        /// Between side-by-side columns (the workspace page's CPU, memory and energy).
         static let columnGap: CGFloat = Step.s24
         /// Column headers over the window's tables.
         static let columnHeader: CGFloat = 22
-        /// The workspace page's sessions table: Agent, Context and For.
-        static let agentColumn: CGFloat = 168
-        static let contextColumn: CGFloat = 64
+        /// How long a workspace, session or server has been in its state.
         static let forColumn: CGFloat = 64
-        /// Between table columns.
-        static let columnSpacing: CGFloat = Step.s8
-        /// A session's context bar under its percentage.
-        static let contextBar = CGSize(width: 24, height: 2)
-        /// A subagent's state square, and its tree line's inset.
+        /// A subagent's state square.
         static let subagentMark: CGFloat = 5
         /// The corner of a subagent's state square.
         static let subagentCorner: CGFloat = 1
-        /// The action row under the workspace readout.
-        static let actionRow: CGFloat = 36
-        static let actionGlyph: CGFloat = 12
-        /// Processes: the CPU level line, CPU %, memory.
-        static let levelLine: CGFloat = 48
+        /// Processes: CPU %, memory.
         static let cpuColumn: CGFloat = 56
         static let memoryColumn: CGFloat = 72
-        /// A small trace in a 24-tall line (the workspace's memory and energy).
-        static let lineTrace = CGSize(width: 64, height: 12)
-        /// History: the per-day chart, its cost trace, a date axis, a runway's drawing, a peaks strip, a share line.
-        static let dayChart: CGFloat = 64
-        static let costTrace: CGFloat = 22
-        static let axis: CGFloat = 13
-        static let historyRunway: CGFloat = 32
-        static let peaks: CGFloat = 24
+        /// A calm page (History): between its sections, and a one-line row in one.
+        static let sectionGap: CGFloat = 40
+        static let calmRow: CGFloat = 30
+        /// History: a line of its colour key, and of the table of every day.
+        static let denseRow: CGFloat = 24
+        /// History: the per-day chart, its date axis, a limit's line, its strip of peaks and its verdict, a share line.
+        static let dayChart: CGFloat = 150
+        static let axis: CGFloat = 15
+        static let limitRow: CGFloat = 38
+        static let limitStrip = CGSize(width: 280, height: 24)
+        static let limitVerdict: CGFloat = 150
         static let shareLine: CGFloat = 64
         static let shareLineHeight: CGFloat = 2
+        /// Usage: a limit's bar, its percentage, when it resets, the widest its name gets, and the chart it opens.
+        static let limitBar: CGFloat = 6
+        static let limitPercent: CGFloat = 40
+        static let limitReset: CGFloat = 176
+        static let limitName: CGFloat = 240
+        static let limitChart: CGFloat = 64
+        /// Overview: between its groups, a row with its session under the name, and the port column.
+        static let groupGap: CGFloat = 32
+        static let twoLineRow: CGFloat = 46
+        static let portColumn: CGFloat = 80
+        /// The workspace page: CPU, memory and energy, each a figure over its trace.
+        static let usingFont = SwiftUI.Font.system(size: 17, weight: .medium).monospacedDigit()
+        static let usingTrace: CGFloat = 20
         /// The range control: 22 tall, radius 6, a strong hairline.
         static let rangeHeight: CGFloat = 22
         static let rangeRadius: CGFloat = 6
@@ -529,23 +472,12 @@ extension UI.Instrument {
         /// History's day table and ranks: figure columns, the day column.
         static let figureColumn: CGFloat = 72
         static let dayColumn: CGFloat = 88
-        /// A tool block's heading (glyph, name, plan).
-        static let toolHeading: CGFloat = 24
-        /// Between a block's 5-hour and weekly runways: twice any gap inside a runway, so the two read as two groups.
-        static let runwayGap: CGFloat = Step.s20
     }
 }
 
 extension UI.Instrument {
-    /// The Usage tab's own sizes (from the mock's Spec, "Usage").
+    /// A tool's figures on the window's Usage page.
     enum Usage {
-        /// A tool's heading row.
-        static let headingHeight: CGFloat = 26
-        /// The Experimental tag.
-        static let tagHorizontal: CGFloat = 7
-        static let tagVertical: CGFloat = 1
-        /// A limit without a window (Claude's extra usage): its plain meter's box.
-        static let plainMeter: CGFloat = 6
         /// The by-hour strip in a Today fold, and its widest bar.
         static let hourStrip: CGFloat = 28
         static let hourBar: CGFloat = 8
@@ -553,10 +485,11 @@ extension UI.Instrument {
 }
 
 extension UI.Instrument {
-    /// The System tab's metric rows: the small drawing in each, 64 × 18, as the mock draws it.
+    /// The System tab's rows: the small trace in each, and the widest figure ("421 GB", "2.4 MB/s").
     enum Metric {
         static let width: CGFloat = 64
         static let height: CGFloat = 18
+        static let value: CGFloat = 76
     }
 }
 

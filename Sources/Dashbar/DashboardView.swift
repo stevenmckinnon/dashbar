@@ -52,11 +52,17 @@ struct DashboardView: View {
     /// Snapshots pass the tab to render directly.
     var forcedTab: PanelTab? = nil
     @FocusState private var searchFocused: Bool
-    /// The footer shows the filter field in place of its key hints (after ⌘K or the magnifier) until it is closed.
+    /// The footer shows the filter field in place of its links (after ⌘K or the magnifier) until it is closed.
     @State private var filtering = false
     @Namespace private var focusScope
-    /// Overview's ring, keyboard and open rows; here so the footer's hints follow the ring.
+    /// Whether the panel is on screen: its clocks stop while it is closed (`SurfaceClock`).
+    @State private var onScreen = true
+    /// Overview's ring, keyboard and open rows.
     @StateObject private var overviewKeys = OverviewKeys()
+
+    /// The tab's list has moved under the readout.
+    @State private var scrolled = false
+    private static let scrollSpace = "panel"
 
     private var current: PanelTab { forcedTab ?? tab }
 
@@ -77,9 +83,13 @@ struct DashboardView: View {
                     ScrollView {
                         cards
                             .frame(maxWidth: .infinity, alignment: .top)
+                            .onGeometryChange(for: Bool.self) { $0.frame(in: .named(Self.scrollSpace)).minY < -1 } action: { scrolled = $0 }
                             .id(current)   // each tab opens scrolled to the top
                     }
                     .scrollIndicators(.never)
+                    .coordinateSpace(.named(Self.scrollSpace))
+                    // Rows passing under the readout get an edge to pass under; at rest there's no line.
+                    .overlay(alignment: .top) { if scrolled { Hairline().padding(.horizontal, UI.Instrument.gutter) } }
                     .layoutValue(key: PanelScrollSlot.self, value: true)
                     fixedBottom(for: current)
                     footer
@@ -109,7 +119,8 @@ struct DashboardView: View {
         }
         // One flat, opaque surface: the Instrument's text colours are chosen for it.
         .background(UI.Instrument.panel)
-        .background { if scrolls { WindowVisibilityReader { store.setPanelVisible($0, surface: "panel") } } } // not in offline snapshots
+        .environment(\.surfaceVisible, onScreen)
+        .background { if scrolls { WindowVisibilityReader { onScreen = $0; store.setPanelVisible($0, surface: "panel") } } } // not in offline snapshots
         .background { if scrolls { PanelWindowFitter() } }
         .onAppear { store.setPanelVisible(true, surface: "panel") }
         .onDisappear { store.setPanelVisible(false, surface: "panel") }
@@ -118,13 +129,13 @@ struct DashboardView: View {
     /// Header and tab row, one view so `PanelColumn` sees them as one fixed child.
     private var chromeTop: some View {
         VStack(spacing: 0) {
-            Header()
+            // Overview's first line says who needs you and who is working.
+            Header(showsCounts: current != .overview)
             TabBar(selection: Binding(get: { current }, set: { tab = $0 }))
         }
     }
 
-    /// A tab's fixed top, held above the scrolling body (its readout, once the tabs have one). Nothing yet: each tab's
-    /// worker returns its readout here.
+    /// A tab's fixed top, held above the scrolling body: its readout.
     @ViewBuilder private func fixedTop(for tab: PanelTab) -> some View {
         switch tab {
         case .overview: OverviewReadoutArea()
@@ -135,24 +146,20 @@ struct DashboardView: View {
         }
     }
 
-    /// A tab's fixed bottom, held under the scrolling body and above the footer: Clean-up's move bar (Select all, Move
-    /// to Trash and its one question), so it is in sight however long the list. Nothing on the other tabs.
+    /// A tab's fixed bottom, held under the scrolling body and above the footer: Clean-up's move bar once something is ticked
+    /// (the move and its one question), so it is in sight however long the list. Nothing on the other tabs.
     @ViewBuilder private func fixedBottom(for tab: PanelTab) -> some View {
         if tab == .cleanup { CleanupMoveBar(query: query) }
     }
 
     private var footer: some View {
         PanelFooter(
-            hints: current == .overview ? overviewKeys.hints
-                : current == .cleanup ? CleanupKeys.hints(scanned: store.cleanupScanned, total: store.cleanup.count,
-                                                          shown: CleanupTable.shown(store.cleanup, query: query).count)
-                : KeyHint.defaults(for: current),
             query: $query,
             filtering: $filtering,
             prompt: current.filterPrompt,
             focused: $searchFocused,
             filterCount: current == .overview && !query.isEmpty ? OverviewTab.filterCount(store, query: query) : nil,
-            // Not on Clean-up itself: the link would lead nowhere, and it crowds the key hints out.
+            // Not on Clean-up itself, whose readout says it.
             cleanupTotal: current != .cleanup && OverviewRules.showsCleanupLine(scanned: store.cleanupScanned, total: store.cleanupTotal)
                 ? store.cleanupTotal : nil,
             openCleanup: { tab = .cleanup },
@@ -194,19 +201,13 @@ struct DashboardView: View {
             }
             switch forcedTab ?? tab {
             case .overview:
-                // In order: does anything need me, what is working, will I run out. One table grouped by state, each
-                // prompt under its workspace, then the plan limits as runways. The footer's "7 GB rebuildable" stands in
-                // for the old clean-up line.
+                // In order: does anything need me, what is working, will I run out. One list grouped by state, each prompt
+                // under its workspace, then the plan limits.
                 OverviewTab(keys: overviewKeys, query: query, clearQuery: { query = "" }, filterFocused: searchFocused,
                             openUsage: { tab = .agents })
                     .instrumentTabBody()
             case .agents:
-                // Usage: one block per tool, the one closest to running out first, edge to edge under the readout (its
-                // blocks draw their own gutters and hairlines). The workspaces live on Overview.
-                UsagePanel()
-                    .padding(.horizontal, -UI.gutter)
-                    .padding(.top, -UI.Space.m)
-                    .padding(.bottom, -UI.Space.xl)
+                UsagePanel().instrumentTabBody()
             case .servers:
                 ServersTab(query: query).instrumentTabBody()
             case .system:
@@ -315,8 +316,8 @@ extension EnvironmentValues {
     }
 }
 
-/// Five text tabs, each followed by its number (1 to 5, the key that picks it) in tertiary, spread across the content
-/// width over a hairline, with a short underline under the selected tab's word. 28 tall.
+/// Five text tabs spread across the content width over a hairline, with a short underline under the selected tab's word.
+/// Pointing at one says its key (1 to 5).
 struct TabBar: View {
     @Binding var selection: PanelTab
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -347,21 +348,18 @@ private struct TabButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: UI.Instrument.Step.s4) {
-                Text(tab.title)
-                    .font(UI.Instrument.Font.l2)
-                    .foregroundStyle(selected || hover ? UI.Instrument.text : UI.Instrument.text2)
-                    .frame(maxHeight: .infinity)
-                    .overlay(alignment: .bottom) {
-                        if selected {
-                            Capsule().fill(UI.Instrument.text)
-                                .frame(width: UI.Instrument.underlineWidth, height: UI.Instrument.underlineHeight)
-                                .matchedGeometryEffect(id: "underline", in: underline)
-                                .offset(y: UI.Instrument.underlineHeight / 2)
-                        }
+            Text(tab.title)
+                .font(UI.Instrument.Font.l2)
+                .foregroundStyle(selected || hover ? UI.Instrument.text : UI.Instrument.text2)
+                .frame(maxHeight: .infinity)
+                .overlay(alignment: .bottom) {
+                    if selected {
+                        Capsule().fill(UI.Instrument.text)
+                            .frame(width: UI.Instrument.underlineWidth, height: UI.Instrument.underlineHeight)
+                            .matchedGeometryEffect(id: "underline", in: underline)
+                            .offset(y: UI.Instrument.underlineHeight / 2)
                     }
-                Text("\(number)").font(UI.Instrument.Font.l1).foregroundStyle(UI.Instrument.text3)
-            }
+                }
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .contentShape(Rectangle())
@@ -425,6 +423,8 @@ struct WindowVisibilityReader: NSViewRepresentable {
     final class ReaderView: NSView {
         var onChange: (Bool) -> Void
         private var observer: NSObjectProtocol?
+        private var ordered: NSKeyValueObservation?
+        private var last: Bool?
 
         init(onChange: @escaping (Bool) -> Void) {
             self.onChange = onChange
@@ -435,14 +435,32 @@ struct WindowVisibilityReader: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            ordered = nil
             guard let window else { return }
             observer = NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
             ) { [weak self] note in
                 guard let w = note.object as? NSWindow else { return }
-                self?.onChange(w.occlusionState.contains(.visible))
+                self?.report(w.occlusionState.contains(.visible))
             }
-            onChange(window.occlusionState.contains(.visible))
+            // Occlusion is reported only once the window has been drawn. Being ordered in comes before that, so the
+            // clocks are right in the first frame of a panel that was closed for a while.
+            ordered = window.observe(\.isVisible, options: [.new]) { [weak self] _, change in
+                guard let shown = change.newValue else { return }
+                MainActor.assumeIsolated { self?.report(shown) }
+            }
+            // Not during SwiftUI's own update, which this is called in.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                self.report(window.occlusionState.contains(.visible))
+            }
+        }
+
+        private func report(_ visible: Bool) {
+            guard visible != last else { return }
+            last = visible
+            onChange(visible)
         }
 
         deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
@@ -452,11 +470,12 @@ struct WindowVisibilityReader: NSViewRepresentable {
 // MARK: - Chrome
 
 /// The panel's header, 40 tall: "Dashbar", the Local marker on a local build, the counts in words in their colours
-/// ("1 need you" amber, "2 working" green; "5 idle" or "Paused" in tertiary when there's nothing else), then pause,
+/// ("1 needs you" amber, "2 working" green; "5 idle" or "Paused" in tertiary when there's nothing else), then pause,
 /// refresh and open window.
 struct Header: View {
     @EnvironmentObject var store: Store
     @Environment(\.touchFriendly) private var touch
+    var showsCounts = true
 
     var body: some View {
         HStack(spacing: UI.Instrument.barGap) {
@@ -470,7 +489,7 @@ struct Header: View {
                     .help("A local build, not the installed release")
             }
             Spacer(minLength: 0)
-            InstrumentHeaderCounts(counts: ReadoutRules.headerCounts(OverviewInputs.input(store, now: Date())))
+            if showsCounts { InstrumentHeaderCounts(counts: ReadoutRules.headerCounts(OverviewInputs.input(store, now: Date()))) }
             // On a touch Mac each button's 30-point hit area already holds the gap, so they sit edge to edge.
             HStack(spacing: touch ? 0 : UI.Instrument.Step.s2) {
                 InstrumentIconButton(symbol: store.paused ? "play.fill" : "pause.fill",
@@ -500,67 +519,11 @@ struct Header: View {
     }
 }
 
-/// The header's counts in words. Pure values, so the gallery can show every state.
-struct HeaderCounts: View {
-    let paused: Bool
-    let waiting: Int
-    let working: Int
-    let idle: Int
-
-    var body: some View {
-        HStack(spacing: UI.Instrument.barGap) {
-            if paused {
-                Text("Paused").font(UI.Instrument.Font.l2).foregroundStyle(UI.Instrument.text3)
-            } else {
-                if waiting > 0 {
-                    Text("\(waiting) \(waiting == 1 ? "needs" : "need") you").font(UI.Instrument.Font.l2Medium)
-                        .foregroundStyle(UI.Instrument.amber)
-                        .help("An agent has stopped to ask for permission or an answer")
-                }
-                if working > 0 {
-                    Text("\(working) working").font(UI.Instrument.Font.l2Medium).foregroundStyle(UI.Instrument.green)
-                }
-                if waiting == 0, working == 0, idle > 0 {
-                    Text("\(idle) idle").font(UI.Instrument.Font.l2).foregroundStyle(UI.Instrument.text3)
-                }
-            }
-        }
-        .monospacedDigit()
-        .lineLimit(1)
-        .fixedSize()
-    }
-}
-
-extension KeyHint {
-    /// The footer's hints when a tab gives none: only keys that work on every tab today. Each tab's worker passes its
-    /// own (the mock's: "↑↓ select", "⏎ open", "⏎ allow once", "⌫ deny", "space tick", …) once the keys exist.
-    static func defaults(for tab: PanelTab) -> [KeyHint] {
-        switch tab {
-        case .agents:
-            // ↑↓ move between the Today rows, ⏎ opens one, ←→ step the range under the readout (`UsagePanel`); ⌘K goes
-            // to Overview's filter.
-            return [KeyHint(key: "↑↓", word: "select"), KeyHint(key: "⏎", word: "open"), KeyHint(key: "←→", word: "range"),
-                    KeyHint(key: "1–5", word: "tabs"), KeyHint(key: "⌘K", word: "filter")]
-        case .servers:
-            return [KeyHint(key: "↑↓", word: "select"), KeyHint(key: "⏎", word: "open"),
-                    KeyHint(key: "1–5", word: "tabs"), KeyHint(key: "⌘K", word: "filter")]
-        case .system:
-            return [KeyHint(key: "1–5", word: "tabs"), KeyHint(key: "⌘K", word: "filter")]
-        case .cleanup:
-            // With folders listed; the footer asks `CleanupKeys.hints` for the list's real state.
-            return CleanupKeys.hints(scanned: true, total: 1, shown: 1)
-        default:
-            return [KeyHint(key: "1–5", word: "tabs"), KeyHint(key: "⌘K", word: "filter")]
-        }
-    }
-}
-
-/// The panel's footer, 36 tall under a hairline: key hints that suit the tab, "7 GB rebuildable ›" while the clean-up
-/// line shows, the filter's magnifier (⌘K) and the gear. While filtering, the field takes the hints' place, with an
-/// optional count ("2 of 10"), "esc clears" and a close button.
+/// The panel's footer under a hairline: "7 GB rebuildable ›" while there is something to clean up, the filter's magnifier
+/// (⌘K) and the gear. While filtering, the field takes the link's place, with an optional count ("2 of 10"), "esc clears"
+/// and a close button.
 struct PanelFooter: View {
     @EnvironmentObject var store: Store
-    var hints: [KeyHint]
     @Binding var query: String
     @Binding var filtering: Bool
     var prompt: String
@@ -582,9 +545,9 @@ struct PanelFooter: View {
             if showsField {
                 field
             } else {
-                KeyHintBar(hints: hints)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let cleanupTotal { CleanupLink(total: cleanupTotal, action: openCleanup) }
+                // Its words start on the content edge, its hover fill reaching into the gutter.
+                if let cleanupTotal { CleanupLink(total: cleanupTotal, action: openCleanup).padding(.leading, -UI.Instrument.Step.s6) }
+                Spacer(minLength: 0)
                 InstrumentIconButton(symbol: "magnifyingglass", help: "Filter (⌘K)",
                                      glyph: UI.Instrument.IconButton.barGlyph, color: UI.Instrument.text3, action: openFilter)
             }

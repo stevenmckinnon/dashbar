@@ -33,10 +33,15 @@ DASHBAR_DEMO_RATE_LIMITED=1 Dashbar --snapshot out.png --demo  # the Claude plan
 DASHBAR_DEMO_RUNS_OUT=early Dashbar --snapshot out.png --demo  # Claude's 5-hour at 83%, running out 1h 22m before its reset (=reset: within a minute of it)
 DASHBAR_DEMO_QUIET=1 Dashbar --snapshot out.png --demo     # a quiet moment: all agents idle, no servers, limits at 0%
 DASHBAR_DEMO_QUIET=long Dashbar --snapshot out.png --demo  # the same, with every agent idle 30m or more (nothing under Just finished)
-DASHBAR_DEMO_IDLE=1 DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Codex unused today: its Usage block folds to its heading
-DASHBAR_DEMO_SHARE=over DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Claude's Weekly past today's share (also on the History page)
+DASHBAR_DEMO_IDLE=1 DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Codex unused today and with no limits
+DASHBAR_DEMO_SHARE=over DASHBAR_TAB=agents Dashbar --snapshot out.png --demo --hosted  # Claude's Weekly past today's share
+DASHBAR_OVERVIEW_ROW=docs-site DASHBAR_APP_PAGE=overview Dashbar --snapshot out.png --demo --app  # the window's Overview with that workspace's row as if pointed at
 DASHBAR_USAGE_RANGE=7d DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # the Usage range: today, 7d or 14d (in memory only)
-DASHBAR_USAGE_OPEN=claude DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # that block's Today row opened (claude, codex, google, opencode, copilot)
+DASHBAR_USAGE_OPEN=claude DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # that tool's line opened (claude, codex, google, opencode, copilot)
+DASHBAR_USAGE_LIMIT="claude|Weekly" DASHBAR_TAB=agents Dashbar --snapshot out.png --demo  # that limit's forecast open (on Overview, just the tool: claude)
+DASHBAR_PANEL_ROW=docs-site DASHBAR_TAB=overview Dashbar --snapshot out.png --demo  # the panel's row with that name as if pointed at (any tab)
+DASHBAR_PANEL_OPEN=storefront-web DASHBAR_TAB=overview Dashbar --snapshot out.png --demo  # that workspace opened (on System: Memory, GPU…)
+DASHBAR_APP_PAGE=agents DASHBAR_USAGE_LIMIT="claude|Weekly" DASHBAR_USAGE_TOOLS=1 Dashbar --snapshot out.png --demo --app  # the window's Usage page with that limit's forecast open, and each tool's figures
 DASHBAR_DEMO_SERVER=open DASHBAR_TAB=servers Dashbar --snapshot out.png --demo  # the first server opened (=stop: asking to stop it)
 DASHBAR_DEMO_SERVER=stopped DASHBAR_TAB=servers Dashbar --snapshot out.png --demo  # the message after stopping the first server (=running: it is still running after Stop)
 DASHBAR_DEMO_TICKED=2 DASHBAR_TAB=cleanup Dashbar --snapshot out.png --demo  # the first 2 folders ticked (=confirm: two ticked and the move asking)
@@ -61,12 +66,14 @@ Dashbar --snapshot out.png --demo --widget small|medium|codex|antigravity|openco
 Dashbar --snapshot out.png --demo --menubar all     # the menu bar item: idle|working|needsyou|done|time|all, on light (--dark) bars
 Dashbar --snapshot x --demo --menubar working --onscreen   # that state in a real status item for 8s (prints its frame)
 DASHBAR_APP_PAGE=storefront-web Dashbar --snapshot out.png --demo --app  # the Dashbar window (a tab name or a workspace)
+DASHBAR_APP_PAGE=storefront-web DASHBAR_WORKSPACE_OPEN=1 DASHBAR_WORKSPACE_LIT=1 Dashbar --snapshot out.png --demo --app  # a workspace's page with its folds open and every row as if pointed at
 DASHBAR_APP_PAGE=history DASHBAR_APP_HEIGHT=1800 Dashbar --snapshot out.png --demo --app  # the History page whole, in a taller window (not capped at the screen's height)
 DASHBAR_APP_PAGE=history DASHBAR_HISTORY_RANGE=7 Dashbar --snapshot out.png --demo --app  # History over 7 days (30 by default)
+DASHBAR_APP_PAGE=history DASHBAR_HISTORY_DAY=3 DASHBAR_HISTORY_DAYS=1 Dashbar --snapshot out.png --demo --app  # History with the day 3 days ago picked, and the table of every day open
 DASHBAR_APP_WIDTH=980 Dashbar --snapshot out.png --demo --app  # the window at its narrowest (1,100 by default)
 DASHBAR_DEMO_ACCOUNTS=2 Dashbar --snapshot out.png --demo   # two Claude Code accounts, labelled
 DASHBAR_DEMO_STATUSLINE=1 Dashbar --snapshot out.png --demo # Claude plan limits read from the status line
-DASHBAR_DEMO_WORST=1 DASHBAR_DEMO_PERMISSION=1 Dashbar --snapshot out.png --demo --hosted  # worst case: 10 sessions, a server on 12 ports, a long command, 4 prompts
+DASHBAR_DEMO_WORST=1 DASHBAR_DEMO_PERMISSION=1 Dashbar --snapshot out.png --demo --hosted  # worst case: 10 sessions, 2 context windows filling up, a server on 12 ports, a long command, 4 prompts
 DASHBAR_ISLAND_HEIGHT=1000 DASHBAR_DEMO_WORST=1 DASHBAR_DEMO_PERMISSION=1 Dashbar --snapshot out.png --demo --island list  # a tall island, uncropped
 DASHBAR_SNAPSHOT_SCALE=4 Dashbar --snapshot out.png --demo --dark   # offline panel (and --island) at 4x, sharp enough to scale up in video; not --hosted
 Dashbar --snapshot x --demo --app --onscreen   # the window on screen for 8s (prints its number) for `screencapture -o -l`, which draws Liquid Glass and the sidebar's icons (the offline --app render garbles them: use this for published pictures)

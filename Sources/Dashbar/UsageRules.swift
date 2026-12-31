@@ -101,23 +101,17 @@ enum UsageRules {
     // MARK: The range (Today, 7d, 14d)
     //
     // The panel's Usage tab, like the window's, shows one range at a time (`UsagePeriod`, kept under its storage key, so
-    // both follow one choice). The range drives the readout's figure and its cells, each tool's row and its fold, and
-    // which tools fold away as idle. It never touches the plan limits: their runways are always the current window.
-
-    /// The quiet label before the range control.
-    static let rangeLabel = "Tokens and cost for"
+    // both follow one choice). The range drives the readout's figure and each tool's row. It never touches the plan
+    // limits, which are always the current window's.
 
     /// A tool's row lead, and the range as VoiceOver says it: "Today", "Last 7 days", "Last 14 days".
     static func rangeLead(_ p: UsagePeriod) -> String { p == .today ? "Today" : "Last \(p.days) days" }
 
-    /// Under the readout's figure: "tokens today", "tokens, last 7 days".
-    static func figureCaption(_ p: UsagePeriod) -> String { p == .today ? "tokens today" : "tokens, last \(p.days) days" }
+    /// Under the readout's figure: "tokens today", "tokens in 7 days".
+    static func figureCaption(_ p: UsagePeriod) -> String { "tokens \(p.span)" }
 
     /// What opening or closing a tool's row does, for VoiceOver.
-    static func rowHint(_ p: UsagePeriod, isOpen: Bool) -> String {
-        if p == .today { return isOpen ? "Hides today's details" : "Shows today's models, hours and tokens" }
-        return isOpen ? "Hides the details" : "Shows the models, days and tokens of the last \(p.days) days"
-    }
+    static func rowHint(isOpen: Bool) -> String { isOpen ? "Hides the details" : "Shows its models and sessions" }
 
     /// Above the chart in a tool's fold: "By hour, last 24 hours · 6 sessions", "By day, last 7 days".
     static func chartTitle(_ p: UsagePeriod, sessions24: Int) -> String {
@@ -189,6 +183,88 @@ enum UsageRules {
             line += retryAt > now ? " · trying again in \(PlanLimitsText.countdown(retryAt.timeIntervalSince(now)))" : " · refreshing…"
         }
         return line
+    }
+
+    // MARK: The window's page
+    //
+    // One line per limit, then projects and models with every tool's tokens together. A limit on course only says when
+    // it resets: the headline already says every limit is on course.
+
+    enum PageWords {
+        static let limits = "Plan limits", tokens = "Tokens", history = "History ›"
+        static let whereItWent = "Where it went"
+        static let projects = "Projects", models = "Models"
+        static let eachTool = "Show each tool", hideTools = "Hide each tool"
+        static let scanning = "Scanning transcripts…"
+    }
+
+    enum LimitTone { case plain, attention, problem }
+
+    /// The end of a limit's line: "resets in 2h 11m", "resets Mon 08:08", "runs out 20:58" (amber), "used up · resets in
+    /// 1h 12m" (red). A limit with no window says the money behind it, or its reset.
+    static func limitWords(_ limit: RateLimit, verdict: RunwayModel.Verdict?, now: Date,
+                           format: ReadoutFormat = .current) -> (text: String, tone: LimitTone) {
+        let reset = limit.resetsAt.map { at -> String in
+            let left = at.timeIntervalSince(now)
+            return left < 86400 ? "resets in \(Words.minutes(max(0, left)))" : "resets \(format.dayAndTime(at))"
+        }
+        switch verdict {
+        case .usedUp?:
+            return (["used up", reset].compactMap { $0 }.joined(separator: " · "), .problem)
+        case let .runsOut(at, held)?:
+            if held || limit.resetsAt.map({ RunwayModel.runsOutAtReset(at, resetsAt: $0) }) == true { return ("runs out at the reset", .attention) }
+            return ("runs out " + (format.calendar.isDate(at, inSameDayAs: now) ? format.time(at) : format.dayAndTime(at)), .attention)
+        case .onCourse?, .tooEarly?:
+            return (reset ?? "", .plain)
+        case nil:
+            return (limit.credits?.text ?? reset ?? "", limit.usedPercent >= 100 ? .problem : .plain)
+        }
+    }
+
+    /// The end of a limit's line in the panel, beside its percentage and its bar: when it resets ("2h 11m", "Mon 08:08"),
+    /// "runs out 20:58" in amber, or once used up when it is back ("back in 1h 12m", in red).
+    static func shortLimitWords(_ limit: RateLimit, verdict: RunwayModel.Verdict?, now: Date,
+                                format: ReadoutFormat = .current) -> (text: String, tone: LimitTone) {
+        let left = limit.resetsAt.map { $0.timeIntervalSince(now) }
+        let reset = limit.resetsAt.map { left! < 86400 ? Words.minutes(max(0, left!)) : format.dayAndTime($0) }
+        switch verdict {
+        case .usedUp?:
+            return (reset.map { (left! < 86400 ? "back in " : "back ") + $0 } ?? "used up", .problem)
+        case .runsOut?:
+            return limitWords(limit, verdict: verdict, now: now, format: format)
+        case .onCourse?, .tooEarly?:
+            return (reset ?? "", .plain)
+        case nil:
+            return (limit.credits?.text ?? reset ?? "", limit.usedPercent >= 100 ? .problem : .plain)
+        }
+    }
+
+    /// One project or model with every tool's tokens for it.
+    struct MergedRank: Equatable {
+        var name: String
+        var tokens: Int
+        /// The known cost, of the tools that are paid by token.
+        var cost: Double?
+        /// Some of it came from a tool paid by token, so a missing cost means no known price.
+        var priced: Bool
+    }
+
+    /// The tools' lists as one: the same name is one line, largest first. A plan-billed tool (`priced` false) adds its
+    /// tokens and no cost.
+    static func merged(_ lists: [(items: [Ranked], priced: Bool)]) -> [MergedRank] {
+        var out: [String: MergedRank] = [:]
+        for l in lists {
+            for i in l.items {
+                var m = out[i.name] ?? MergedRank(name: i.name, tokens: 0, cost: nil, priced: false)
+                m.tokens += i.value
+                if l.priced {
+                    m.priced = true
+                    if let c = i.cost { m.cost = (m.cost ?? 0) + c }
+                }
+                out[i.name] = m
+            }
+        }
+        return out.values.sorted { ($0.tokens, $1.name) > ($1.tokens, $0.name) }
     }
 
     /// One tool's figures for the chosen range, as the readout needs them. `sessions` and `hours` are today's whatever

@@ -6,7 +6,7 @@ import { DashbarDemo } from "./demos/DashbarDemo";
 import { AgentsDemo, LimitsDemo, UsageDemo, ServersDemo, SystemDemo, CleanupDemo } from "./demos/FeatureDemos";
 import { WindowDemo } from "./demos/WindowDemo";
 import { SmallWidget, MediumWidget } from "./demos/Widgets";
-import { RunwayBlock } from "./demos/Instrument";
+import { LimitLine } from "./demos/Instrument";
 import { SITE, REPO, BREW, HERO, TOUR, FEATURES_INTRO, FEATURES, WINDOW, WIDGETS, PACE, PRIVACY, INSTALL, SEND_TO_MAC } from "./content";
 import { Mark, Footer } from "./Chrome";
 
@@ -207,7 +207,7 @@ function Tour() {
         <div className="film">
           <video ref={video} src="/launch.mp4" poster="/launch-poster.jpg" preload="none" playsInline muted
             controls={started} width="1920" height="1080"
-            aria-label="Dashbar's 30-second launch film. The menu bar icon turns to a raised hand; the notch opens on a permission prompt and Allow once is pressed. Then the Overview panel with every session by project, the Claude and Codex plan limits drawn as runways to their reset, Claude’s running out early and Codex’s on course, idle dev servers, 7 GB of caches you can rebuild, and the Dashbar window's History page." />
+            aria-label="Dashbar's 30-second launch film. The menu bar icon turns to a raised hand; the notch opens on a permission prompt and Allow once is pressed. Then the Overview panel with every session by project, the Claude and Codex plan limits as bars, Claude’s opened to show it running out before its reset, idle dev servers, 7 GB of caches you can rebuild, and the Dashbar window's History page." />
           {!started && (
             <button className="film-play" type="button" onClick={play}>
               <Play size={18} strokeWidth={2.25} aria-hidden="true" />Play<span className="sr-only"> the 30-second film</span>
@@ -308,7 +308,7 @@ function WindowSection() {
         <p>{`${WINDOW.before} `}<kbd>{WINDOW.shortcut}</kbd>{WINDOW.after}</p>
       </div>
       <div className="window-demo">
-        <div role="img" aria-label="A short animation of the Dashbar window. It opens on Overview: one agent working, then a table of every workspace by state, with the plan limits and today's figures under it. Clicking storefront-web opens its page: Claude is working, three subagents running and one done, a CPU trace of the last two minutes, uptime 52 minutes, CPU 12%, memory 1.11 GB and energy 3.1 watts. Then its subagents arrive, its session at 34% context, its dev server on port 3000, and the processes behind the numbers.">
+        <div role="img" aria-label="A short animation of the Dashbar window. It opens on Overview: one agent working, then every workspace by state, one line each, with the plan limits as bars under them. Pointing at storefront-web shows its details, and clicking it opens its page: Claude is working, with three subagents running and one done, a dev server on port 3000, and what it is using now: CPU 12%, memory 1.1 GB and energy 3.1 watts. Pointing at the dev server shows its details and Stop.">
           <div aria-hidden="true"><WindowDemo key={run} dark={dark} /></div>
         </div>
         <div className="caption-row">
@@ -335,7 +335,7 @@ function WindowSection() {
 
 const WINDOW_HOURS = 5;
 const ELAPSED_HOURS = 2;
-// The runway is drawn larger than the app's point size, up to 1.25 times, so its 11-point verdict reads beside the
+// The limit is drawn larger than the app's point size, up to 1.25 times, so its 11-point verdict reads beside the
 // page's own text, but never so large that it is narrower than the app's 388-point panel runway while there is room.
 const RUNWAY_WIDTH = 388;
 const RUNWAY_ZOOM = 1.25;
@@ -357,7 +357,7 @@ const dayClock = (d) => `${d.toLocaleDateString([], { weekday: "short" })} ${clo
 // used up from 100%; otherwise the rate so far projected forward, "runs out" when it reaches 100% before the reset
 // (never before RunwayModel.forecastFrom, a quarter of the window: 2 of 5 hours is past it), within
 // RunwayModel.atResetWithin (60 s) of the reset "about when it resets", else on course at the projected share.
-// The words are RunwayModel's verdictLead, verdictRest and resetWords; the tone is RunwayTone as PanelPlanStrip picks
+// The words are RunwayModel's verdictLead, verdictRest and resetWords; the tone is RunwayTone as PanelLimitLine picks
 // it (warn running out, bad used up). Not ported: RunwayModel.holdMargin, which keeps "runs out" for a reading or two
 // as it drops back under 100%. It needs the previous reading, and a slider has none: the plain rule is used.
 function runway(used, now) {
@@ -368,12 +368,12 @@ function runway(used, now) {
   const xNow = expected / 100;
   const points = [[0, 0], [xNow, Math.min(1, used / 100)]];
   const reset = `resets ${clock(new Date(resetsAt))} · in ${spanMinutes(remaining)}`; // RunwayModel.resetWords
-  const head = { points, now: xNow };
+  const head = { points, now: xNow, words: spanMinutes(remaining) }; // UsageRules.shortLimitWords
 
   if (used >= 100) {
     // .usedUp: the red runs from the first point at PlanHistory.limitHit (99.5%), here now.
     const since = points.find(([, u]) => u >= 0.995)?.[0] ?? xNow;
-    return { ...head, state: { kind: "usedUp", since }, tone: "bad", verdict: { lead: "Used up", rest: ` · resets in ${spanMinutes(remaining)}` },
+    return { ...head, state: { kind: "usedUp", since }, tone: "bad", words: `back in ${spanMinutes(remaining)}`, verdict: { lead: "Used up", rest: ` · resets in ${spanMinutes(remaining)}` },
       figure: { text: "Out", unit: "until it resets" } };
   }
   const elapsed = window * expected / 100;
@@ -385,7 +385,7 @@ function runway(used, now) {
       const at = new Date(runsOut);
       const sameDay = at.toDateString() === new Date(now).toDateString();
       return {
-        ...head, tone: "warn",
+        ...head, tone: "warn", words: atReset ? "runs out at the reset" : `runs out ${sameDay ? clock(at) : dayClock(at)}`,
         state: { kind: "runsOutEarly", at: atReset ? 1 : (runsOut - (resetsAt - window * 1000)) / (window * 1000) },
         verdict: atReset
           ? { lead: "Runs out about when it resets", rest: "", reset }
@@ -441,8 +441,9 @@ function Pace() {
         <div className="figure" aria-live="polite" aria-atomic="true"><span>{r.figure.text}</span><small>{r.figure.unit}</small></div>
         <div ref={box} className="pace-panel in in-surface" data-theme={dark ? "dark" : "light"}>
           <div style={{ zoom }}>
-            <RunwayBlock tool="claude" name="Claude" window="5-hour" used={used} width={width}
-              spec={{ points: r.points, now: r.now, forecast: r.forecast, state: r.state }} verdict={verdict} tone={r.tone} />
+            <LimitLine tool="claude" name="Claude" window="5-hour" used={used} forecast={r.tone === "warn" ? 100 : r.forecast && r.forecast * 100}
+              words={r.words} tone={r.tone}
+              chart={{ width, verdict, spec: { points: r.points, now: r.now, forecast: r.forecast, state: r.state } }} />
           </div>
         </div>
         <p className="pace-note">{PACE.note}</p>

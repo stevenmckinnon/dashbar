@@ -298,6 +298,30 @@ struct PlanHistory: Codable, Equatable {
                        near: done.filter { $0.nearLimit && !$0.hitLimit }.count, medianPeak: median)
     }
 
+    /// How close a limit came over a range: its windows, the one in progress included, oldest first.
+    struct Closeness: Equatable {
+        var windows: [Window]
+        var peak: Double { windows.map(\.peak).max() ?? 0 }
+        var hits: Int { windows.filter(\.hitLimit).count }
+
+        /// "Reached twice" (red), "Got to 94%" (amber: within 10% of it), "Peaked at 82%".
+        var words: (text: String, tone: Summary.Tone) {
+            switch hits {
+            case 0: return peak >= PlanHistory.limitNear ? ("Got to \(Int(peak.rounded()))%", .attention) : ("Peaked at \(Int(peak.rounded()))%", .plain)
+            case 1: return ("Reached once", .problem)
+            case 2: return ("Reached twice", .problem)
+            default: return ("Reached \(hits) times", .problem)
+            }
+        }
+    }
+
+    /// Nil when the limit wasn't used in the last `days` (nothing kept, or never as much as 1%).
+    func closeness(_ series: Series, days: Double, now: Date = Date()) -> Closeness? {
+        let since = now.addingTimeInterval(-days * 86400)
+        let out = Closeness(windows: windows().filter { $0.series == series && $0.end >= since && $0.firstSeen <= now })
+        return out.peak.rounded() >= 1 ? out : nil
+    }
+
     // MARK: Saving
 
     /// Shared by every copy of Dashbar on this Mac (the release and a local build read the same plan), so it lives in
@@ -465,15 +489,6 @@ enum HistoryRange {
     /// A saved or asked-for range, kept to one that is offered (the longest offered otherwise).
     static func clamp(_ days: Int, offered: [Int] = offered()) -> Int {
         offered.contains(days) ? days : (offered.last ?? days)
-    }
-
-    /// The per-day chart's top: the busiest day rounded up to 1, 2 or 5 of its power of ten ("200M a day").
-    static func niceScale(_ value: Int) -> Int {
-        guard value > 0 else { return 1 }
-        var power = 1
-        while power * 10 <= value { power *= 10 }
-        for m in [1, 2, 5, 10] where m * power >= value { return m * power }
-        return 10 * power
     }
 }
 

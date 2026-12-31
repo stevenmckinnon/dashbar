@@ -2,8 +2,8 @@ import Foundation
 
 // MARK: - The readout
 
-/// What the top of every tab says (the "Instrument" design): a sentence of at most two lines, one large figure with a
-/// caption, and up to four small cells. The views only draw what these rules return, so every word is tested here.
+/// What the top of every tab says (the "Instrument" design): a sentence of at most two lines and one large figure with
+/// a caption. The views only draw what these rules return, so every word is tested here.
 ///
 /// Sentences use only what the app knows (tool, state, counts, names, times), never what an agent is doing.
 struct Readout: Equatable {
@@ -37,26 +37,23 @@ struct Readout: Equatable {
         /// The part of the caption drawn in the primary colour (a workspace name), when there is one.
         var emphasis: String? = nil
         var tone: Tone
+        /// More about the figure, said when it is pointed at: "User 24% · System 10% · Load 3.10 · Up 3d 4h".
+        var detail: String? = nil
     }
 
+    /// A small labelled figure (the workspace page's "Using now").
     struct Cell: Equatable {
         var label: String
         var value: String
         /// Drawn smaller after the value: "%", "s", "running", "GB".
         var unit: String? = nil
-        /// A secondary note after it (the window's cells): "since 13:40", "of 30", "≈ $41".
+        /// What pointing at it says.
         var note: String? = nil
-        /// A tool whose glyph goes before the value ("claude", "codex").
-        var tool: String? = nil
-        /// Drawn as a link (a port).
-        var isLink = false
-        /// What VoiceOver says for the label when it is shorter than the name (`limitCell`): "Antigravity Weekly".
-        var spokenLabel: String? = nil
     }
 
-    /// What sits between the figure and the cells, on the tabs that have one.
+    /// What sits under the figure, on the tabs that have one.
     enum Band: Equatable {
-        /// The prompt's countdown ruler: elapsed hatched, a playhead at `waited`, "then in the session" at the end.
+        /// The prompt's countdown bar. `endLabel` is what happens when it runs out ("then in the session"), as VoiceOver says it.
         case countdown(waited: TimeInterval, total: TimeInterval, endLabel: String)
         /// System's CPU trace over the last two minutes, 0...1 per reading, oldest first.
         case cpuTrace([Double])
@@ -64,7 +61,6 @@ struct Readout: Equatable {
 
     var sentence: Sentence
     var figure: Figure
-    var cells: [Cell]
     var band: Band? = nil
 }
 
@@ -190,17 +186,9 @@ struct OverviewInput {
         var sessionID: String
         var workspace: String
         var kind: Kind
-        /// "Claude · Opus", "Codex".
-        var agent: String
-        /// "claude", "codex": the glyph.
-        var tool: String
         var asked: Date
         /// When Dashbar stops waiting (permission prompts only).
         var expires: Date?
-        /// The session's context use, percent.
-        var context: Int? = nil
-        /// The workspace's first dev server port.
-        var port: Int? = nil
     }
 
     /// A plan limit as Overview mentions it.
@@ -218,9 +206,6 @@ struct OverviewInput {
 
     var agents: [Agent] = []
     var asks: [Ask] = []
-    var subagentsRunning = 0
-    /// Dev servers running.
-    var servers = 0
     /// The limits shown under Plan limits, in order.
     var limits: [Limit] = []
     var tokensToday = 0
@@ -267,84 +252,28 @@ enum ReadoutRules {
 
     private static func name(_ s: String) -> String { Words.middleTruncated(s) }
 
-    private static func percentCell(_ label: String, _ p: Double) -> Readout.Cell {
-        Readout.Cell(label: label, value: "\(Int(max(0, p).rounded()))", unit: "%")
-    }
-
-    /// The most characters a limit's cell label holds in the panel's narrowest cell ("Claude 5-hour", "Codex Weekly").
-    static let limitLabelFits = 13
-
-    /// A plan limit's readout cell, labelled as its runway is titled ("Claude 5-hour"). A name too long for a cell
-    /// ("Antigravity Weekly") is labelled with the window alone ("Weekly") and the tool's glyph goes before the value,
-    /// so the cell still says whose limit it is without cutting the label short.
-    static func limitCell(_ l: OverviewInput.Limit, value: String, unit: String? = nil) -> Readout.Cell {
-        if l.label.count <= limitLabelFits { return Readout.Cell(label: l.label, value: value, unit: unit) }
-        return Readout.Cell(label: l.window, value: value, unit: unit, tool: toolID(l.tool), spokenLabel: l.label)
-    }
-    private static func limitPercentCell(_ l: OverviewInput.Limit) -> Readout.Cell {
-        limitCell(l, value: "\(Int(max(0, l.usedPercent).rounded()))", unit: "%")
-    }
-
-    /// The glyph's id for a tool named as Overview names it ("Antigravity" is one of Google's).
-    static func toolID(_ name: String) -> String? {
-        switch name {
-        case "Claude": return "claude"
-        case "Codex": return "codex"
-        case "Antigravity", "Gemini CLI", "Gemini": return "google"
-        case "OpenCode": return "opencode"
-        case "Copilot", "GitHub Copilot": return "copilot"
-        default: return nil
-        }
-    }
-    private static func tokensCell(_ n: Int) -> Readout.Cell {
-        let (v, u) = Words.splitUnit(Fmt.tokens(n))
-        return Readout.Cell(label: "Tokens today", value: v, unit: u)
-    }
-    /// Empty cells, one convention: "0" (or "0%") for a real count of nothing, "—" for unknown or not applicable.
-    private static func serversCell(_ n: Int) -> Readout.Cell {
-        Readout.Cell(label: "Servers", value: "\(n)")
-    }
-    /// "34s", "2m": as the row beside it writes the wait, the unit set tight.
-    private static func waitingCell(_ waited: TimeInterval) -> Readout.Cell {
-        Readout.Cell(label: "Waiting", value: Fmt.span(Int(max(0, waited))))
-    }
-    /// Idle and just finished agents, named so the cell isn't read as the Idle heading's count of rows.
-    private static func idleCell(_ n: Int) -> Readout.Cell { Readout.Cell(label: "Idle agents", value: "\(n)") }
-
     /// A limit on course to run out (or used up) that no one needs to hear about through a prompt: Overview says it.
     private static func runningOut(_ limits: [OverviewInput.Limit], now: Date) -> (OverviewInput.Limit, Date)? {
         for l in limits { if case let .runsOut(at, _)? = l.verdict, at > now { return (l, at) } }
         return nil
     }
 
-    private static func shortVerdict(_ v: RunwayModel.Verdict?) -> String {
-        switch v {
-        case .onCourse?: return "On course"
-        case .runsOut?: return "Runs out"
-        case .usedUp?: return "Used up"
-        case .tooEarly?, nil: return "Too early"
-        }
-    }
-
     // MARK: Overview (panel)
 
     /// The panel's Overview readout.
     static func overview(_ i: OverviewInput, now: Date, format: ReadoutFormat = .current) -> Readout {
-        let r = overviewLive(i, now: now, format: format, window: false)
-        return i.paused ? paused(r, i, format: format) : r
+        i.paused ? paused(i, format: format) : overviewLive(i, now: now, format: format, window: false)
     }
 
     /// The window's Overview readout: the same states, worded for a page with room for a full sentence.
     static func windowOverview(_ i: OverviewInput, now: Date, format: ReadoutFormat = .current) -> Readout {
-        let r = overviewLive(i, now: now, format: format, window: true)
-        return i.paused ? paused(r, i, format: format) : r
+        i.paused ? paused(i, format: format) : overviewLive(i, now: now, format: format, window: true)
     }
 
-    /// Paused: the readings hold. The figure says when they were taken; the cells keep their last values.
-    private static func paused(_ r: Readout, _ i: OverviewInput, format: ReadoutFormat) -> Readout {
+    /// Paused: the readings hold. The figure says when they were taken.
+    private static func paused(_ i: OverviewInput, format: ReadoutFormat) -> Readout {
         Readout(sentence: .init(line1: "Paused.", line2: "Readings are on hold. Press ▶ to resume."),
-                figure: .init(value: format.time(i.lastReading), caption: "last reading", tone: .neutral),
-                cells: r.cells)
+                figure: .init(value: format.time(i.lastReading), caption: "last reading", tone: .neutral))
     }
 
     private static func overviewLive(_ i: OverviewInput, now: Date, format: ReadoutFormat, window: Bool) -> Readout {
@@ -355,10 +284,7 @@ enum ReadoutRules {
             let ws = name(w.workspace)
             return Readout(sentence: .init(line1: n == 1 ? "One agent needs you." : "\(Words.number(n, capitalized: true)) agents need you.",
                                            line2: "\(ws) has waited longest."),
-                           figure: .init(value: Words.clock(now.timeIntervalSince(w.since)), caption: "waiting", tone: .needsYou),
-                           cells: [Readout.Cell(label: "Oldest waited", value: Words.waited(now.timeIntervalSince(w.since))),
-                                   Readout.Cell(label: "Working", value: "\(workingCount(i))"),
-                                   idleCell(idleCount(i)), serversCell(i.servers)])
+                           figure: .init(value: Words.clock(now.timeIntervalSince(w.since)), caption: "waiting", tone: .needsYou))
         }
         let working = i.agents.filter { $0.state == .working }
         let idle = idleCount(i)
@@ -366,51 +292,37 @@ enum ReadoutRules {
         if let (l, at) = runningOut(i.limits, now: now), !window {
             let before = (l.resetsAt ?? at).timeIntervalSince(at)
             let left = at.timeIntervalSince(now)
-            let other = i.limits.first { $0 != l }
-            var cells = [percentCell("Used", l.usedPercent),
-                         Readout.Cell(label: "Resets", value: l.resetsAt.map(format.time) ?? "—"),
-                         Readout.Cell(label: "Working", value: "\(working.count)")]
-            cells.append(other.map { limitCell($0, value: shortVerdict($0.verdict)) } ?? tokensCell(i.tokensToday))
             let line1 = l.resetsAt.map { RunwayModel.runsOutAtReset(at, resetsAt: $0) } == true
                 ? "\(l.tool) runs out about when it resets." : "\(l.tool) runs out \(Words.minutes(before)) before its reset."
             // A span, as the verdict line writes it ("37m", "1h 22m"), never "0:37", which reads as a running clock.
             return Readout(sentence: .init(line1: line1, line2: ""),
                            figure: .init(value: left < 60 ? "<1m" : Words.minutes(left),
                                          caption: "until the \(l.window == "5-hour" ? l.window : l.window.lowercased()) limit is used up",
-                                         tone: .needsYou),
-                           cells: cells)
+                                         tone: .needsYou))
         }
 
         if let lead = working.min(by: { ($0.since, $0.id) < ($1.since, $1.id) }) {
             let n = working.count
             let ws = name(lead.workspace)
-            let fourth = i.limits.first.map(limitPercentCell) ?? tokensCell(i.tokensToday)
             return Readout(sentence: .init(line1: "\(Words.count(n, "agent")) working.", line2: "Nothing needs you."),
                            figure: .init(value: Words.clock(now.timeIntervalSince(lead.since)),
-                                         caption: n > 1 ? "\(ws), the longest" : "in \(ws)", emphasis: ws, tone: .working),
-                           cells: [Readout.Cell(label: "Subagents", value: "\(i.subagentsRunning)", unit: "running"),
-                                   idleCell(idle),
-                                   serversCell(i.servers), fourth])
+                                         caption: n > 1 ? "\(ws), the longest" : "in \(ws)", emphasis: ws, tone: .working))
         }
 
         // Quiet: no prompt, nothing working.
-        var cells = i.limits.prefix(2).map(limitPercentCell)
-        cells += [serversCell(i.servers), tokensCell(i.tokensToday), idleCell(idle)]
-        cells = Array(cells.prefix(4))
         // The panel and the window alike: the figure is the time since the last agent finished, never a bare "0".
-        guard let last = i.agents.max(by: { ($0.since, $0.id) < ($1.since, $1.id) }) else { return nothingRunning(i, cells: cells) }
+        guard let last = i.agents.max(by: { ($0.since, $0.id) < ($1.since, $1.id) }) else { return nothingRunning(i) }
         let ws = name(last.workspace)
         return Readout(sentence: .init(line1: "All quiet.", line2: window ? "Every agent is idle." : "\(Words.count(idle, "agent")) idle."),
                        figure: .init(value: Words.clock(now.timeIntervalSince(last.since)), caption: "since \(ws) finished",
-                                     emphasis: ws, tone: .neutral),
-                       cells: cells)
+                                     emphasis: ws, tone: .neutral))
     }
 
     /// No agents at all: today's tokens are the figure.
-    private static func nothingRunning(_ i: OverviewInput, cells: [Readout.Cell]) -> Readout {
+    private static func nothingRunning(_ i: OverviewInput) -> Readout {
         let (v, u) = Words.splitUnit(Fmt.tokens(i.tokensToday))
         return Readout(sentence: .init(line1: "No agents running.", line2: "They show here when one starts."),
-                       figure: .init(value: v, unit: u, caption: "tokens today", tone: .neutral), cells: cells)
+                       figure: .init(value: v, unit: u, caption: "tokens today", tone: .neutral))
     }
 
     private static func needsYou(_ i: OverviewInput, oldest o: OverviewInput.Ask, now: Date, window: Bool) -> Readout {
@@ -430,52 +342,34 @@ enum ReadoutRules {
             // still is (`PermissionBridge`), so nothing is denied.
             band = .countdown(waited: min(waited, total), total: total, endLabel: "then in the session")
         } else {
-            // A question has no timeout here: its wait counts up, and there is no ruler.
+            // A question has no timeout here: its wait counts up, and there is no countdown bar.
             figure = .init(value: Words.clock(waited),
                            caption: window ? "waiting for input" : (single ? "waiting" : "the oldest has waited"), tone: .needsYou)
         }
 
         let sentence: Readout.Sentence
-        var cells: [Readout.Cell]
         if single {
-            let agentCell = Readout.Cell(label: "Agent", value: o.agent, tool: o.tool)
-            let contextCell = o.context.map { Readout.Cell(label: "Context", value: "\($0)", unit: "%") }
-                ?? Readout.Cell(label: "Context", value: "—")
-            let serverCell = o.port.map { Readout.Cell(label: "Server", value: ":\($0)", isLink: true) }
-                ?? Readout.Cell(label: "Server", value: "—")
-            cells = [agentCell, waitingCell(waited), contextCell, serverCell]
             let host = i.host ?? "its session"
+            // The prompt under its row says where to answer, so with others at work the line is about them.
+            let n = workingCount(i)
+            let others = n == 0 ? nil : n == 1 ? "One other agent is working." : "\(Words.number(n, capitalized: true)) other agents are working."
             switch o.kind {
             case .permission(let action):
-                sentence = window ? .init(line1: "\(ws) wants to \(Words.lowerFirst(action)).", line2: "Answer here, or in \(host).")
+                sentence = window ? .init(line1: "\(ws) wants to \(Words.lowerFirst(action)).", line2: others ?? "Answer here, or in \(host).")
                                   : .init(line1: "\(ws) wants", line2: "to \(Words.lowerFirst(action)).")
             case .question:
-                sentence = window ? .init(line1: "\(ws) is waiting for input.", line2: "Answer it in \(host).")
+                sentence = window ? .init(line1: "\(ws) is waiting for input.", line2: others ?? "Answer it in \(host).")
                                   : .init(line1: "\(ws) asks", line2: "you a question.")
             case .needsPermission:
-                sentence = window ? .init(line1: "\(ws) needs your permission.", line2: "Answer it in \(host).")
+                sentence = window ? .init(line1: "\(ws) needs your permission.", line2: others ?? "Answer it in \(host).")
                                   : .init(line1: "\(ws) needs", line2: "your permission.")
             }
         } else {
             let n = needsYouCount(i)
             let line1 = n == 1 ? "One agent needs you." : "\(Words.number(n, capitalized: true)) agents need you."
             sentence = .init(line1: line1, line2: "\(ws) has waited longest.")
-            let questions = i.asks.filter { $0.kind == .question }.count
-            let workspaces = Set(i.asks.map(\.workspace)).count
-            if window {
-                // Only prompts Dashbar can answer count as answerable here.
-                let here = i.asks.filter { if case .permission = $0.kind { return true }; return false }.count
-                cells = [Readout.Cell(label: "Oldest", value: o.agent, tool: o.tool), waitingCell(waited),
-                         Readout.Cell(label: "Answer here", value: "\(here)", note: "of \(i.asks.count)"),
-                         Readout.Cell(label: "Workspaces", value: "\(workspaces)")]
-            } else {
-                cells = [Readout.Cell(label: "Oldest waited", value: Words.waited(waited)),
-                         Readout.Cell(label: "Workspaces", value: "\(workspaces)"),
-                         Readout.Cell(label: "Permissions", value: "\(i.asks.count - questions)"),
-                         Readout.Cell(label: "Questions", value: "\(questions)")]
-            }
         }
-        return Readout(sentence: sentence, figure: figure, cells: cells, band: band)
+        return Readout(sentence: sentence, figure: figure, band: band)
     }
 
     // MARK: Usage
@@ -569,25 +463,47 @@ enum ReadoutRules {
         }
 
         let (v, unit) = Words.splitUnit(Fmt.tokens(u.tokensToday))
-        // Said once, in words: what these tokens would cost at API prices, not what a plan bills.
-        let cost = Readout.Cell(label: UsageRules.costLabel, value: u.costToday.map(UsageRules.estimate) ?? "—")
-        let subagents = u.subagentShare.map { Readout.Cell(label: "Subagents", value: "\(Int(($0 * 100).rounded()))", unit: "%") }
-            ?? Readout.Cell(label: "Subagents", value: "—")
-        let cells: [Readout.Cell]
-        if u.period == .today {
-            cells = [cost, Readout.Cell(label: "Sessions", value: "\(u.sessionsToday)"), subagents,
-                     Readout.Cell(label: "Busiest hour", value: u.busiestHour.map { String(format: "%02d:00", $0) } ?? "—")]
-        } else {
-            // Sessions and the busiest hour are counted over the last day only, so a longer range shows its daily
-            // average and its busiest day in their place.
-            let busiest = u.busiestDay.map { format.calendar.isDate($0, inSameDayAs: now) ? "Today" : format.weekday($0) } ?? "—"
-            let (perDay, perDayUnit) = Words.splitUnit(Fmt.tokens(u.tokensToday / u.period.days))
-            cells = [cost, Readout.Cell(label: "Per day", value: perDay, unit: perDayUnit), subagents,
-                     Readout.Cell(label: "Busiest day", value: busiest)]
-        }
         return Readout(sentence: .init(line1: line1, line2: line2),
-                       figure: .init(value: v, unit: unit, caption: UsageRules.figureCaption(u.period), tone: .neutral),
-                       cells: cells)
+                       figure: .init(value: v, unit: unit, caption: UsageRules.figureCaption(u.period), tone: .neutral,
+                                     detail: usageDetail(u, now: now, format: format)))
+    }
+
+    /// What pointing at the Usage figure adds: what the tokens would cost, and for Today the sessions and the busiest
+    /// hour, for a longer range (where neither is counted) the daily average and the busiest day. Then subagents' share.
+    static func usageDetail(_ u: UsageInput, now: Date, format: ReadoutFormat = .current) -> String? {
+        guard u.tokensToday > 0 else { return nil }
+        var parts: [String?] = [u.costToday.map { "\(UsageRules.estimate($0)) at API prices" }]
+        if u.period == .today {
+            parts += [u.sessionsToday > 0 ? "\(u.sessionsToday) \(u.sessionsToday == 1 ? "session" : "sessions")" : nil,
+                      u.busiestHour.map { "busiest at \(String(format: "%02d:00", $0))" }]
+        } else {
+            parts += ["\(Fmt.tokens(u.tokensToday / u.period.days)) a day",
+                      u.busiestDay.map { "busiest \(format.calendar.isDate($0, inSameDayAs: now) ? "today" : "on \(format.weekday($0))")" }]
+        }
+        parts.append(u.subagentShare.flatMap { $0 >= 0.005 ? "\(Int(($0 * 100).rounded()))% by subagents" : nil })
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The window's Usage page: the panel's sentence and figure, with the estimated cost under the total. It has
+    /// room to say when a limit runs out, so with one running out early the sentence names the time.
+    static func usagePage(_ u: UsageInput, now: Date, format: ReadoutFormat = .current) -> Readout {
+        var r = usage(u, now: now, format: format)
+        r.figure.caption = UsageRules.figureCaption(u.period)
+            + (u.costToday.map { " · \(UsageRules.estimate($0)) at API prices" } ?? "")
+        let out = u.limits.compactMap { l -> (limit: UsageInput.Limit, at: Date)? in
+            if case let .runsOut(at, false) = l.verdict { return (l, at) }
+            return nil
+        }
+        let trouble = u.limits.filter { l in
+            if case .runsOut = l.verdict { return true }
+            return l.verdict == .usedUp
+        }
+        if trouble.count == 1, let (l, at) = out.first, let resets = l.resetsAt, !RunwayModel.runsOutAtReset(at, resetsAt: resets) {
+            let when = format.calendar.isDate(at, inSameDayAs: now) ? "at \(format.time(at))" : format.dayAndTime(at)
+            r.sentence = .init(line1: "\(possessive(l)) limit runs out \(when).",
+                               line2: "That's \(Words.minutes(resets.timeIntervalSince(at))) before it resets.")
+        }
+        return r
     }
 
     // MARK: Servers
@@ -596,27 +512,17 @@ enum ReadoutRules {
         struct Server: Equatable {
             var memory: UInt64
             var ports: Int
-            /// The agent tool that started it ("Claude"), if one did.
-            var startedBy: String?
-            var outsideProjects: Bool
             var barelyUsed: Bool
             var started: Date?
         }
         var servers: [Server] = []
-        /// Other apps listening (not dev servers).
-        var otherApps = 0
     }
 
     static func servers(_ s: ServersInput, now: Date) -> Readout {
         let n = s.servers.count
-        let starters = Set(s.servers.compactMap(\.startedBy))
-        // One agent named only when one started them all; none started, or several, reads "Started by agents".
-        let byLabel = starters.count == 1 ? "Started by \(starters.first!)" : "Started by agents"
         if n == 0 {
             return Readout(sentence: .init(line1: "No dev servers running.", line2: "They show here when one starts."),
-                           figure: .init(value: "0", unit: "MB", caption: "memory in all", tone: .neutral),
-                           cells: [Readout.Cell(label: byLabel, value: "0"), Readout.Cell(label: "Outside projects", value: "0"),
-                                   Readout.Cell(label: "Ports", value: "0"), Readout.Cell(label: "Other apps", value: "\(s.otherApps)")])
+                           figure: .init(value: "0", unit: "MB", caption: "memory in all", tone: .neutral))
         }
         let idle = s.servers.filter(\.barelyUsed).count
         let line2: String
@@ -624,13 +530,13 @@ enum ReadoutRules {
         else if idle == 0 { line2 = "All of them busy." }
         else { line2 = "\(Words.number(idle, capitalized: true)) \(idle == 1 ? "is" : "are") barely used." }
         let (v, unit) = Fmt.bytesSplit(s.servers.reduce(0) { $0 + $1.memory }, style: .memory)
+        let ports = s.servers.reduce(0) { $0 + $1.ports }
         let oldest = s.servers.compactMap(\.started).min()
+        let detail = ["\(ports) \(ports == 1 ? "port" : "ports")",
+                      oldest.map { "\(n == 1 ? "Up" : "Oldest up") \(Fmt.span(Int(now.timeIntervalSince($0))))" }]
         return Readout(sentence: .init(line1: "\(Words.count(n, "server")) running.", line2: line2),
-                       figure: .init(value: v, unit: unit, caption: "memory in all", tone: .neutral),
-                       cells: [Readout.Cell(label: byLabel, value: "\(s.servers.filter { $0.startedBy != nil }.count)"),
-                               Readout.Cell(label: "Outside projects", value: "\(s.servers.filter(\.outsideProjects).count)"),
-                               Readout.Cell(label: "Ports", value: "\(s.servers.reduce(0) { $0 + $1.ports })"),
-                               Readout.Cell(label: "Oldest", value: oldest.map { Fmt.span(Int(now.timeIntervalSince($0))) } ?? "—")])
+                       figure: .init(value: v, unit: unit, caption: "memory in all", tone: .neutral,
+                                     detail: detail.compactMap { $0 }.joined(separator: " · ")))
     }
 
     // MARK: System
@@ -661,29 +567,16 @@ enum ReadoutRules {
         }
         return Readout(sentence: .init(line1: s.cpu >= busyCPU ? "Your Mac is busy." : "Your Mac has headroom.", line2: line2),
                        figure: .init(value: pct(s.cpu), unit: "%", caption: "CPU of \(s.cores) \(s.cores == 1 ? "core" : "cores")",
-                                     tone: .neutral),
-                       cells: [Readout.Cell(label: "User", value: pct(s.cpuUser), unit: "%"),
-                               Readout.Cell(label: "System", value: pct(s.cpuSystem), unit: "%"),
-                               Readout.Cell(label: "Load", value: String(format: "%.2f", s.load1)),
-                               Readout.Cell(label: "Uptime", value: Fmt.span(Int(s.uptime)))],
+                                     tone: .neutral,
+                                     detail: "User \(pct(s.cpuUser))% · System \(pct(s.cpuSystem))% · Load \(String(format: "%.2f", s.load1)) · Up \(Fmt.span(Int(s.uptime)))"),
                        band: .cpuTrace(s.cpuTrace))
     }
 
     // MARK: Clean-up
 
     struct CleanupInput {
-        enum Group: Equatable {
-            case xcode, packages, buildOutput
-            /// From a clean-up folder's kind: DerivedData is Xcode's, node_modules a package folder, the rest build output.
-            static func of(kind: String) -> Group {
-                if kind == "DerivedData" { return .xcode }
-                if kind == "node_modules" { return .packages }
-                return .buildOutput
-            }
-        }
         struct Item: Equatable {
             var size: UInt64
-            var group: Group
             var project: String
             var selected: Bool
         }
@@ -697,28 +590,21 @@ enum ReadoutRules {
     }
 
     static func cleanup(_ c: CleanupInput, now: Date) -> Readout {
-        let lastScan = Readout.Cell(label: "Last scan", value: c.lastScan.map { Fmt.ago($0, now: now) + " ago" } ?? "—")
-        // Nothing moved yet reads "None", never "Zero KB"; while the first scan runs, a dash like the cells beside it.
-        let inTrash = Readout.Cell(label: "In the Trash", value: c.movedToTrash > 0 ? Fmt.diskBytes(c.movedToTrash)
-                                                                  : c.scanned ? "None" : "—")
+        let detail = [c.lastScan.map { "Last scan \(Fmt.ago($0, now: now)) ago" },
+                      c.movedToTrash > 0 ? "\(Fmt.diskBytes(c.movedToTrash)) moved to the Trash" : nil].compactMap { $0 }
+        let hover = detail.isEmpty ? nil : detail.joined(separator: " · ")
         if c.scanned, c.items.isEmpty, c.noFolders {
             return Readout(sentence: .init(line1: "No folders to scan.", line2: "Add your projects' folders in Settings."),
-                           figure: .init(value: "0", unit: "GB", caption: "rebuildable", tone: .neutral),
-                           cells: [Readout.Cell(label: "Folders", value: "0"), Readout.Cell(label: "Projects", value: "0"),
-                                   inTrash, lastScan])
+                           figure: .init(value: "0", unit: "GB", caption: "rebuildable", tone: .neutral, detail: hover))
         }
         if !c.scanned {
             // No size until the scan has measured one: a dash, never a zero.
             return Readout(sentence: .init(line1: "Looking for caches.", line2: "This takes a moment."),
-                           figure: .init(value: "—", caption: "rebuildable", tone: .neutral),
-                           cells: [Readout.Cell(label: "Folders", value: "—"), Readout.Cell(label: "Projects", value: "—"),
-                                   inTrash, lastScan])
+                           figure: .init(value: "—", caption: "rebuildable", tone: .neutral, detail: hover))
         }
         if c.items.isEmpty {
             return Readout(sentence: .init(line1: "Nothing to rebuild.", line2: "Caches come back as you work."),
-                           figure: .init(value: "0", unit: "GB", caption: "rebuildable", tone: .neutral),
-                           cells: [Readout.Cell(label: "Folders", value: "0"), Readout.Cell(label: "Projects", value: "0"),
-                                   inTrash, lastScan])
+                           figure: .init(value: "0", unit: "GB", caption: "rebuildable", tone: .neutral, detail: hover))
         }
         let selected = c.items.filter(\.selected)
         let size = { (xs: [CleanupInput.Item]) in xs.reduce(UInt64(0)) { $0 + $1.size } }
@@ -728,11 +614,8 @@ enum ReadoutRules {
             ? .init(line1: "\(Words.count(c.items.count, "folder")) can be rebuilt.", line2: "Tick the ones to move.")
             : .init(line1: "\(Words.count(k, "folder")) selected.", line2: "Move \(k == 1 ? "it" : "them") to the Trash?")
         return Readout(sentence: sentence,
-                       figure: .init(value: v, unit: unit, caption: k == 0 ? "rebuildable" : "selected", tone: .neutral),
-                       cells: [Readout.Cell(label: "Largest", value: Fmt.diskBytes(c.items.map(\.size).max() ?? 0)),
-                               Readout.Cell(label: "Packages", value: Fmt.diskBytes(size(c.items.filter { $0.group == .packages }))),
-                               Readout.Cell(label: "Build output", value: Fmt.diskBytes(size(c.items.filter { $0.group == .buildOutput }))),
-                               lastScan])
+                       figure: .init(value: v, unit: unit, caption: k == 0 ? "rebuildable" : "selected", tone: .neutral,
+                                     detail: hover))
     }
 
     // MARK: Window: workspace page
@@ -747,18 +630,11 @@ enum ReadoutRules {
         var agents: [Agent] = []
         var subagentsRunning = 0
         var subagentsDone = 0
-        /// When its first process started.
-        var started: Date? = nil
-        /// Percent of one core's worth, as the window shows it.
-        var cpu: Double = 0
-        var cpuPeak: Double = 0
-        var memory: UInt64 = 0
-        var processes = 0
-        var watts: Double? = nil
-        var averageWatts: Double? = nil
-        var cpuTrace: [Double] = []
-        /// Fewer than two CPU samples yet: the CPU cell says so rather than show a zero.
-        var measuring = false
+        /// Dev servers, by process, and whether every one is barely used.
+        var servers = 0
+        var serversBarelyUsed = false
+        /// When the oldest of them started.
+        var serversStarted: Date? = nil
     }
 
     /// "Three subagents running, one done.", "One subagent running.", "Two subagents done.", or "".
@@ -775,39 +651,101 @@ enum ReadoutRules {
         w >= 10 ? String(format: "%.0f", w) : w >= 1 ? String(format: "%.1f", w) : String(format: "%.2f", w)
     }
 
+    /// "One dev server running.", "Two dev servers running, barely used.", or "".
+    static func serverLine(_ n: Int, barelyUsed: Bool) -> String {
+        n == 0 ? "" : "\(Words.count(n, "dev server")) running\(barelyUsed ? ", barely used" : "")."
+    }
+
     static func workspace(_ w: WorkspaceInput, now: Date, format: ReadoutFormat = .current) -> Readout {
         let needs = w.agents.filter { $0.state == .needsYou }
         let working = w.agents.filter { $0.state == .working }
-        let line1: String, figure: Readout.Figure
+        let finished = w.agents.filter { $0.state == .finished }
+        let servers = serverLine(w.servers, barelyUsed: w.serversBarelyUsed)
+        let subagents = subagentLine(running: w.subagentsRunning, done: w.subagentsDone)
+        let line1: String, line2: String, figure: Readout.Figure
         if !needs.isEmpty {
             line1 = needs.count == 1 ? "\(needs[0].tool) needs you." : "\(Words.count(needs.count, "agent")) need you."
+            line2 = subagents
             let since = needs.map(\.since).min()!
             figure = .init(value: Fmt.span(Int(now.timeIntervalSince(since))), caption: "waiting", tone: .needsYou)
         } else if !working.isEmpty {
             line1 = working.count == 1 ? "\(working[0].tool) is working." : "\(Words.count(working.count, "agent")) working."
+            line2 = subagents
             let since = working.map(\.since).min()!
-            figure = .init(value: Words.clock(now.timeIntervalSince(since)), caption: "working · since \(format.time(since))", tone: .working)
+            figure = .init(value: Words.clock(now.timeIntervalSince(since)), caption: "since \(format.time(since))", tone: .working)
+        } else if let since = w.agents.map(\.since).max() {
+            line1 = finished.count == 1 ? "\(finished[0].tool) just finished."
+                : w.agents.count == 1 ? "\(w.agents[0].tool) is idle." : "\(Words.count(w.agents.count, "agent")) idle."
+            line2 = servers
+            figure = .init(value: Fmt.span(Int(now.timeIntervalSince(since))), caption: "since \(format.time(since))", tone: .neutral)
         } else {
-            line1 = "Nothing is running here."
-            let since = w.agents.map(\.since).max()
-            figure = .init(value: since.map { Fmt.span(Int(now.timeIntervalSince($0))) } ?? "—",
-                           caption: since.map { "idle · since \(format.time($0))" } ?? "idle", tone: .neutral)
+            line1 = "No agent here."
+            line2 = servers
+            figure = .init(value: w.serversStarted.map { Fmt.span(Int(now.timeIntervalSince($0))) } ?? "—",
+                           caption: w.servers == 0 ? "nothing running" : w.servers == 1 ? "server up" : "first server up", tone: .neutral)
         }
-        let idle = needs.isEmpty && working.isEmpty
-        let (mv, mu) = Fmt.bytesSplit(w.memory, style: .memory)
-        let cells = [
-            w.started.map { Readout.Cell(label: "Uptime", value: Fmt.span(Int(now.timeIntervalSince($0))), note: "since \(format.time($0))") }
-                ?? Readout.Cell(label: "Uptime", value: "—"),
-            w.measuring ? Readout.Cell(label: "CPU", value: "—", note: "measuring")
-                : Readout.Cell(label: "CPU", value: "\(Int(w.cpu.rounded()))", unit: "%", note: "peak \(Int(w.cpuPeak.rounded()))%"),
-            Readout.Cell(label: "Memory", value: mv, unit: mu, note: "\(w.processes) \(w.processes == 1 ? "process" : "processes")"),
-            w.watts.map { wt in
-                Readout.Cell(label: "Energy", value: watts(wt), unit: "W",
-                             note: WorkspaceUsage.energyWord(wt).lowercased() + (w.averageWatts.map { " · avg \(watts($0)) W" } ?? ""))
-            } ?? Readout.Cell(label: "Energy", value: "—"),
+        return Readout(sentence: .init(line1: line1, line2: line2), figure: figure)
+    }
+
+    enum WorkspaceWords {
+        static let using = "Using now"
+        static let inUse = "in use"
+        static func processes(_ n: Int) -> String { "\(n) \(n == 1 ? "process" : "processes")" }
+    }
+
+    struct WorkspaceUsingInput {
+        /// Percent of the Mac's CPU, as the System tab counts it.
+        var cpu: Double = 0
+        var cpuPeak: Double = 0
+        var memory: UInt64 = 0
+        var processes = 0
+        var watts: Double? = nil
+        var averageWatts: Double? = nil
+        /// Fewer than two samples yet: CPU and energy say so rather than show a zero, as memory does until it is read.
+        var measuring = false
+    }
+
+    /// CPU, memory and energy now; the note is what pointing at each says.
+    static func workspaceUsing(_ u: WorkspaceUsingInput) -> [Readout.Cell] {
+        let (mv, mu) = Fmt.bytesSplit(u.memory, style: .memory)
+        return [
+            u.measuring ? .init(label: "CPU", value: "—", note: "Measuring…")
+                : .init(label: "CPU", value: "\(Int(u.cpu.rounded()))", unit: "%", note: "Peaked at \(Int(u.cpuPeak.rounded()))% in the last few minutes"),
+            u.memory == 0 ? .init(label: "Memory", value: "—", note: "Measuring…")
+                : .init(label: "Memory", value: mv, unit: mu, note: "What its \(WorkspaceWords.processes(u.processes)) \(u.processes == 1 ? "is" : "are") holding, added up"),
+            u.watts.map { w in
+                .init(label: "Energy", value: watts(w), unit: "W",
+                      note: "\(WorkspaceUsage.energyWord(w))\(u.averageWatts.map { ", averaging \(watts($0)) W" } ?? ""), as macOS estimates it")
+            } ?? .init(label: "Energy", value: "—", note: u.measuring ? "Measuring…" : "Not reported by this Mac"),
         ]
-        return Readout(sentence: .init(line1: line1, line2: idle ? "" : subagentLine(running: w.subagentsRunning, done: w.subagentsDone)),
-                       figure: figure, cells: cells, band: .cpuTrace(w.cpuTrace))
+    }
+
+    /// Under the open process list: since when, and what is counted.
+    static func workspaceCounts(started: Date?, now: Date, format: ReadoutFormat = .current) -> String {
+        let up = started.map { "Running for \(Fmt.span(Int(now.timeIntervalSince($0)))), since \(format.time($0)). " } ?? ""
+        return up + "Counts its agents, its dev servers, everything they started (MCP servers too) and anything else running inside this folder."
+    }
+
+    /// "Claude Sonnet · context 34% · Terminal · runs :3000". The app isn't said when it repeats the tool or its note.
+    static func workspaceSessionDetail(agent: String, context: Int?, note: String?, host: String?, tool: String, ports: String?) -> String {
+        [agent.replacingOccurrences(of: " · ", with: " "), context.map { "context \($0)%" }, note,
+         host == tool || host == note ? nil : host, ports].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// "Started by Claude · 412 MB · pid 9101".
+    static func workspaceServerDetail(barelyUsed: Bool, startedBy: String?, memory: UInt64, pid: Int32) -> String {
+        [serverCaption(barelyUsed: barelyUsed, startedBy: startedBy, started: nil, command: nil, now: Date()),
+         memory > 0 ? Fmt.bytes(memory) : "", "pid \(pid)"].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// "node_modules and .next", "node_modules ×3, .next and 2 more".
+    static func workspaceFolders(_ kinds: [String]) -> String {
+        var order: [String] = [], counts: [String: Int] = [:]
+        for k in kinds { if counts[k] == nil { order.append(k) }; counts[k, default: 0] += 1 }
+        let names = order.map { counts[$0]! > 1 ? "\($0) ×\(counts[$0]!)" : $0 }
+        if names.count <= 2 { return names.joined(separator: " and ") }
+        let rest = order.dropFirst(2).reduce(0) { $0 + counts[$1]! }
+        return "\(names[0]), \(names[1]) and \(rest) more"
     }
 
     // MARK: Window: History
@@ -848,46 +786,82 @@ enum ReadoutRules {
         }
     }
 
+    /// Who did the work and the busiest day, with the total and its estimated cost: each fact once. With a day picked,
+    /// that day and which tools did it.
     static func history(_ h: HistoryInput, format: ReadoutFormat = .current) -> Readout {
         let days = Array(h.days.prefix(h.rangeDays))
-        let total = days.reduce(0) { $0 + $1.total }
-        let cost = days.reduce(0) { $0 + $1.cost }
-        var byTool: [String: Int] = [:]
-        var order: [String] = []
-        for d in days { for t in d.tools { if byTool[t.name] == nil { order.append(t.name) }; byTool[t.name, default: 0] += t.tokens } }
-        let top = order.max { (byTool[$0] ?? 0) < (byTool[$1] ?? 0) }
-        let tok = { (n: Int) in Fmt.tokens(n) }
-        let pct = { (n: Int, of: Int) in of > 0 ? Int((Double(n) / Double(of) * 100).rounded()) : 0 }
+        func readout(_ line1: String, _ line2: String, tokens: Int, cost: Double) -> Readout {
+            let (v, unit) = Words.splitUnit(Fmt.tokens(tokens))
+            return Readout(sentence: .init(line1: line1, line2: line2),
+                           figure: .init(value: v, unit: unit,
+                                         caption: cost > 0 ? "tokens · \(UsageRules.estimate(cost)) at API prices" : "tokens", tone: .neutral))
+        }
 
         if let i = h.selected, i < days.count {
             let d = days[i]
-            let (v, unit) = Words.splitUnit(tok(d.total))
-            let label = i == 0 ? "Today" : format.weekdayDayMonth(d.date)
-            var cells = d.tools.prefix(2).map { t in
-                Readout.Cell(label: t.name, value: tok(t.tokens), note: UsageRules.estimate(t.cost))
+            let used = d.tools.filter { $0.tokens > 0 }.sorted { $0.tokens > $1.tokens }
+            let line2: String
+            switch used.count {
+            case 0: line2 = i == 0 ? "No tokens yet" : "No tokens that day"
+            case 1: line2 = "All \(used[0].name)"
+            default:
+                line2 = used.prefix(3).map { "\(Fmt.tokens($0.tokens)) \($0.name)" }.joined(separator: ", ")
+                    + (used.count > 3 ? " and \(used.count - 3) more" : "")
             }
-            cells.append(Readout.Cell(label: UsageRules.costLabel, value: UsageRules.estimate(d.cost)))
-            cells.append(Readout.Cell(label: "Day", value: i == 0 ? "Today" : format.weekdayDayMonth(d.date)))
-            return Readout(sentence: .init(line1: "\(label): \(tok(d.total)) tokens.",
-                                           line2: "\(pct(d.total, total))% of the last \(h.rangeDays) days. Esc shows them all."),
-                           figure: .init(value: v, unit: unit, caption: i == 0 ? "tokens so far today" : "tokens that day", tone: .neutral),
-                           cells: Array(cells.prefix(4)))
+            return readout(i == 0 ? "Today so far." : format.weekdayDayMonth(d.date) + ".", line2, tokens: d.total, cost: d.cost)
         }
 
-        let (v, unit) = Words.splitUnit(tok(total))
-        let busiest = days.indices.max { (days[$0].total, -$0) < (days[$1].total, -$1) }
-        let used = days.filter { $0.total > 0 }.count
-        let share = top.map { pct(byTool[$0] ?? 0, total) } ?? 0
-        let line2 = total > 0 && top != nil ? "\(top!) did \(share)% of them." : ""
-        return Readout(sentence: .init(line1: total > 0 ? "\(tok(total)) tokens in the last \(h.rangeDays) days."
-                                                        : "No tokens in the last \(h.rangeDays) days.", line2: line2),
-                       figure: .init(value: v, unit: unit, caption: "tokens, last \(h.rangeDays) days", tone: .neutral),
-                       cells: [Readout.Cell(label: UsageRules.costLabel, value: UsageRules.estimate(cost)),
-                               busiest.flatMap { b in days[b].total > 0 ? b : nil }.map {
-                                   Readout.Cell(label: "Busiest day", value: format.dayMonth(days[$0].date), note: tok(days[$0].total))
-                               } ?? Readout.Cell(label: "Busiest day", value: "—"),
-                               Readout.Cell(label: "Days with use", value: "\(used)", note: "of \(h.rangeDays)"),
-                               Readout.Cell(label: "\(top ?? "Top tool") share", value: "\(share)", unit: "%")])
+        let total = days.reduce(0) { $0 + $1.total }
+        guard total > 0, let busiest = days.indices.max(by: { (days[$0].total, -$0) < (days[$1].total, -$1) }) else {
+            return readout("No tokens in the last \(h.rangeDays) days.", "", tokens: 0, cost: 0)
+        }
+        let byTool = historyTokens(days)
+        let lead = byTool.indices.max { (byTool[$0].tokens, -$0) < (byTool[$1].tokens, -$1) } ?? 0
+        return readout(historyLead(byTool[lead].name, tokens: byTool[lead].tokens, of: total),
+                       busiest == 0 ? "Today is your busiest day." : "Your busiest day was \(format.weekdayDayMonth(days[busiest].date)).",
+                       tokens: total, cost: days.reduce(0) { $0 + $1.cost })
+    }
+
+    /// "Claude Code did most of the work." "All" only when nothing else did any.
+    static func historyLead(_ tool: String, tokens: Int, of total: Int) -> String {
+        if tokens >= total { return "\(tool) did all of the work." }
+        let share = Double(tokens) / Double(max(total, 1))
+        if share >= 0.95 { return "\(tool) did nearly all of the work." }
+        return share > 0.5 ? "\(tool) did most of the work." : "\(tool) did the largest share."
+    }
+
+    /// The tools the chart's colour key names, as indexes into each day's tools: those with at least 0.5% of the
+    /// tokens (less can't be seen in the bars), and none when only one is left.
+    static func historyKey(_ days: [HistoryInput.Day]) -> [Int] {
+        let byTool = historyTokens(days)
+        let total = byTool.reduce(0) { $0 + $1.tokens }
+        let seen = byTool.indices.filter { total > 0 && Double(byTool[$0].tokens) / Double(total) >= 0.005 }
+        return seen.count > 1 ? seen : []
+    }
+
+    /// Each tool's tokens over the days, in the page's order.
+    private static func historyTokens(_ days: [HistoryInput.Day]) -> [(name: String, tokens: Int)] {
+        (days.first?.tools ?? []).enumerated().map { i, t in
+            (t.name, days.reduce(0) { $0 + (i < $1.tools.count ? $1.tools[i].tokens : 0) })
+        }
+    }
+
+    enum HistoryWords {
+        static let perDay = "Per day"
+        static let limits = "How close you came to your limits"
+        static let noLimits = "Limits show here once you've used some of one."
+        static let setup = "To keep Claude's limits here, let Dashbar read them from Claude Code's status line."
+        static let projects = "Projects"
+        static let models = "Models"
+        static let everyDay = "Show every day"
+        static let hideDays = "Hide days"
+        static let allDays = "Show all days"
+    }
+
+    /// A project's or model's hover: what its tokens would cost.
+    static func historyCost(_ cost: Double?, priced: Bool) -> String {
+        guard let cost else { return priced ? "No price is known for this model" : "Billed by your plan, not by token" }
+        return "\(UsageRules.estimate(cost)) at API prices"
     }
 }
 
@@ -900,16 +874,18 @@ extension ReadoutRules {
     // MARK: Servers
 
     enum ServerWords {
-        static let inProjects = "In projects"
-        static let outsideProjects = "Outside projects"
-        static let otherApps = "Other apps listening"
-        static let memoryColumn = "memory"
-        static let otherAppsColumn = "not dev servers"
+        static let barelyUsed = "barely used"
+        static let open = "Open in browser"
         static let stop = "Stop process"
         static let cancel = "Cancel"
+        static let stopShort = "Stop…"
+        /// "3 other apps listening": the fold under the servers.
+        static func others(_ n: Int) -> String { "\(n) other \(n == 1 ? "app" : "apps") listening" }
+        /// "up 52m": what a row adds when it is pointed at.
+        static func up(_ started: Date?, now: Date) -> String? { started.map { "up " + Fmt.span(Int(now.timeIntervalSince($0))) } }
     }
 
-    /// A server row's caption, status first so truncation only eats the command:
+    /// A server's caption, status first so truncation only eats the command:
     /// "Barely used · Started by Claude · up 52m · node next dev".
     static func serverCaption(barelyUsed: Bool, startedBy: String?, started: Date?, command: String?, now: Date) -> String {
         var parts: [String] = []
@@ -961,28 +937,19 @@ extension ReadoutRules {
         return "CPU over the last \(span), now \(Int((max(0, cpu) * 100).rounded()))%"
     }
 
-    /// One row of the System tab: a name (with a quiet note after it), a caption, a small trace or level line, and the
-    /// figure on the right with its unit and a word under it.
+    /// One row of the System tab: a name with a quiet note after it, a small trace, the figure, and what a click opens.
     struct MetricLine: Equatable {
-        enum Viz: Equatable {
-            /// Recent samples, oldest first, scaled from zero to their peak.
-            case trace([Double])
-            /// A share, 0...1, as a level line.
-            case level(Double)
-            case none
-        }
         var title: String
         var inline: String? = nil
         var caption: String
         var value: String
         var unit: String? = nil
-        /// Under the figure: "swap 512 MB", "down", "free".
-        var sub: String? = nil
         var tone: Readout.Tone = .neutral
-        var viz: Viz = .none
+        /// Recent samples, oldest first, scaled from zero to their peak.
+        var trace: [Double] = []
         /// The whole row, as VoiceOver reads it.
         var spoken: String {
-            [title, inline, [value, unit, sub].compactMap { $0 }.joined(separator: " "), caption]
+            [title, [value, unit].compactMap { $0 }.joined(separator: " "), inline, caption]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         }
     }
@@ -1002,44 +969,45 @@ extension ReadoutRules {
         var rows: [MetricLine] = []
         let (used, usedUnit) = Fmt.bytesSplit(s.memUsed, style: .memory)
         var memCaption = "App \(Fmt.bytes(s.memApp)) · Wired \(Fmt.bytes(s.memWired)) · Compressed \(Fmt.bytes(s.memCompressed))"
+            + (s.swapUsed > 0 ? " · Swap \(Fmt.bytes(s.swapUsed))" : "")
         if s.pressure != .normal { memCaption = "Pressure \(s.pressure.label.lowercased()) · " + memCaption }
         rows.append(MetricLine(title: "Memory", inline: "of \(Fmt.bytes(s.memTotal))", caption: memCaption,
-                               value: used, unit: usedUnit, sub: s.swapUsed > 0 ? "swap \(Fmt.bytes(s.swapUsed))" : nil,
+                               value: used, unit: usedUnit,
                                tone: s.pressure == .critical ? .problem : s.pressure == .warning ? .needsYou : .neutral,
-                               viz: .trace(h.memory)))
+                               trace: h.memory))
         let (down, downUnit) = split(Fmt.rate(s.netDown))
-        rows.append(MetricLine(title: "Network", caption: "Up \(Fmt.rate(s.netUp)) · Peak down \(Fmt.rate(h.down.max() ?? s.netDown))",
-                               value: down, unit: downUnit, sub: "down", viz: .trace(h.down)))
+        rows.append(MetricLine(title: "Network", inline: "down", caption: "Up \(Fmt.rate(s.netUp)) · Peak down \(Fmt.rate(h.down.max() ?? s.netDown))",
+                               value: down, unit: downUnit, trace: h.down))
         if let gpu = s.gpu {
             let avg = h.gpu.isEmpty ? gpu : h.gpu.reduce(0, +) / Double(h.gpu.count)
-            rows.append(MetricLine(title: "GPU", inline: s.chip.isEmpty ? nil : s.chip,
-                                   caption: "Average \(pct(avg))% · Peak \(pct(h.gpu.max() ?? gpu))%",
-                                   value: pct(gpu), unit: "%", viz: .trace(h.gpu)))
+            rows.append(MetricLine(title: "GPU",
+                                   caption: "Average \(pct(avg))% · Peak \(pct(h.gpu.max() ?? gpu))%" + (s.chip.isEmpty ? "" : " · \(s.chip)"),
+                                   value: pct(gpu), unit: "%", trace: h.gpu))
         } else if !s.chip.isEmpty {
             rows.append(MetricLine(title: "Chip", caption: s.chip, value: "\(s.cores)", unit: s.cores == 1 ? "core" : "cores"))
         }
         if s.diskTotal > 0 {
             let free = Double(s.diskFree) / Double(s.diskTotal)
             let (v, u) = split(Fmt.driveBytes(s.diskFree))
-            rows.append(MetricLine(title: "Disk", inline: "of \(Fmt.driveBytes(s.diskTotal))",
+            rows.append(MetricLine(title: "Disk", inline: "free of \(Fmt.driveBytes(s.diskTotal))",
                                    caption: "\(Fmt.driveBytes(s.diskTotal - min(s.diskFree, s.diskTotal))) used",
-                                   value: v, unit: u, sub: "free", tone: free < 0.10 ? .problem : .neutral,
-                                   viz: .level(1 - free)))
+                                   value: v, unit: u, tone: free < 0.10 ? .problem : .neutral))
         }
         if let b = s.battery {
             let caption: String
             if let m = s.batteryMinutes { caption = s.charging ? "Charging · \(Fmt.minutes(m)) to full" : "\(Fmt.minutes(m)) left at this rate" }
             else if s.charging { caption = "Charging" }
             else { caption = s.onAC ? "On power" : "Estimating…" }
-            rows.append(MetricLine(title: "Battery", caption: caption, value: "\(b)", unit: "%",
-                                   tone: b < 20 && !s.charging ? .problem : .neutral, viz: .level(Double(b) / 100)))
+            rows.append(MetricLine(title: "Battery", inline: s.charging ? "charging" : nil, caption: caption, value: "\(b)", unit: "%",
+                                   tone: b < 20 && !s.charging ? .problem : .neutral))
         }
         return rows
     }
 
     enum SystemWords {
         static let busiest = "Busiest right now"
-        static let busiestColumn = "share of all CPU"
+        /// Pointing at a share says what it is a share of.
+        static let shareHelp = "Share of all CPU"
         static let measuring = "Measuring… this fills in after a few seconds."
         /// "9.2%".
         static func share(_ cpu: Double) -> String { String(format: "%.1f%%", max(0, cpu) * 100) }
@@ -1048,14 +1016,13 @@ extension ReadoutRules {
     // MARK: Clean-up
 
     enum CleanupWords {
-        static let note = "Moves to the Trash, never deleted for good. Reinstall packages or rebuild to get them back."
         static let moveToTrash = "Move to Trash"
         static let cancel = "Cancel"
-        static func selectAll(allTicked: Bool) -> String { allTicked ? "Select none" : "Select all" }
-        /// The button under the table: "Move to Trash", or "Move 3 to Trash" once some are ticked.
-        static func moveButton(ticked: Int) -> String { ticked > 0 ? "Move \(ticked) to Trash" : moveToTrash }
-        /// The move bar pinned under the panel's list, beside Select all once some are ticked: "3 ticked · 3.2 GB".
-        static func tickedSummary(count: Int, size: UInt64) -> String { "\(count) ticked · \(Fmt.diskBytes(size))" }
+        static let heading = "Largest first"
+        static func selectAll(allTicked: Bool) -> String { allTicked ? "Clear" : "Select all" }
+        /// The move bar, there once something is ticked: its note, and its button ("Move 3, 3.4 GB").
+        static let barNote = "To the Trash, never deleted for good"
+        static func moveButton(ticked: Int, size: UInt64) -> String { "Move \(ticked), \(Fmt.diskBytes(size))" }
         /// "Move three folders, 3.4 GB, to the Trash?", or for one row's own button "Move node_modules in billing-api,
         /// 920 MB, to the Trash?"
         /// With `inUse` of the ticked folders in projects in use, it says so: "Move three folders, 3.4 GB, to the Trash?
@@ -1072,20 +1039,9 @@ extension ReadoutRules {
         static let inUseDetail = "It's in use."
         /// On a folder's row, after its kind, when an agent is working or waiting in its project or a dev server runs
         /// from it.
-        static let inUse = "· In use"
+        static let inUse = "in use"
         /// Under the readout while the list is empty (scanning, nothing found, no folders chosen): what Clean-up looks for.
         static let looksFor = "Looks for node_modules, build output and DerivedData."
-        /// In the panel's move bar while rows lie under it: "7 more below".
-        static func moreBelow(_ n: Int) -> String { "\(n) more below" }
-        static func groupTitle(_ g: CleanupInput.Group) -> String {
-            switch g {
-            case .xcode: return "Xcode"
-            case .packages: return "Packages"
-            case .buildOutput: return "Build output"
-            }
-        }
-        static let groupOrder: [CleanupInput.Group] = [.xcode, .packages, .buildOutput]
-
         /// What went wrong in a move, or nil when every folder went to the Trash. `refused` stopped the move: it and the
         /// `notTried` folders after it are still where they were.
         static func failure(failed: [(kind: String, project: String)], refused: (kind: String, project: String)?,
@@ -1108,7 +1064,7 @@ extension ReadoutRules {
     }
 }
 
-// MARK: - The Dashbar window: its sidebar, table and Today column
+// MARK: - The Dashbar window: its sidebar and Overview's rows
 
 extension ReadoutRules {
     enum WindowWords {
@@ -1117,65 +1073,46 @@ extension ReadoutRules {
         static let noneRunning = "None running"
         static let noneMatch = "None match"
         static let planLimits = "Plan limits"
-        static let today = "Today"
         static let usageLink = "Usage ›"
-        static let historyLink = "History ›"
-        static let noAgent = "no agent"
-        /// The Overview table's column titles after "#" and the Workspace column.
-        static let agent = "Agent", forTime = "For", context = "Context", subagents = "Subagents", server = "Server"
-        static let cpu = "CPU", memory = "Memory", energy = "Energy"
-        static let byWorkspace = "Workspaces", byModel = "Models", byAccount = "Accounts"
-        static let whereItWent = "Where it went"
+        /// A workspace with dev servers and no agent.
+        static let serverOnly = "Server only"
     }
 
-    /// The Overview table's Workspace column title, each number with what it counts: "6 workspaces · 7 sessions",
-    /// "1 workspace · 1 session".
-    static func windowTableHeading(workspaces: Int, sessions: Int) -> String {
-        "\(workspaces) \(workspaces == 1 ? "workspace" : "workspaces") · \(sessions) \(sessions == 1 ? "session" : "sessions")"
+    /// A row's second line: the lead session's title, then what must not be cut short (its account, its subagents).
+    static func windowCaption(title: String, subagentsRunning n: Int, account: String?) -> (text: String, tail: String?) {
+        let tail = [account, n > 0 ? "\(n) \(n == 1 ? "subagent" : "subagents")" : nil].compactMap { $0 }
+        return (title, tail.isEmpty ? nil : "· " + tail.joined(separator: " · "))
     }
 
-    /// Which of the window table's optional columns fit: Energy goes first, then CPU, so the Workspace column keeps at
-    /// least `minWorkspace` points. `fixed` is every other column's width with its gap; `cpu` and `energy` theirs.
-    static func windowColumns(content: Double, fixed: Double, cpu: Double, energy: Double,
-                              minWorkspace: Double) -> (cpu: Bool, energy: Bool) {
-        if content - fixed - cpu - energy >= minWorkspace { return (true, true) }
-        if content - fixed - cpu >= minWorkspace { return (true, false) }
-        return (false, false)
+    /// What a row adds while the pointer or the keyboard is on it: "Claude Sonnet · context 6% · CPU 2% · 610 MB". A
+    /// figure Dashbar doesn't have is left out. `what` is the agent, or a server's command; `cpu` is a share (0.02).
+    static func windowRowDetail(what: String?, context: Int?, others: String?, cpu: Double?, memory: UInt64?) -> String {
+        let who = [what?.replacingOccurrences(of: " · ", with: " "), others].compactMap { $0 }.joined(separator: " ")
+        return [who.isEmpty ? nil : who, context.map { "context \($0)%" }, cpu.map { "CPU \(UsageText.percent($0))%" },
+                memory.map { Fmt.bytes($0) }].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// The Agent column's second line: the app the lead agent runs in, or the workspace's other agents ("+ Codex, idle"
-    /// for one, "+ 2 idle" when they share a state, "+ 2 more" otherwise). Each other agent is (tool name, state word).
-    static func windowAgentNote(host: String?, others: [(tool: String, state: String)]) -> String? {
-        guard let first = others.first else { return host }
+    /// A context window that is filling up is said without pointing at the row: amber from 70%, red from 85%.
+    static func windowContextNote(_ fraction: Double?) -> (text: String, tone: UsageRules.LimitTone)? {
+        guard let f = fraction, ContextRing.level(f) != .fine else { return nil }
+        return ("context \(Int((f * 100).rounded()))%", ContextRing.level(f) == .filling ? .attention : .problem)
+    }
+
+    /// The workspace's agents beside the one its row leads with: "+ Codex, idle" for one, "+ 2 idle", or "+ 2 more" when
+    /// their states differ.
+    static func windowOthers(_ others: [(tool: String, state: String)]) -> String? {
+        guard let first = others.first else { return nil }
         if others.count == 1 { return "+ \(first.tool), \(first.state)" }
         if others.allSatisfy({ $0.state == first.state }) { return "+ \(others.count) \(first.state)" }
         return "+ \(others.count) more"
     }
 
-    /// An agent's state in the Agent column's note: "needs you", "working", "idle" (a recent finish is idle there).
+    /// An agent's state in `windowOthers`: "needs you", "working", "idle" (a recent finish is idle there).
     static func agentStateWord(_ s: OverviewInput.AgentState) -> String {
         switch s {
         case .needsYou: return "needs you"
         case .working: return "working"
         case .finished, .idle: return "idle"
-        }
-    }
-
-    /// The Subagents column: "3" with "running", and "+1 done" under it; nil when there are none either way.
-    static func windowSubagents(running: Int, done: Int) -> (value: String, unit: String, note: String?)? {
-        switch (running, done) {
-        case (0, 0): return nil
-        case (0, _): return ("\(done)", "done", nil)
-        default: return ("\(running)", "running", done > 0 ? "+\(done) done" : nil)
-        }
-    }
-
-    /// The Server column: one port to open, "12 ports" for more, or nothing.
-    static func windowServer(ports: [Int]) -> (port: Int?, text: String?) {
-        switch ports.count {
-        case 0: return (nil, nil)
-        case 1: return (ports[0], nil)
-        default: return (nil, "\(ports.count) ports")
         }
     }
 
@@ -1192,54 +1129,5 @@ extension ReadoutRules {
             guard let first = ports.first else { return "" }
             return ":\(first)" + (ports.count > 1 ? " +\(ports.count - 1)" : "")
         }
-    }
-
-    /// A compact runway's reset, for the window's two columns of plan limits: "resets in 2h 11m" within a day,
-    /// "resets Sun 12:31" after (the full "resets 16:43 · in 2h 11m" stays in the panel and on Usage). Empty stays empty
-    /// (the verdict already says when it resets).
-    static func compactReset(_ full: String, resetsAt: Date?, now: Date, format: ReadoutFormat = .current) -> String {
-        guard !full.isEmpty, let resetsAt else { return full }
-        let left = resetsAt.timeIntervalSince(now)
-        if left < 86400 { return "resets in \(Words.minutes(left))" }
-        return "resets \(format.dayAndTime(resetsAt))"
-    }
-
-    /// The window's Overview "Today" column.
-    struct TodayInput {
-        var tokens = 0
-        var sessions = 0
-        /// Nil leaves the line out (cost hidden in Settings).
-        var cost: Double? = nil
-        var subagentShare: Double? = nil
-        var servers = 0
-        var serverMemory: UInt64 = 0
-        /// Nil until the clean-up scan has measured.
-        var rebuildable: UInt64? = nil
-        /// The largest folder, named as the Clean-up tab names it ("Xcode") with its size.
-        var largest: (name: String, size: UInt64)? = nil
-    }
-
-    enum TodayLine: Equatable { case tokens, cost, subagents, servers, rebuildable }
-
-    /// One line each: tokens (with the sessions), the estimated cost, the subagents' share, the dev servers (with their
-    /// memory) and what can be rebuilt (with the largest). A figure not known yet is a dash, never a zero.
-    static func windowToday(_ t: TodayInput) -> [(line: TodayLine, cell: Readout.Cell)] {
-        var out: [(line: TodayLine, cell: Readout.Cell)] = []
-        let (v, u) = Words.splitUnit(Fmt.tokens(t.tokens))
-        out.append((.tokens, Readout.Cell(label: "Tokens", value: v, unit: u,
-                                         note: "\(t.sessions) \(t.sessions == 1 ? "session" : "sessions")")))
-        if let cost = t.cost { out.append((.cost, Readout.Cell(label: UsageRules.costLabel, value: UsageRules.estimate(cost)))) }
-        out.append((.subagents, t.subagentShare.map { Readout.Cell(label: "Subagents' share", value: "\(Int(($0 * 100).rounded()))", unit: "%") }
-                    ?? Readout.Cell(label: "Subagents' share", value: "—")))
-        out.append((.servers, Readout.Cell(label: "Servers ›", value: "\(t.servers)",
-                                          note: t.servers > 0 && t.serverMemory > 0 ? Fmt.bytes(t.serverMemory) : nil)))
-        if let r = t.rebuildable {
-            let (rv, ru) = Fmt.bytesSplit(r)
-            out.append((.rebuildable, Readout.Cell(label: "Rebuildable ›", value: r == 0 ? "0" : rv, unit: r == 0 ? "GB" : ru,
-                                                   note: r == 0 ? nil : t.largest.map { "\($0.name) \(Fmt.diskBytes($0.size))" })))
-        } else {
-            out.append((.rebuildable, Readout.Cell(label: "Rebuildable ›", value: "—")))
-        }
-        return out
     }
 }

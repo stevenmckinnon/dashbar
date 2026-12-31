@@ -21,6 +21,44 @@ import Testing
 
     func order(_ d: [UsageRules.Digest]) -> [UsageRules.Service] { UsageRules.order(d, now: now).map(\.service) }
 
+    @Test func limitLineWords() {
+        let f = ReadoutFormat.current
+        func words(_ l: RateLimit, _ v: RunwayModel.Verdict?) -> String { UsageRules.limitWords(l, verdict: v, now: now).text }
+        func tone(_ l: RateLimit, _ v: RunwayModel.Verdict?) -> UsageRules.LimitTone { UsageRules.limitWords(l, verdict: v, now: now).tone }
+        let five = fiveHour(55), week = weekly(38)
+        #expect(words(five, .onCourse(atReset: 90)) == "resets in 2h 30m" && tone(five, .tooEarly) == .plain)
+        #expect(words(week, .onCourse(atReset: 90)) == "resets \(f.dayAndTime(week.resetsAt!))")
+        let at = now.addingTimeInterval(60)
+        #expect(words(five, .runsOut(at: at, held: false)) == "runs out \(f.time(at))" && tone(five, .runsOut(at: at, held: false)) == .attention)
+        #expect(words(five, .runsOut(at: at, held: true)) == "runs out at the reset")
+        #expect(words(five, .usedUp) == "used up · resets in 2h 30m" && tone(five, .usedUp) == .problem)
+        // No window: the money behind it.
+        let extra = RateLimit(label: "Extra usage", usedPercent: 100, resetsAt: nil, window: nil)
+        #expect(words(extra, nil) == "" && tone(extra, nil) == .problem)
+    }
+
+    /// The same project in two tools is one line; a plan-billed tool adds tokens and never a cost.
+    @Test func toolsAreMerged() {
+        let m = UsageRules.merged([
+            (items: [Ranked(name: "site", value: 5, cost: 1), Ranked(name: "api", value: 9, cost: nil)], priced: true),
+            (items: [Ranked(name: "site", value: 6, cost: 2)], priced: true),
+            (items: [Ranked(name: "site", value: 1, cost: nil), Ranked(name: "notes", value: 2, cost: nil)], priced: false),
+        ])
+        #expect(m == [.init(name: "site", tokens: 12, cost: 3, priced: true), .init(name: "api", tokens: 9, cost: nil, priced: true),
+                      .init(name: "notes", tokens: 2, cost: nil, priced: false)])
+    }
+
+    /// A tool's own list keeps its top four projects; the full list is there to add across tools.
+    @Test func everyProjectIsKeptForMerging() {
+        var book = UsageBook()
+        for i in 1...6 {
+            book.add(TokenTotals(input: i, output: 0, cacheRead: 0, cacheWrite: 0), at: Date(), model: "m\(i)", project: "p\(i)")
+        }
+        let today = book.summary(found: true).period(.today)
+        #expect(today.projects.count == 4 && today.allProjects.map(\.name) == ["p6", "p5", "p4", "p3", "p2", "p1"])
+        #expect(today.models.count == 3 && today.allModels.count == 6)
+    }
+
     @Test func tightestLimitLeads() {
         // Codex's weekly is the tightest limit on the tab, so Codex leads though Claude used far more tokens.
         let claude = digest(.claude, [fiveHour(20), weekly(30)], tokens: 150_000_000)
@@ -133,17 +171,48 @@ import Testing
         #expect(UsageRules.busiestHour([HourPoint(id: at(-2), tokens: 5, messages: 1, isNow: false)], now: clock, calendar: cal) == nil)
     }
 
+    /// The panel's limit lines end in a few words: when it resets, or in its own tone when it runs out or comes back.
+    @Test func shortLimitWords() {
+        let now = Date(timeIntervalSince1970: 1_796_308_320)   // Thu 3 Dec 2026 14:32 UTC
+        let fmt = ReadoutFormat(locale: Locale(identifier: "en_GB"), timeZone: TimeZone(identifier: "UTC")!)
+        func words(_ v: RunwayModel.Verdict?, used: Double = 40, resets: TimeInterval?) -> (String, UsageRules.LimitTone) {
+            let l = RateLimit(label: "5-hour", usedPercent: used, resetsAt: resets.map { now.addingTimeInterval($0) })
+            let w = UsageRules.shortLimitWords(l, verdict: v, now: now, format: fmt)
+            return (w.text, w.tone)
+        }
+        #expect(words(.onCourse(atReset: 80), resets: 131 * 60) == ("2h 11m", .plain))
+        #expect(words(.tooEarly, resets: 3 * 86400) == ("Sun 14:32", .plain))
+        #expect(words(.runsOut(at: now.addingTimeInterval(3600), held: false), resets: 131 * 60) == ("runs out 15:32", .attention))
+        #expect(words(.usedUp, used: 100, resets: 72 * 60) == ("back in 1h 12m", .problem))
+        #expect(words(.usedUp, used: 100, resets: 3 * 86400) == ("back Sun 14:32", .problem))
+        #expect(words(.usedUp, used: 100, resets: nil) == ("used up", .problem))
+        #expect(words(nil, resets: nil) == ("", .plain))
+    }
+
+    /// Every bar in a list starts and ends together: the columns are as wide as the widest line, never narrower than usual.
+    @MainActor @Test func limitColumnsFitTheWidestLine() {
+        typealias C = PanelLimitLine.Columns
+        let short = C.fitting([(.claude, nil, "5-hour", "2h 11m")])
+        #expect(short == C())
+        let long = C.fitting([(.claude, nil, "5-hour", "2h 11m"), (.google, nil, "Claude and GPT · Weekly", "runs out Mon 08:08")])
+        #expect(long.name > short.name && long.words > short.words)
+        #expect(PanelLimitLine.names(.claude, "Work", "5-hour") == ("Claude", "Work · 5-hour"))
+        #expect(PanelLimitLine.names(.google, nil, "Claude and GPT · Weekly") == ("Claude and GPT", "Weekly"))
+        // However long the names, the bar keeps its least width.
+        let worst = C.fitting([(.google, "A very long account name indeed", "Claude and GPT · Weekly", "runs out Mon 08:08")])
+        let P = UI.Instrument.Panel.self
+        #expect(UI.Instrument.contentWidth - P.indent - worst.name - worst.words - P.limitPercent - 3 * UI.Instrument.Step.s8 >= P.limitBarLeast)
+    }
+
     @Test func rangeWords() {
-        #expect(UsageRules.rangeLabel == "Tokens and cost for")
         #expect(UsagePeriod.allCases.map(\.short) == ["Today", "7d", "14d"])
         #expect(UsagePeriod.allCases.map(UsageRules.rangeLead) == ["Today", "Last 7 days", "Last 14 days"])
-        #expect(UsagePeriod.allCases.map(UsageRules.figureCaption) == ["tokens today", "tokens, last 7 days", "tokens, last 14 days"])
+        #expect(UsagePeriod.allCases.map(UsageRules.figureCaption) == ["tokens today", "tokens in 7 days", "tokens in 14 days"])
         #expect(UsagePeriod.allCases.map(\.noUsage) == ["No usage today", "No usage in 7 days", "No usage in 14 days"])
         #expect(UsageRules.chartTitle(.today, sessions24: 6) == "By hour, last 24 hours · 6 sessions")
         #expect(UsageRules.chartTitle(.today, sessions24: 1) == "By hour, last 24 hours · 1 session")
         #expect(UsageRules.chartTitle(.week, sessions24: 6) == "By day, last 7 days")
-        #expect(UsageRules.rowHint(.today, isOpen: false) == "Shows today's models, hours and tokens")
-        #expect(UsageRules.rowHint(.fortnight, isOpen: false) == "Shows the models, days and tokens of the last 14 days")
+        #expect(UsageRules.rowHint(isOpen: false) == "Shows its models and sessions" && UsageRules.rowHint(isOpen: true) == "Hides the details")
         // ← → stop at either end rather than wrapping round.
         #expect(UsageRules.step(.today, by: 1) == .week)
         #expect(UsageRules.step(.fortnight, by: 1) == .fortnight)

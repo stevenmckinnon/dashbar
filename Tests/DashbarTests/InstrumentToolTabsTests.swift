@@ -107,21 +107,16 @@ import Testing
         #expect(W.confirm(count: 3, size: 3_010_000_000) == "Move three folders, 3.0 GB, to the Trash?")
         #expect(W.confirm(count: 1, size: 920_000_000, single: ("node_modules", "billing-api"))
                 == "Move node_modules in billing-api, 920 MB, to the Trash?")
-        #expect(W.moveButton(ticked: 0) == "Move to Trash" && W.moveButton(ticked: 2) == "Move 2 to Trash")
-        #expect(W.selectAll(allTicked: false) == "Select all" && W.selectAll(allTicked: true) == "Select none")
-        #expect(W.groupOrder.map(W.groupTitle) == ["Xcode", "Packages", "Build output"])
-        #expect(W.note == "Moves to the Trash, never deleted for good. Reinstall packages or rebuild to get them back.")
+        #expect(W.moveButton(ticked: 3, size: 3_400_000_000) == "Move 3, 3.4 GB" && W.barNote == "To the Trash, never deleted for good")
+        #expect(W.selectAll(allTicked: false) == "Select all" && W.selectAll(allTicked: true) == "Clear")
         let noFolders = ReadoutRules.cleanup(.init(items: [], noFolders: true), now: now)
         #expect([noFolders.sentence.line1, noFolders.sentence.line2] == ["No folders to scan.", "Add your projects' folders in Settings."])
         #expect(ReadoutRules.noMatch("folders", query: "web") == "No folders match “web”.")
-        // Never a silent zero: while the first scan runs every cell is a dash; "None" once scanned with nothing moved.
+        // Never a silent zero: a dash while the first scan runs.
         let scanning = ReadoutRules.cleanup(.init(scanned: false), now: now)
-        #expect(scanning.figure.value == "—" && scanning.figure.unit == nil)
-        #expect(scanning.cells.map(\.value) == ["—", "—", "—", "—"])
-        #expect(ReadoutRules.cleanup(.init(items: []), now: now).cells[2].value == "None")
-        #expect(ReadoutRules.cleanup(.init(scanned: false, movedToTrash: 920_000_000), now: now).cells[2].value == "920 MB")
+        #expect(scanning.figure.value == "—" && scanning.figure.unit == nil && scanning.figure.detail == nil)
+        #expect(ReadoutRules.cleanup(.init(items: [], movedToTrash: 920_000_000), now: now).figure.detail == "920 MB moved to the Trash")
         #expect(W.looksFor == "Looks for node_modules, build output and DerivedData.")
-        #expect(W.moreBelow(7) == "7 more below")
     }
 
     // MARK: Clean-up: folders of projects in use
@@ -164,26 +159,23 @@ import Testing
         #expect(Cleanup.inUse(items, roots: ["/u", "/", "/u/"], home: "/u").isEmpty)
     }
 
-    @Test func inUseFoldersSortLastAndSelectAllLeavesThemOut() {
+    @Test func selectAllLeavesFoldersInUseOut() {
         let items = [CleanupItem(path: "/p/a/node_modules", kind: "node_modules", project: "a", size: 5),
                      CleanupItem(path: "/p/b/node_modules", kind: "node_modules", project: "b", size: 9),
                      CleanupItem(path: "/p/c/node_modules", kind: "node_modules", project: "c", size: 7),
                      CleanupItem(path: "/p/b/.next", kind: ".next", project: "b", size: 8),
                      CleanupItem(path: "/p/d/.build", kind: ".build", project: "d", size: 1)]
         let inUse: Set<String> = ["/p/b/node_modules", "/p/b/.next"]
-        // Within each group, the safe folders largest first, then those in use.
-        #expect(CleanupTable.shown(items, query: "", inUse: inUse).map(\.path)
-                == ["/p/c/node_modules", "/p/a/node_modules", "/p/b/node_modules", "/p/d/.build", "/p/b/.next"])
         let ids = items.map(\.id)
         // Select all ticks only the folders not in use…
         let all = CleanupTable.toggleAll(ids: ids, inUse: inUse, ticked: [])
         #expect(all == ["/p/a/node_modules", "/p/c/node_modules", "/p/d/.build"])
         #expect(CleanupTable.allTicked(ids: ids, inUse: inUse, ticked: all))
-        // …keeps one ticked by hand, and Select none then clears everything shown.
+        // …keeps one ticked by hand, and Clear then unticks everything shown.
         let byHand = CleanupTable.toggleAll(ids: ids, inUse: inUse, ticked: ["/p/b/.next"])
         #expect(byHand == ["/p/a/node_modules", "/p/c/node_modules", "/p/d/.build", "/p/b/.next"])
         #expect(CleanupTable.toggleAll(ids: ids, inUse: inUse, ticked: byHand).isEmpty)
-        // Every folder in use: nothing for Select all to tick, until one is ticked by hand (then it reads Select none).
+        // Every folder in use: nothing for Select all to tick, until one is ticked by hand (then it reads Clear).
         #expect(!CleanupTable.canSelectAll(ids: ["x"], inUse: ["x"], ticked: []))
         #expect(!CleanupTable.allTicked(ids: ["x"], inUse: ["x"], ticked: []))
         #expect(CleanupTable.allTicked(ids: ["x"], inUse: ["x"], ticked: ["x"]))
@@ -198,54 +190,30 @@ import Testing
         #expect(W.confirm(count: 2, size: 2_090_000_000, inUse: 2) == "Move two folders, 2.1 GB, to the Trash? Both are in use.")
         #expect(W.confirm(count: 3, size: 3_010_000_000, inUse: 3) == "Move three folders, 3.0 GB, to the Trash? All are in use.")
         #expect(W.confirm(count: 1, size: 1_480_000_000, inUse: 1) == "Move one folder, 1.5 GB, to the Trash? It's in use.")
-        #expect(W.inUse == "· In use" && W.inUseDetail == "It's in use.")
-    }
-
-    @Test func hintsShowOnlyKeysThatAct() {
-        func words(_ h: [KeyHint]) -> [String] { h.map { "\($0.key) \($0.word)" } }
-        // Scanning, or nothing to rebuild: no row to select, tick or move.
-        #expect(words(CleanupKeys.hints(scanned: false, total: 0, shown: 0)) == ["1–5 tabs"])
-        #expect(words(CleanupKeys.hints(scanned: true, total: 0, shown: 0)) == ["1–5 tabs"])
-        // The filter hides every folder.
-        #expect(words(CleanupKeys.hints(scanned: true, total: 4, shown: 0)) == ["⌘K filter", "1–5 tabs"])
-        #expect(words(CleanupKeys.hints(scanned: true, total: 4, shown: 2)) == ["↑↓ select", "space tick", "⌫ trash", "⌘K filter"])
-    }
-
-    @Test func rowsUnderTheMoveBarAreCounted() {
-        #expect(CleanupTable.hiddenBelow(rowBottoms: [100, 200, 300, 400], barTop: 250) == 2)
-        #expect(CleanupTable.hiddenBelow(rowBottoms: [100, 250, 250.4], barTop: 250) == 0)
-        #expect(CleanupTable.hiddenBelow(rowBottoms: [100, 900], barTop: nil) == 0)
+        #expect(W.inUse == "in use" && W.inUseDetail == "It's in use.")
     }
 
     @Test func keysTickAndAskAboutAFolderInUseAsAClickDoes() {
-        // The keys act on the rows in the table's order, in-use ones included: space ticks one by hand, ⌫ asks.
+        // The keys act on the rows in the list's order, in-use ones included: space ticks one by hand, ⌫ asks.
         let items = [CleanupItem(path: "/p/b/node_modules", kind: "node_modules", project: "b", size: 9),
                      CleanupItem(path: "/p/a/node_modules", kind: "node_modules", project: "a", size: 5)]
-        let ids = CleanupTable.shown(items, query: "", inUse: ["/p/b/node_modules"]).map(\.id)
-        #expect(ids == ["/p/a/node_modules", "/p/b/node_modules"])
-        #expect(CleanupKeys.action(.down, ids: ids, cursor: "/p/a/node_modules", ticked: 0, asking: false, askingOne: nil,
-                                   textFieldFocused: false) == .select("/p/b/node_modules"))
+        let ids = CleanupTable.shown(items, query: "").map(\.id)
+        #expect(ids == ["/p/b/node_modules", "/p/a/node_modules"])
+        #expect(CleanupKeys.action(.down, ids: ids, cursor: "/p/b/node_modules", ticked: 0, asking: false, askingOne: nil,
+                                   textFieldFocused: false) == .select("/p/a/node_modules"))
         #expect(CleanupKeys.action(.space, ids: ids, cursor: "/p/b/node_modules", ticked: 0, asking: false, askingOne: nil,
                                    textFieldFocused: false) == .toggle("/p/b/node_modules"))
         #expect(CleanupKeys.action(.delete, ids: ids, cursor: "/p/b/node_modules", ticked: 0, asking: false, askingOne: nil,
                                    textFieldFocused: false) == .askOne("/p/b/node_modules"))
     }
 
-    @Test func tableOrderGroupsByKindLargestFirst() {
+    @Test func oneListLargestFirst() {
         let items = [CleanupItem(path: "/p/a/node_modules", kind: "node_modules", project: "a", size: 5),
                      CleanupItem(path: "/p/b/.next", kind: ".next", project: "b", size: 9),
                      CleanupItem(path: "/x/DerivedData", kind: "DerivedData", project: "Xcode", size: 1),
                      CleanupItem(path: "/p/c/node_modules", kind: "node_modules", project: "c", size: 7)]
-        #expect(CleanupTable.shown(items, query: "").map(\.project) == ["Xcode", "c", "a", "b"])
-        #expect(CleanupTable.shown(items, query: "next").map(\.project) == ["b"])
-    }
-
-    @Test func moveBarWordsAndWhenItShows() {
-        #expect(ReadoutRules.CleanupWords.tickedSummary(count: 3, size: 3_200_000_000) == "3 ticked · 3.2 GB")
-        // Pinned under the list only while the table shows folders: not while scanning, with none, or none matching.
-        #expect(CleanupTable.showsMoveBar(scanned: true, shown: 11))
-        #expect(!CleanupTable.showsMoveBar(scanned: false, shown: 0))
-        #expect(!CleanupTable.showsMoveBar(scanned: true, shown: 0))
+        #expect(CleanupTable.shown(items, query: "").map(\.project) == ["b", "c", "a", "Xcode"])
+        #expect(CleanupTable.shown(items, query: "node").map(\.project) == ["c", "a"])
     }
 
     @Test func cleanupKeyRouting() {
@@ -290,6 +258,9 @@ import Testing
         let q = ReadoutRules.serverStopQuestion(command: "node next dev", pid: 4182)
         #expect(q.question == "Stop node next dev?" && q.detail == "pid 4182")
         #expect(OverviewRules.shownPorts(Array(8080...8091)) == ([8080, 8081, 8082], 9))
+        typealias W = ReadoutRules.ServerWords
+        #expect(W.others(1) == "1 other app listening" && W.others(3) == "3 other apps listening")
+        #expect(W.up(now.addingTimeInterval(-52 * 60), now: now) == "up 52m" && W.up(nil, now: now) == nil)
     }
 
     // MARK: System
@@ -319,12 +290,12 @@ import Testing
         let rows = ReadoutRules.systemRows(s, history: h)
         #expect(rows.map(\.title) == ["Memory", "Network", "GPU", "Disk", "Battery"])
         // Every size in gigabytes has one decimal under 100 GB, so sizes side by side are rounded alike.
-        #expect(rows[0].inline == "of 36.0 GB" && rows[0].value == "21.0" && rows[0].unit == "GB" && rows[0].sub == "swap 512 MB")
-        #expect(rows[0].caption == "App 14.0 GB · Wired 4.0 GB · Compressed 3.0 GB")
-        #expect(rows[1].value == "2.4" && rows[1].unit == "MB/s" && rows[1].sub == "down")
+        #expect(rows[0].inline == "of 36.0 GB" && rows[0].value == "21.0" && rows[0].unit == "GB")
+        #expect(rows[0].caption == "App 14.0 GB · Wired 4.0 GB · Compressed 3.0 GB · Swap 512 MB")
+        #expect(rows[1].value == "2.4" && rows[1].unit == "MB/s" && rows[1].inline == "down")
         #expect(rows[1].caption == "Up 180 KB/s · Peak down 3.3 MB/s")
-        #expect(rows[2].inline == "Apple M3 Pro" && rows[2].value == "18" && rows[2].caption == "Average 17% · Peak 25%")
-        #expect(rows[3].inline == "of 994 GB" && rows[3].value == "421" && rows[3].sub == "free" && rows[3].caption == "573 GB used")
+        #expect(rows[2].value == "18" && rows[2].caption == "Average 17% · Peak 25% · Apple M3 Pro")
+        #expect(rows[3].inline == "free of 994 GB" && rows[3].value == "421" && rows[3].caption == "573 GB used")
         #expect(rows[4].value == "82" && rows[4].caption == "5h 20m left at this rate")
 
         var tight = s
@@ -336,6 +307,7 @@ import Testing
         #expect(t[3].tone == .problem && t[4].tone == .problem && t[4].caption == "Estimating…")
         var charging = s
         charging.charging = true; charging.batteryMinutes = 70
-        #expect(ReadoutRules.systemRows(charging, history: h)[4].caption == "Charging · 1h 10m to full")
+        let c = ReadoutRules.systemRows(charging, history: h)[4]
+        #expect(c.caption == "Charging · 1h 10m to full" && c.inline == "charging")
     }
 }

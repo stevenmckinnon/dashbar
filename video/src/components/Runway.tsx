@@ -1,5 +1,5 @@
 // A plan limit's runway, drawn as the app draws it (`Runway` in Sources/Dashbar/Instrument.swift; the site's port is
-// site/src/demos/Instrument.tsx), at scene scale: every length of the app's 20-point drawing times K. The only word is
+// site/src/demos/Instrument.tsx), at scene scale: every length of the app's drawing times K (20 points tall, or `height`). The only word is
 // "100%" at the dotted line's left end, as the app's panel names it (so height reads as the share used, not progress);
 // it is part of the axis, there from the start like the dotted line. The props say how far each part has drawn in, so
 // a scene can animate them one after another.
@@ -29,16 +29,34 @@ export type RunwayProgress = {
 export const K = 4; // scene pixels per app point
 const STROKE = 1.5 * K;
 
-export const Runway = ({ spec, color, width, p }: { spec: RunwaySpec; color: string; width: number; p: RunwayProgress }) => {
+/** A line through the points without corners (monotone cubic, so it never dips between two of them). The app draws many
+ *  more samples than these few; straight lines between them would show as kinks at this size. */
+const smooth = (pts: [number, number][]) => {
+  const n = pts.length;
+  const slope = pts.slice(1).map(([x, y], i) => (y - pts[i][1]) / (x - pts[i][0]));
+  const m = pts.map((_, i) => {
+    if (i === 0) return slope[0];
+    if (i === n - 1) return slope[n - 2];
+    const a = slope[i - 1], b = slope[i];
+    return a * b <= 0 ? 0 : (2 * a * b) / (a + b);
+  });
+  return pts.map(([x, y], i) => {
+    if (i === 0) return `M${x.toFixed(2)} ${y.toFixed(2)}`;
+    const [px, py] = pts[i - 1], d = (x - px) / 3;
+    return `C${(px + d).toFixed(2)} ${(py + m[i - 1] * d).toFixed(2)} ${(x - d).toFixed(2)} ${(y - m[i] * d).toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)}`;
+  }).join(" ");
+};
+
+export const Runway = ({ spec, color, width, height = 20 * K, p }: { spec: RunwaySpec; color: string; width: number; height?: number; p: RunwayProgress }) => {
   const id = useId().replace(/:/g, "");
-  const w = width, h = 20 * K;
+  const w = width, h = height;
   const clamp = (v: number) => Math.min(Math.max(v, 0), 1);
   const x = (v: number) => clamp(v) * w;
   const y = (v: number) => h - K - clamp(v) * (h - 4 * K);
   const top = y(1);
   const used = spec.points[spec.points.length - 1][1];
   const xn = x(spec.now), yn = y(used);
-  const path = spec.points.map(([e, u], i) => `${i ? "L" : "M"}${x(e).toFixed(2)} ${y(u).toFixed(2)}`).join(" ");
+  const path = smooth(spec.points.map(([e, u]) => [x(e), y(u)]));
   const early = spec.runsOutAt !== undefined;
   const xEnd = early ? Math.min(x(spec.runsOutAt!), w - STROKE / 2) : w - STROKE / 2;
   const yEnd = early ? top : y(spec.forecast ?? used);

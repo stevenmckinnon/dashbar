@@ -21,6 +21,10 @@ struct OverviewLimitRow: Identifiable {
     /// "Claude", "Codex": what the readout's cells call it.
     let toolName: String
     let limit: RateLimit?
+    /// "Work", "Personal": the account, when there is more than one.
+    var account: String? {
+        name.hasPrefix(toolName + " · ") ? String(name.dropFirst(toolName.count + 3)) : nil
+    }
     /// The plan history series its readings are kept under, when it has one.
     let series: PlanHistory.Series?
     var note: Note? = nil
@@ -84,115 +88,59 @@ struct OverviewLimitRow: Identifiable {
     static var last: [String: RunwayModel.Verdict] = [:]
 }
 
-/// "Plan limits" with "Usage ›" on the right, then a runway per account. Nothing at all when no tool reports limits.
+/// "Plan limits" with "Usage ›" on the right, then a line per account; a click opens its forecast. Nothing at all when no
+/// tool reports limits.
 struct OverviewPlanLimits: View {
     @EnvironmentObject var store: Store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let openUsage: () -> Void
+    /// The limit whose forecast is open. A render opens one with `DASHBAR_USAGE_LIMIT=claude`.
+    @State private var open: String? = UsagePanel.demoLimit
 
     var body: some View {
         let rows = OverviewLimitRow.rows(store)
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                heading
-                TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                    VStack(alignment: .leading, spacing: T.Runway.spacing) {
+                PanelHeading(title: UsageRules.PageWords.limits) {
+                    QuietLink(title: ReadoutRules.WindowWords.usageLink, help: "Show every limit and your usage (2 or ⌘2)", action: openUsage)
+                }
+                SurfaceClock(by: 30) { ctx in
+                    let lines = rows.map { (row: $0, model: $0.runway(store, now: ctx.date)) }
+                    let columns = PanelLimitLine.Columns.fitting(lines.compactMap { l in
+                        l.row.limit.map { (l.row.tool, l.row.account, PlanStrip.shortLabel($0),
+                                           UsageRules.shortLimitWords($0, verdict: l.model?.verdict, now: ctx.date).text) }
+                    })
+                    VStack(alignment: .leading, spacing: 0) {
                         if let fetched = store.claudePlan?.fetchedAt, let stale = store.claudePlan?.stale,
                            rows.contains(where: \.stale) {
                             Text(RunwayModel.staleLine(asOf: fetched, reason: OverviewRules.staleReason(rateLimited: stale == .rateLimited)))
                                 .font(T.Font.l2).foregroundStyle(T.text2).lineLimit(1)
                                 .help(stale.explanation)
                         }
-                        ForEach(rows) { row in OverviewLimitView(row: row, now: ctx.date) }
+                        ForEach(lines, id: \.row.id) { l in
+                            if let limit = l.row.limit {
+                                PanelLimitLine(tool: l.row.tool, account: l.row.account, label: PlanStrip.shortLabel(limit), limit: limit,
+                                               model: l.model, now: ctx.date, columns: columns, isOpen: open == l.row.id) {
+                                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { open = open == l.row.id ? nil : l.row.id }
+                                }
+                            } else {
+                                OverviewLimitNote(row: l.row).padding(.vertical, T.Step.s6)
+                            }
+                        }
                     }
                 }
-                .padding(.top, T.Step.s2)
             }
-            .padding(.bottom, T.Step.s4)
-            .headingRule()
         }
-    }
-
-    private var heading: some View {
-        HStack(spacing: T.Group.gap) {
-            Text("Plan limits").font(T.Font.l2Bold).foregroundStyle(T.text2)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: T.Step.s8)
-            UsageLink(action: openUsage)
-        }
-        .frame(height: T.Group.height)
     }
 }
 
-/// "Usage ›": opens the Usage tab.
-private struct UsageLink: View {
-    let action: () -> Void
-    @State private var hover = false
-    var body: some View {
-        Button(action: action) {
-            Text("Usage ›").font(T.Font.l2).foregroundStyle(hover ? T.text : T.text2)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .onHover { hover = $0 }
-        .help("Show every limit and your usage (2 or ⌘2)")
-        .accessibilityLabel("Usage")
-        .accessibilityHint("Shows every plan limit and your usage")
-    }
-}
-
-/// One account's runway, or its note. The Dashbar window's Overview draws its runways with it too.
-struct OverviewLimitView: View {
-    @EnvironmentObject var store: Store
+/// An account's limits when there is nothing to draw: a wait, or something to fix. The Dashbar window's Overview draws its
+/// notes with it too.
+struct OverviewLimitNote: View {
     let row: OverviewLimitRow
-    let now: Date
-    /// The window's narrower columns: the reset said shorter (`ReadoutRules.compactReset`).
-    var compact = false
 
     var body: some View {
-        if let limit = row.limit {
-            if let m = row.runway(store, now: now).map({ shortened($0, limit) }) {
-                RunwayBlock(title: RunwayTitle(tool: row.tool, name: row.name, window: PlanStrip.shortLabel(limit),
-                                               usedPercent: Int(max(0, limit.usedPercent).rounded()), tone: tone(m)),
-                            runway: Runway(points: m.points.map { RunwayPoint(elapsed: $0.x, used: $0.y) }, now: m.current.x,
-                                           forecast: m.forecastEnd?.y, color: row.tool.color, state: state(m),
-                                           stale: m.staleSince != nil, dayTicks: m.dayTicks),
-                            verdict: RunwayVerdict(lead: m.verdictLead, rest: m.verdictRest, reset: m.resetText, tone: tone(m)))
-                    .help([limit.label, LimitBar.sourceNote(limit)].compactMap { $0 }.joined(separator: "\n"))
-            } else {
-                // No window or reset to draw against (Claude's extra usage): the figure alone.
-                RunwayTitle(tool: row.tool, name: row.name, window: PlanStrip.shortLabel(limit),
-                            usedPercent: Int(max(0, limit.usedPercent).rounded()))
-                    .accessibilityElement(children: .combine)
-            }
-        } else if let note = row.note {
-            noteView(note)
-        }
-    }
-
-    private func shortened(_ m: RunwayModel, _ limit: RateLimit) -> RunwayModel {
-        guard compact else { return m }
-        var m = m
-        m.resetText = ReadoutRules.compactReset(m.resetText, resetsAt: limit.resetsAt, now: now)
-        return m
-    }
-
-    private func tone(_ m: RunwayModel) -> RunwayTone {
-        if m.staleSince != nil { return .stale }
-        switch m.verdict {
-        case .usedUp: return .bad
-        case .runsOut: return .warn
-        case .onCourse, .tooEarly: return .normal
-        }
-    }
-
-    private func state(_ m: RunwayModel) -> RunwayState {
-        switch m.verdict {
-        case .onCourse: return .onCourse
-        case .tooEarly: return .tooEarly
-        case .usedUp: return .usedUp(since: m.usedUpAt ?? m.current.x)
-        case .runsOut:
-            return .runsOutEarly(at: m.forecastEnd?.x ?? 1)
-        }
+        if let note = row.note { noteView(note) }
     }
 
     /// A note's first sentence, with its full stop.
@@ -212,7 +160,7 @@ struct OverviewLimitView: View {
             case .waiting(let message, let retryAt):
                 // Two lines at most, where the runway would be: what's happening and when it tries again. The rest of
                 // the explanation is in the tooltip.
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                SurfaceClock(by: 1) { ctx in
                     let retry = retryAt.map { $0 > ctx.date ? "Trying again in \(PlanLimitsText.countdown($0.timeIntervalSince(ctx.date)))." : "Trying again…" }
                     Text([Self.firstSentence(message), retry].compactMap { $0 }.joined(separator: " "))
                         .font(T.Font.l2).monospacedDigit().foregroundStyle(T.text2)

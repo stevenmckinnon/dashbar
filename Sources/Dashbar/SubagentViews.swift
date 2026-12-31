@@ -69,7 +69,7 @@ private struct SubagentLine: View {
     let agent: Subagent
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+        SurfaceClock(by: 1) { ctx in
             HStack(spacing: T.Step.s6) {
                 (Text(agent.description).foregroundStyle(T.text) + Text(verbatim: "  " + agent.detail).foregroundStyle(T.text3))
                     .font(T.Font.l2).lineLimit(1).truncationMode(.tail)

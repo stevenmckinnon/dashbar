@@ -83,8 +83,8 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.88em
 .btn.small { min-height: 38px; padding: 0 18px; font-size: var(--step-ui); }
 @media (hover: hover) { .btn:hover { opacity: 0.82; } }
 
-/* ---------- Nav: sticky, the page shows through it; a hairline appears once the page moves ---------- */
-.navbar { position: sticky; top: 0; z-index: 20; background: color-mix(in oklch, var(--ground) 82%, transparent); -webkit-backdrop-filter: saturate(1.4) blur(16px); backdrop-filter: saturate(1.4) blur(16px); border-bottom: 1px solid transparent; transition: border-color 200ms; }
+/* ---------- Nav: sticky, a hint of the page shows through it (94% ground, blurred) so nothing scrolling under it competes with the links; a hairline appears once the page moves ---------- */
+.navbar { position: sticky; top: 0; z-index: 20; background: color-mix(in oklch, var(--ground) 94%, transparent); -webkit-backdrop-filter: saturate(1.4) blur(16px); backdrop-filter: saturate(1.4) blur(16px); border-bottom: 1px solid transparent; transition: border-color 200ms; }
 .navbar[data-scrolled] { border-bottom-color: var(--line); }
 .nav { display: flex; align-items: center; justify-content: space-between; height: 68px; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 1.1875rem; font-weight: 600; letter-spacing: -0.02em; text-decoration: none; }
@@ -139,6 +139,11 @@ section[id], [id="top"] { scroll-margin-top: 88px; }
   .hero-copy { padding-top: 0; }
   .hero h1 { font-size: clamp(2.75rem, 12vw, 4.5rem); }
   .demo { margin-inline: auto; }
+}
+/* Phones: the two install options share one width, so their edges line up. */
+@media (max-width: 600px) {
+  .actions { align-items: stretch; }
+  .brew-cmd { justify-content: space-between; }
 }
 
 /* ---------- Section grammar: the title in the first five columns, the text from column 7 ---------- */

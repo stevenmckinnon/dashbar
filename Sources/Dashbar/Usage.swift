@@ -88,6 +88,10 @@ struct PeriodUsage: Equatable {
     var totals = TokenTotals()
     var models: [Ranked] = []
     var projects: [Ranked] = []
+    /// Every model and project, largest first: `models` and `projects` are only each tool's top few, which can't be
+    /// added across tools without leaving some of a project out.
+    var allModels: [Ranked] = []
+    var allProjects: [Ranked] = []
     /// Estimated cost at API list prices of the tokens whose model has a price.
     var cost: Double = 0
     /// Models (display names) whose tokens have no price, so `cost` leaves them out.
@@ -217,8 +221,10 @@ struct UsageBook: Codable {
                 unpriced.formUnion(d.unpricedByModel.keys)
             }
             usage.unpriced = unpriced.sorted()
-            usage.models = models.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(3).map { Ranked(name: $0.key, value: $0.value, cost: modelCost[$0.key]) }
-            usage.projects = projects.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(4).map { Ranked(name: $0.key, value: $0.value, cost: projectCost[$0.key]) }
+            usage.allModels = models.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { Ranked(name: $0.key, value: $0.value, cost: modelCost[$0.key]) }
+            usage.allProjects = projects.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { Ranked(name: $0.key, value: $0.value, cost: projectCost[$0.key]) }
+            usage.models = Array(usage.allModels.prefix(3))
+            usage.projects = Array(usage.allProjects.prefix(4))
             s.periods.append(usage)
         }
         s.topProjects = t.byProject.sorted { $0.value > $1.value }.prefix(4).map { Ranked(name: $0.key, value: $0.value, cost: t.costByProject[$0.key]) }
