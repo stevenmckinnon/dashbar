@@ -4,6 +4,8 @@
 /* The stage grows to fill its column, but not past about 1.3 times the panel's points: on a one-column page the
    demo would otherwise double in size. */
 .fd.ss-fit { max-width: 600px; }
+/* Stacked under their words (900px and below) the cards start where the words do, not centred in the column. */
+@media (max-width: 900px) { .feature-art .fd.ss-fit { margin-inline: 0 auto; } }
 
 .fd {
   & .ss-stage {
