@@ -46,7 +46,7 @@ extension LiveSession {
     /// "Claude: Fix flaky invoice export test": which agent a row belongs to, for VoiceOver, unless the row already
     /// says it (a Google agent's note, or a title that is the agent's name).
     var spokenTitle: String {
-        agentNote != nil || title == agent.name ? title : "\(agent.name): \(title)"
+        agentNote != nil || !hasOwnTitle ? title : "\(agent.name): \(title)"
     }
 }
 
@@ -215,7 +215,7 @@ struct OverviewWorkspaceRow: View {
         let account = group == .needsYou || group == .working ? nil : s.account
         let all = [account, words.isEmpty ? s.agent.name : words].compactMap { $0 }.joined(separator: " · ")
         // A session with no title of its own is already called "Codex" on the line beside it.
-        return account == nil && all == s.title && (group == .needsYou || group == .working) ? "" : all
+        return account == nil && !s.hasOwnTitle && all == s.agent.name && (group == .needsYou || group == .working) ? "" : all
     }
 
     private func note(_ s: LiveSession?) -> AnyView? {

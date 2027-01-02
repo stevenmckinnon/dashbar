@@ -5,7 +5,7 @@ import Darwin
 
 struct LiveSession: Identifiable, Equatable {
     let id: String
-    let pid: Int32
+    var pid: Int32
     let name: String
     let cwd: String
     let status: String
@@ -22,6 +22,11 @@ struct LiveSession: Identifiable, Equatable {
     var startedAt: Date? = nil
     /// Claude Code, or one of Google's agents (`Google.swift`).
     var agent: SessionAgent = .claude
+    /// "started 14:02", set only while another session of the same tool in the same workspace would read just the same
+    /// (`CodexSessions.tellApart`).
+    var startedLabel: String? = nil
+    /// Which terminal tab shows it isn't known, so a click brings the terminal forward and picks no tab.
+    var tabUnknown = false
 
     var project: String { URL(fileURLWithPath: root).lastPathComponent }
     var isBusy: Bool { status == "busy" }

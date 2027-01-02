@@ -175,6 +175,122 @@ struct CodexSessionsTests {
         #expect(closed.sessions.map(\.id) == ["codex-b"] && closed.sessions.first?.pid == 0)
     }
 
+    // MARK: Two sessions in one folder
+
+    /// An id as Codex makes them: a version 7 UUID, whose first 48 bits are the time in milliseconds.
+    private func id(_ ago: TimeInterval, _ tail: String) -> String {
+        let hex = String(format: "%012llx", UInt64((now.timeIntervalSince1970 - ago) * 1000))
+        return "\(hex.prefix(8))-\(hex.suffix(4))-7ac1-bea4-dd11e11a\(tail)"
+    }
+    private func terminal(_ pid: Int32, _ ago: TimeInterval, _ command: String = "codex") -> CodexSessions.Terminal {
+        .init(pid: pid, started: now.addingTimeInterval(-ago), commandLine: command)
+    }
+
+    @Test func aSessionsIdSaysWhenItWasCreated() {
+        // From a real 0.180.0 session, whose own metadata said 15:33:07.664Z.
+        #expect(CodexSessions.created(id: "01a2d708-7dc9-7ac1-bea4-dd11e11af000").map { Int($0.timeIntervalSince1970) } == 1_798_903_987)
+        #expect(CodexSessions.created(id: "5b1c9a52-3f0e-4d51-9a77-0c2f5d1e8b11") == nil)   // version 4: random
+        #expect(CodexSessions.created(id: "a") == nil)
+    }
+
+    @Test func tabsAreMatchedOnlyWithoutDoubt() {
+        let a = id(899.6, "0001"), b = id(599.6, "0002")
+        let two = [terminal(61, 900), terminal(62, 600)]
+        #expect(CodexSessions.tabs(shown: [b, a], others: [], terminals: two) == [a: 61, b: 62])
+        // A slow first start, then a second terminal before the first had its session: by elimination.
+        let slow = id(892, "0003"), quick = id(889, "0004")
+        #expect(CodexSessions.tabs(shown: [slow, quick], others: [], terminals: [terminal(61, 900), terminal(62, 890)]) == [slow: 61, quick: 62])
+        // Both could be either's.
+        #expect(CodexSessions.tabs(shown: [id(893, "0005"), id(892, "0006")], others: [], terminals: [terminal(61, 900), terminal(62, 895)]) == nil)
+        // `/new` in one of the tabs: that session fits no terminal's start, so nothing is certain, shown or not.
+        let new = id(100, "0007")
+        #expect(CodexSessions.tabs(shown: [b, new], others: [a], terminals: two) == nil)
+        #expect(CodexSessions.tabs(shown: [a, b], others: [new], terminals: two) == nil)
+        // One left behind by a terminal since closed is older than both, and changes nothing.
+        #expect(CodexSessions.tabs(shown: [a, b], others: [id(5000, "0008")], terminals: two) == [a: 61, b: 62])
+        // Resumed by id, it is that terminal's; resumed from the picker, no one can say.
+        let old = id(90_000, "0009")
+        #expect(CodexSessions.tabs(shown: [old, b], others: [], terminals: [terminal(61, 900, "codex resume \(old)"), two[1]]) == [old: 61, b: 62])
+        #expect(CodexSessions.tabs(shown: [old, b], others: [], terminals: [terminal(61, 900, "codex resume"), two[1]]) == nil)
+        // Forking names the session it came from, not its own.
+        #expect(CodexSessions.tabs(shown: [a, b], others: [], terminals: [terminal(61, 900, "codex fork \(old)"), two[1]]) == [a: 61, b: 62])
+        // No start time, no answer.
+        #expect(CodexSessions.tabs(shown: [a, b], others: [], terminals: [.init(pid: 61), .init(pid: 62)]) == nil)
+    }
+
+    /// The case asked about on r/codex: one session under automatic review, the other waiting for you, in one folder.
+    @Test func twoInOneFolderKeepTheirOwnStateNameAndTab() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let account = try account(fx)
+        let shop = real(try fx.dir("shop")), states = try fx.dir("states")
+        let yours = id(899.6, "0001"), auto = id(599.6, "0002")
+        func log(_ id: String, _ reviewer: String) throws -> URL {
+            try JSONSerialization.data(withJSONObject: ["sessionId": id, "cwd": shop, "state": "needsYou",
+                                                        "timestamp": Int(now.timeIntervalSince1970) - 300] as [String: Any])
+                .write(to: states.appendingPathComponent(id + ".json"))
+            return try fx.write(".codex/sessions/rollout-\(id).jsonl", lines: [
+                meta(id, cwd: shop), event("task_started", ago: 400),
+                ["type": "turn_context", "timestamp": stamp(400), "payload": ["approvals_reviewer": reviewer]]])
+        }
+        let a = try log(yours, "user"), b = try log(auto, "auto_review")
+        // The waiting one's log is the older, so the order the two are found in is not the terminals' order.
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-300)], ofItemAtPath: a.path)
+        var daemon = process(a, b, pid: 50)
+        daemon.isDaemon = true
+        func client(_ pid: Int32, _ ago: TimeInterval) -> CodexCollector.Process {
+            .init(pid: pid, openFiles: [], cwd: shop, started: now.addingTimeInterval(-ago), commandLine: "codex")
+        }
+        let collector = CodexCollector(hookDir: states)
+        func read(_ p: [CodexCollector.Process]) -> [LiveSession] { collector.read(accounts: [account], processes: p, now: now).sessions }
+
+        let both = read([daemon, client(61, 900), client(62, 600)])
+        #expect(both.map(\.id) == ["codex-" + yours, "codex-" + auto])
+        #expect(both.map(\.status) == ["waiting", "busy"])
+        #expect(both.map(\.pid) == [61, 62] && !both.contains(where: \.tabUnknown))
+        #expect(both.allSatisfy { $0.title.hasPrefix("Codex, started ") } && both[0].title != both[1].title)
+
+        // The reviewed one finishes: the other still waits, since the same moment, in its own tab.
+        try fx.append(b, lines: [event("task_complete", ago: 5)])
+        let after = read([daemon, client(61, 900), client(62, 600)])
+        #expect(after.map(\.status) == ["waiting", "idle"] && after.map(\.pid) == [61, 62])
+        #expect(after[0].since == both[0].since)
+
+        // Terminals that started at other times can't be told apart: both sessions still show, with no tab picked.
+        let unsure = read([daemon, client(61, 2000), client(62, 1900)])
+        #expect(unsure.count == 2 && unsure.allSatisfy { $0.tabUnknown && $0.pid > 0 })
+        // One terminal needs no telling apart, and a session alone in its folder keeps its plain name.
+        let alone = read([daemon, client(61, 2000)])
+        #expect(alone.count == 1 && alone[0].tabUnknown == false && alone[0].title == "Codex")
+    }
+
+    @Test func codexsHelpersAreNotTerminals() {
+        #expect(CodexSessions.isTerminal(commandLine: "codex", tty: "/dev/ttys003"))
+        #expect(CodexSessions.isTerminal(commandLine: "/opt/homebrew/bin/codex resume", tty: "/dev/ttys003"))
+        #expect(!CodexSessions.isTerminal(commandLine: "/x/bin/codex app-server daemon pid-update-loop", tty: nil))
+        #expect(!CodexSessions.isTerminal(commandLine: "codex app-server", tty: "/dev/ttys003"))
+    }
+
+    @Test func startedLabelsSayOnlyWhatIsNeeded() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let noon = Date(timeIntervalSince1970: 1_798_891_200)   // 2 Jan 2027, 12:00 UTC
+        func session(_ ago: TimeInterval, _ tail: String, name: String = "shop") -> LiveSession {
+            let hex = String(format: "%012llx", UInt64((noon.timeIntervalSince1970 - ago) * 1000))
+            var s = LiveSession(id: "codex-\(hex.prefix(8))-\(hex.suffix(4))-7ac1-bea4-dd11e11a\(tail)", pid: 1, name: name, cwd: "/p/" + name,
+                                status: "idle", since: noon, entrypoint: "cli", root: "/p/" + name)
+            s.agent = .codex
+            return s
+        }
+        func labels(_ s: [LiveSession]) -> [String?] {
+            CodexSessions.tellApart(s, now: noon, calendar: calendar, locale: Locale(identifier: "en_GB")).map(\.startedLabel)
+        }
+        #expect(labels([session(3600, "0001"), session(60, "0002")]) == ["started 11:00", "started 11:59"])
+        #expect(labels([session(50, "0001"), session(20, "0002")]) == ["started 11:59:10", "started 11:59:40"])
+        #expect(labels([session(3600, "0001"), session(60, "0002", name: "docs")]) == [nil, nil])
+        let days = labels([session(86_400, "0001"), session(0, "0002")])
+        #expect(days[0]?.contains("1 Jan") == true && days[0]?.contains("12:00") == true && days[1] == "started 12:00")
+    }
+
     @Test func codexBinariesAreRecognised() {
         #expect(CodexSessions.isCodex(executable: "/opt/homebrew/bin/codex"))
         #expect(CodexSessions.isCodex(executable: "/x/codex-aarch64-apple-darwin"))

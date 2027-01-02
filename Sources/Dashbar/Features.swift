@@ -662,7 +662,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
               claims.shouldPost(NotificationRules.finishedKey(session: s), window: NotificationRules.sessionClaimWindow) else { return }
         let content = UNMutableNotificationContent()
         content.title = s.name
-        content.body = "\(s.agent.name) finished in \(s.project) after \(Fmt.ago(Date().addingTimeInterval(-duration)))"
+        content.body = "\(s.agent.name)\(s.startedLabel.map { " (\($0))" } ?? "") finished in \(s.project) after \(Fmt.ago(Date().addingTimeInterval(-duration)))"
             + (s.account.map { " · \($0)" } ?? "")
         content.sound = .default
         content.userInfo = userInfo(for: s, host: host)
@@ -674,7 +674,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
               claims.shouldPost(NotificationRules.waitingKey(session: s), window: NotificationRules.sessionClaimWindow) else { return }
         let content = UNMutableNotificationContent()
         content.title = s.name
-        content.body = "\(s.waitingSentence) in \(s.project)." + (s.account.map { " (\($0))" } ?? "")
+        content.body = "\(s.waitingSentence) in \(s.project)\(s.startedLabel.map { ", \($0)" } ?? "")." + (s.account.map { " (\($0))" } ?? "")
         content.sound = .default
         content.userInfo = userInfo(for: s)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: s.id + "-waiting-\(Date().timeIntervalSince1970)", content: content, trigger: nil))

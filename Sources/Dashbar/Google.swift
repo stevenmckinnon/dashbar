@@ -114,7 +114,8 @@ extension LiveSession {
     /// their folder, which every row already shows as the workspace or project.
     var hasOwnTitle: Bool { name != project }
     /// What a row calls the session: its own title, or else the agent ("Antigravity CLI"), so the folder isn't repeated.
-    var title: String { hasOwnTitle ? name : agent.name }
+    /// With another like it in the workspace, when it started too: "Codex, started 14:02".
+    var title: String { hasOwnTitle ? name : [agent.name, startedLabel].compactMap { $0 }.joined(separator: ", ") }
     /// Where and what, for a line under `title`: the project, and another agent's name unless `title` already is it.
     var identityParts: [String] {
         [project] + (agent != .claude && hasOwnTitle ? [agent.name] : [])

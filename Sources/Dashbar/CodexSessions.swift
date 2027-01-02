@@ -97,6 +97,82 @@ enum CodexSessions {
         if o.contains("codex desktop") { return "Codex app" }
         return "cli"
     }
+
+    // MARK: Which is which
+
+    /// When a session was created, from its id alone: Codex's ids are version 7 UUIDs, which begin with the time in
+    /// milliseconds. Nil for any other id.
+    static func created(id: String) -> Date? {
+        let hex = id.replacingOccurrences(of: "-", with: "")
+        guard UUID(uuidString: id) != nil, hex.dropFirst(12).first == "7", let ms = UInt64(hex.prefix(12), radix: 16) else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+    }
+
+    /// Two or more sessions in one workspace would all read just "Codex", so each says when it started: "started 14:02",
+    /// with the seconds when two share the minute, and the day when it wasn't today. Never Codex's own thread titles,
+    /// which can be made from a prompt.
+    static func tellApart(_ sessions: [LiveSession], now: Date, calendar: Calendar = .current, locale: Locale = .current) -> [LiveSession] {
+        var out = sessions
+        for (_, group) in Dictionary(grouping: sessions.indices.filter { !sessions[$0].hasOwnTitle }, by: { sessions[$0].root }) where group.count > 1 {
+            func label(_ i: Int, seconds: Bool) -> String? {
+                guard let d = created(id: String(sessions[i].id.dropFirst("codex-".count))) else { return nil }
+                var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).hour().minute()
+                if seconds { style = style.second() }
+                if !calendar.isDate(d, inSameDayAs: now) { style = style.day().month(.abbreviated) }
+                return "started " + d.formatted(style)
+            }
+            let short = group.map { label($0, seconds: false) }
+            for (n, i) in group.enumerated() {
+                out[i].startedLabel = short.filter { $0 == short[n] }.count > 1 ? label(i, seconds: true) : short[n]
+            }
+        }
+        return out
+    }
+
+    /// A terminal running `codex`, as `tabs` weighs it.
+    struct Terminal: Equatable {
+        var pid: Int32
+        var started: Date?
+        var commandLine: String?
+    }
+
+    /// A `codex` someone sees in a terminal. Codex's own helpers run in the same folder with no log open too
+    /// (`codex app-server daemon pid-update-loop`, seen with 0.180.0), and none of them shows a session.
+    static func isTerminal(commandLine: String?, tty: String?) -> Bool {
+        tty != nil && commandLine?.split(separator: " ").dropFirst().first != "app-server"
+    }
+
+    /// How long after a terminal starts it may still be creating its first session: 0.4 seconds as a rule, 8 when it had
+    /// to set up Codex's background process first (measured with 0.180.0, 2 Jan 2027).
+    static let launchWindow: TimeInterval = 10
+
+    /// Which terminal shows each of `shown`, sessions of one folder that all live in Codex's background process, or nil
+    /// when the evidence leaves any doubt. Nothing on disk says it outright, but a terminal creates a session as it
+    /// starts, before anything is typed, and `codex resume <id>` names one. Each session must be left with exactly one
+    /// terminal. One made later (`/new` in some tab) fits none, and then some tab has moved on from the session it
+    /// started with, so none of them is certain. `others` are the folder's sessions that aren't shown.
+    static func tabs(shown: [String], others: [String], terminals: [Terminal]) -> [String: Int32]? {
+        var options: [String: Set<Int32>] = [:]
+        for id in shown + others {
+            options[id] = Set(terminals.filter { t in
+                let words = (t.commandLine ?? "").split(separator: " ")
+                if words.contains("resume") { return words.contains { $0 == id } }
+                guard let started = t.started, let made = created(id: id) else { return false }
+                return (-1...launchWindow).contains(made.timeIntervalSince(started))
+            }.map(\.pid))
+        }
+        // A session left by a tab since closed is older than every terminal here. A newer one that fits none isn't.
+        let first = terminals.compactMap(\.started).min() ?? .distantPast
+        guard !others.contains(where: { options[$0]!.isEmpty && (created(id: $0) ?? .distantFuture) > first }) else { return nil }
+        options = options.filter { !$0.value.isEmpty || shown.contains($0.key) }
+        var out: [String: Int32] = [:]
+        while let (id, pids) = options.first(where: { $0.value.count == 1 }) {
+            out[id] = pids.first!
+            options[id] = nil
+            for k in options.keys { options[k]!.subtract(pids) }
+        }
+        return options.isEmpty ? out : nil
+    }
 }
 
 // MARK: - Following one log
@@ -184,6 +260,9 @@ final class CodexCollector {
         /// Only filled in for the daemon and for a client with no log open, which are paired by folder.
         var cwd: String? = nil
         var isDaemon = false
+        /// For a client with no log open: what tells its session from another's in the same folder (`CodexSessions.tabs`).
+        var started: Date? = nil
+        var commandLine: String? = nil
     }
 
     private var rollouts: [String: CodexRollout] = [:]
@@ -213,8 +292,11 @@ final class CodexCollector {
             guard e.started != nil, e.name.hasPrefix("codex"), let path = snapshot.path(pid),
                   CodexSessions.isCodex(executable: path) else { return nil }
             let files = Proc.openFiles(pid).filter(CodexSessions.isRollout)
-            let isDaemon = snapshot.commandLine(pid)?.contains(" --managed-daemon") ?? false
-            return Process(pid: pid, openFiles: files, cwd: !isDaemon && files.isEmpty ? Proc.cwd(pid) : nil, isDaemon: isDaemon)
+            let commandLine = snapshot.commandLine(pid)
+            let isDaemon = commandLine?.contains(" --managed-daemon") ?? false
+            let isClient = !isDaemon && files.isEmpty && CodexSessions.isTerminal(commandLine: commandLine, tty: TerminalFocus.tty(of: pid))
+            return Process(pid: pid, openFiles: files, cwd: isClient ? Proc.cwd(pid) : nil, isDaemon: isDaemon,
+                           started: e.started, commandLine: isClient ? commandLine : nil)
         }
     }
 
@@ -250,20 +332,25 @@ final class CodexCollector {
         }
         // Terminals attached to a daemon: running `codex` with no log of their own. Each is paired with one session,
         // working ones first, then the most recently written.
-        var terminals = processes.filter { !$0.isDaemon && $0.openFiles.isEmpty }.sorted { $0.pid < $1.pid }
+        var terminals = processes.filter { !$0.isDaemon && $0.openFiles.isEmpty && $0.cwd != nil }.sorted { $0.pid < $1.pid }
         found.sort { a, b in
             let aw = a.turn?.working ?? false, bw = b.turn?.working ?? false
             return aw != bw ? aw : a.modified > b.modified
         }
+        let all = terminals
+        /// Shown sessions of the daemon's that took a terminal, and every one it holds, by folder.
+        var paired: [String: [String]] = [:], held: [String: [String]] = [:]
         for f in found {
             let working = f.turn?.working ?? false
             var pid = f.process.pid
             if f.process.isDaemon {
                 let cwd = Self.realPath(f.meta.cwd)
                 let terminal = terminals.firstIndex { $0.cwd.map(Self.realPath) == cwd }.map { terminals.remove(at: $0).pid }
+                held[cwd, default: []].append(f.meta.id)
                 guard working || terminal != nil else { continue }
                 // 0: no process of its own, so nothing is walked, quit or measured through the shared daemon.
                 pid = terminal ?? 0
+                if terminal != nil { paired[cwd, default: []].append(f.meta.id) }
             }
             let root = f.meta.cwd.isEmpty ? homeDir.path : Fmt.root(fromCwd: f.meta.cwd)
             var s = LiveSession(id: "codex-" + f.meta.id, pid: pid, name: Fmt.project(fromCwd: root), cwd: f.meta.cwd,
@@ -284,6 +371,19 @@ final class CodexCollector {
             out.sessions.append(s)
         }
         rollouts = rollouts.filter { seen.contains($0.key) }
+        // Which sessions show is settled above. With several terminals in one folder, which of them each is in takes
+        // evidence, or a click would bring forward another session's tab.
+        for (cwd, ids) in paired {
+            let here = all.filter { $0.cwd.map(Self.realPath) == cwd }
+            guard here.count > 1 else { continue }
+            let tabs = CodexSessions.tabs(shown: ids, others: (held[cwd] ?? []).filter { !ids.contains($0) },
+                                          terminals: here.map { .init(pid: $0.pid, started: $0.started, commandLine: $0.commandLine) })
+            for i in out.sessions.indices {
+                guard let id = ids.first(where: { "codex-" + $0 == out.sessions[i].id }) else { continue }
+                if let pid = tabs?[id] { out.sessions[i].pid = pid } else { out.sessions[i].tabUnknown = true }
+            }
+        }
+        out.sessions = CodexSessions.tellApart(out.sessions, now: now)
         out.sessions.sort { ($0.urgency, $1.since) < ($1.urgency, $0.since) }
         return out
     }

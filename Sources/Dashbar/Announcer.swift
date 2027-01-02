@@ -12,7 +12,7 @@ enum Announcement {
     static func text(for kind: IslandBanner.Kind, session: LiveSession?, request: PermissionRequest?) -> String? {
         let project = session?.project ?? request?.project ?? ""
         let place = project.isEmpty ? "" : " in \(project)"
-        let account = session?.account.map { " (\($0))" } ?? ""
+        let account = (session?.startedLabel.map { ", \($0)" } ?? "") + (session?.account.map { " (\($0))" } ?? "")
         switch kind {
         case .permission:
             let agent = session?.agent.name ?? "Claude"

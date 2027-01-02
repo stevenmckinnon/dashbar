@@ -225,7 +225,7 @@ struct OverviewPromptBlock: View {
         let ws = URL(fileURLWithPath: prompt.root).lastPathComponent
         switch prompt {
         case .permission(let r, _): return "\(prompt.agent.name) needs permission in \(ws): \(r.action)"
-        case .waiting(let s): return "\(s.waitingSentence) in \(ws). Answer it in the session."
+        case .waiting(let s): return "\(s.waitingSentence) in \(ws)\(s.startedLabel.map { ", \($0)" } ?? ""). Answer it in the session."
         }
     }
 
@@ -235,6 +235,9 @@ struct OverviewPromptBlock: View {
             ToolGlyph(tool: OverviewInputs.tool(prompt.agent))
             Text(OverviewRules.agentLabel(prompt.agent, model: prompt.session.flatMap { store.contexts[$0.id]?.model }))
                 .font(T.Font.l2).foregroundStyle(T.text2).lineLimit(1)
+            if let started = prompt.session?.startedLabel {
+                Text("· " + started).font(T.Font.l2).foregroundStyle(T.text3).lineLimit(1)
+            }
             if let account = prompt.session?.account ?? prompt.request.flatMap(store.accountLabel(for:)) {
                 Text("· " + account).font(T.Font.l2).foregroundStyle(T.text3).lineLimit(1)
             }

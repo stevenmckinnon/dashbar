@@ -318,6 +318,7 @@ struct IslandContent: View {
     private func subtitle(session: LiveSession?, request: PermissionRequest?) -> String {
         var parts: [String] = []
         if let p = session?.project ?? request?.project, !p.isEmpty { parts.append(p) }
+        if let started = session?.startedLabel { parts.append(started) }
         if let s = session, let host = HostApp.info(for: s)?.name { parts.append(host) }
         if let a = session?.account { parts.append(a) }
         return parts.joined(separator: " · ")

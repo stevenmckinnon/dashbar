@@ -132,7 +132,11 @@ images stay clean.
   line only `id`, `cwd`, `originator`, `source` and `parent_thread_id`; from the rest only the type and time of
   `task_started`, `task_complete` and `turn_aborted`, and `approvals_reviewer` from `turn_context`. Never message text. The terminal UI's background daemon
   (`--managed-daemon`) keeps a quit session's file open (seen on 0.163.0), so its session shows only while a turn runs or
-  a `codex` terminal is open in its folder. Approvals and questions aren't logged, so waiting comes from the opt-in hook (`CodexBridge.swift`): Dashbar's
+  a `codex` terminal is open in its folder. With several terminals in one folder, `CodexSessions.tabs` matches each session to
+  its tab from when the terminal started, the creation time in the session's id (a version 7 UUID) and `codex resume <id>` on the
+  command line (compared, never kept); any doubt, such as after `/new`, and a click brings the terminal forward and picks no tab.
+  Sessions that would all read "Codex" in one workspace say when they started, never Codex's thread titles, which can come from
+  a prompt. (Checked live 2 Jan 2027 with 0.180.0, a temp `CODEX_HOME` and a stand-in model.) Approvals and questions aren't logged, so waiting comes from the opt-in hook (`CodexBridge.swift`): Dashbar's
   handlers in `$CODEX_HOME/hooks.json` beside the user's, all `"async": true` (Codex neither waits for them nor acts on
   their output), on `UserPromptSubmit`, `PermissionRequest`, `PostToolUse`, `Stop` and `Interrupt` (never `PreToolUse`: it
   fires with `PermissionRequest` and the two writes could race). Codex asks the user to trust new hooks at startup;
