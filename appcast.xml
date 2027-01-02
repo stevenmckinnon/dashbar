@@ -3,6 +3,19 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.19.2</title>
+            <pubDate>Sat, 02 Jan 2027 12:52:11 +0000</pubDate>
+            <sparkle:version>384</sparkle:version>
+            <sparkle:shortVersionString>0.19.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- Claude Opus 5.6 and Sonnet 5.6 now have their prices, so they count towards the estimated cost. Usage from before this update is priced too: the first time it opens, Dashbar reads the last 30 days of Claude Code's logs again.
+- Gemini 3.8 Flash and 3.6 Flash use Google's new prices from 1 January 2027. Usage from before then keeps the old ones.
+- A Codex session no longer shows as needing you while Codex's automatic review is deciding on an approval. Dashbar can't tell when the review passes an approval on to you, so that session shows as working until you answer it in Codex.
+- Codex can compress the logs of older sessions, which Dashbar can't read yet. If that leaves some of the last 30 days uncounted, Dashbar now says so.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.19.2/Dashbar-0.19.2.dmg" length="13422814" type="application/octet-stream" sparkle:edSignature="YWO58SlcUoxAWqdVPKPwtpFVRasJwLupubKcLiI7SOjtxS2QQGdJ8a+c2QR3/HEou23oHSPG6Cvp0RAEAKmLDQ=="/>
+        </item>
+        <item>
             <title>0.19.1</title>
             <pubDate>Thu, 31 Dec 2026 23:06:59 +0000</pubDate>
             <sparkle:version>382</sparkle:version>
@@ -29,16 +42,6 @@
 - Lighter in the background: a closed panel or window no longer keeps its clocks running, and the menu bar icon sweeps every 15 seconds while agents work instead of every 5.
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.19.0/Dashbar-0.19.0.dmg" length="13410693" type="application/octet-stream" sparkle:edSignature="FQi0DQNyWTj+Wopm0haCQNNjSPuNeocXfBsF8wIbvB1zspaI2dUz+ueEb1y/b5hM0Wt1TDrhMPd+M0BWaGk0Aw=="/>
-        </item>
-        <item>
-            <title>0.18.2</title>
-            <pubDate>Fri, 18 Dec 2026 18:28:20 +0000</pubDate>
-            <sparkle:version>363</sparkle:version>
-            <sparkle:shortVersionString>0.18.2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- Other apps and scripts can now send you to the agent that needs you by opening `dashbar://jump` (in Terminal, `open dashbar://jump`). It does what the jump shortcut does, even if you haven't set one: it brings forward the app of the session that has waited longest for you, or the one that finished last. It only brings an app forward, and never answers a prompt or hands anything back.
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.18.2/Dashbar-0.18.2.dmg" length="13905995" type="application/octet-stream" sparkle:edSignature="un7uBvpxuDznFVl9xeq+bal0n9qiS4LPFCKr2aYzb80J/cENflsnI4jHN3AsTrwWWeDOb33GSMj/Hg6UmdIhCg=="/>
         </item>
     </channel>
 </rss>
