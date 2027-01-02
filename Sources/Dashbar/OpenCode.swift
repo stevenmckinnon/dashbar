@@ -338,7 +338,7 @@ enum OpenCode {
                                 messages: 1)
             guard t.total > 0 else { continue }
             let model = r.model.flatMap { $0.isEmpty ? nil : $0 } ?? "OpenCode"
-            let listed = Pricing.cost(t, model: model, promptTokens: t.input + t.cacheRead + t.cacheWrite)
+            let listed = Pricing.cost(t, model: model, at: r.created, promptTokens: t.input + t.cacheRead + t.cacheWrite)
             let cost: Double?
             switch r.cost {
             case let c? where c > 0 && c.isFinite: cost = c

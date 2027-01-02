@@ -119,6 +119,8 @@ struct UsageSummary: Equatable {
     var history = UsageHistory()
     /// Set when logs exist but none could be read, which usually means the format changed.
     var warning: String?
+    /// Set when the figures read fine but some logs couldn't be: shown beside them, never instead of them.
+    var gap: String?
     /// A scan is still reading (the first, over 30 days of logs): these are the figures so far, not the totals. Only
     /// what is dated on or after `finalSince` is final. Views should treat the summary as still loading.
     var scanning = false
@@ -288,6 +290,9 @@ struct JSONLTail {
     var offsets: [String: UInt64] = [:]
     /// Files that had new lines in the most recent scan.
     private(set) var changed: Set<String> = []
+    /// Compressed logs (`.jsonl.zst`, which Codex can make of finished sessions) in the window at the last full walk that
+    /// were never read while they were plain, so what they hold isn't counted.
+    private(set) var unreadCompressed = 0
     /// Lines skipped for their date in the most recent scan (for the bench and tests).
     private(set) var skippedOld = 0
 
@@ -302,6 +307,8 @@ struct JSONLTail {
 
     var exists: Bool { FileManager.default.fileExists(atPath: root.path) }
 
+    private static let compressedSuffix = ".jsonl.zst"
+
     /// Calls `handle` for each new complete line containing any needle. A partial last line waits for its newline.
     /// Files are read newest first, so the latest figures are complete first, and `afterFile` is called after each file
     /// read, with the offsets of every file read so far already updated (a save from there resumes where it stopped).
@@ -312,15 +319,20 @@ struct JSONLTail {
         let now = Date()
         let cutoff = now.addingTimeInterval(-Double(windowDays) * 86_400)
         var files: [(url: URL, mtime: Date, size: UInt64)] = []
-        for case let url as URL in en where url.pathExtension == "jsonl" {
+        var compressed = Set<String>()   // as the plain paths they stand for
+        for case let url as URL in en where url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(Self.compressedSuffix) {
             if walkRoot == nil { walkRoot = Self.walkRoot(of: url.path, root: root.path, real: realRoot) }
             guard let rv = try? url.resourceValues(forKeys: Set(keys)),
                   let mtime = rv.contentModificationDate, mtime >= cutoff,
                   let size = rv.fileSize.map(UInt64.init) else { continue }
+            if url.pathExtension != "jsonl" { compressed.insert(url.deletingPathExtension().path); continue }
             files.append((url, mtime, size))
         }
         read(files, now: now, handle, afterFile: afterFile)
-        let live = Set(files.map(\.url.path))
+        // A log compressed after it was read keeps its place: what it held is counted, and Codex makes it plain again when
+        // the session resumes, which would otherwise be read from the start and counted twice.
+        let live = Set(files.map(\.url.path)).union(compressed)
+        unreadCompressed = compressed.count { offsets[$0] == nil }
         offsets = offsets.filter { live.contains($0.key) } // forget deleted files and ones that aged out of the window
     }
 
@@ -341,7 +353,10 @@ struct JSONLTail {
             // A fresh URL, so no resource values cached from an earlier read are reused.
             let url = URL(fileURLWithPath: path)
             guard let rv = try? url.resourceValues(forKeys: keys), let mtime = rv.contentModificationDate, mtime >= cutoff,
-                  let size = rv.fileSize.map(UInt64.init) else { offsets[path] = nil; continue }
+                  let size = rv.fileSize.map(UInt64.init) else {
+                if !FileManager.default.fileExists(atPath: path + ".zst") { offsets[path] = nil }   // see `scan`
+                continue
+            }
             files.append((url, mtime, size))
         }
         read(files, now: now, handle, afterFile: nil)
@@ -532,8 +547,9 @@ final class ClaudeUsageScanner {
     static let defaultRoot = homeDir.appendingPathComponent(".claude/projects")
     /// The shape of `State`. Saved progress of another shape is read again from the logs (only Claude Code's: the other
     /// tools keep theirs). 2: replies are de-duplicated across files, so older ledgers, which may hold a reply twice,
-    /// are rebuilt once.
-    static let stateFormat = 2
+    /// are rebuilt once. 3: Opus 5.6 and Sonnet 5.6 have a price; a saved ledger keeps what it couldn't price, so usage
+    /// from before then is read again once.
+    static let stateFormat = 3
 
     /// How often a long scan hands over what it has so far, and saves its progress (settable for tests).
     var progressEvery: TimeInterval = 1
@@ -1173,6 +1189,8 @@ final class CodexUsageScanner {
 
     static let forkCopyGap: TimeInterval = 1
 
+    static let compressedWarning = "Some older Codex sessions may not be counted. Codex has compressed their logs, which Dashbar can't read yet."
+
     /// Codex's token counts: `input_tokens` includes the cached input and any cache writes.
     static func totals(_ value: Any?) -> TokenTotals? {
         guard let u = value as? [String: Any], let input = u["input_tokens"] as? Int, let output = u["output_tokens"] as? Int
@@ -1253,6 +1271,7 @@ final class CodexUsageScanner {
         book.prune()
         var s = book.summary(found: true)
         s.warning = health.warning
+        s.gap = tail.unreadCompressed > 0 ? Self.compressedWarning : nil
         return s
     }
 

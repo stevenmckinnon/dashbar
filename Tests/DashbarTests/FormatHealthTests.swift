@@ -55,6 +55,56 @@ import Testing
         #expect(ClaudeUsageScanner(root: fx.root).scan().warning == nil)
     }
 
+    // MARK: Compressed Codex logs
+
+    private func compress(_ log: URL, age: TimeInterval = 0) throws -> URL {
+        let zst = log.appendingPathExtension("zst")
+        try Data([0x28, 0xB5, 0x2F, 0xFD]).write(to: zst)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-age)], ofItemAtPath: zst.path)
+        if FileManager.default.fileExists(atPath: log.path) { try FileManager.default.removeItem(at: log) }
+        return zst
+    }
+
+    @Test func aCompressedCodexLogThatWasNeverReadRaisesAWarning() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        try fx.write("2026/12/20/rollout-1.jsonl", lines: [Fixture.codexTokens(input: 100, cached: 0, output: 10)])
+        let zst = try compress(fx.root.appendingPathComponent("2026/12/20/rollout-2.jsonl"))
+        let s = CodexUsageScanner(root: fx.root).scan()
+        #expect(s.gap == CodexUsageScanner.compressedWarning && s.warning == nil)   // the figures still show
+        #expect(s.today.output == 10)                     // what can be read still counts
+
+        // One from before the 30 days Dashbar shows leaves nothing out.
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-40 * 86_400)], ofItemAtPath: zst.path)
+        #expect(CodexUsageScanner(root: fx.root).scan().gap == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func aCodexLogCompressedAfterItWasReadStaysCountedOnce(byEvent: Bool) throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let lines = [Fixture.codexTokens(input: 100, cached: 0, output: 10)]
+        let log = try fx.write("2026/12/20/rollout-1.jsonl", lines: lines)
+        let scanner = CodexUsageScanner(root: fx.root)
+        let only: Set<String>? = byEvent ? [log.path] : nil
+        #expect(scanner.scan().today.output == 10)
+
+        let zst = try compress(log)
+        let compressed = scanner.scan(only: only)
+        #expect(compressed.gap == nil && compressed.today.output == 10)
+
+        // Resumed: Codex makes the log plain again and adds to it.
+        try FileManager.default.removeItem(at: zst)
+        try fx.write("2026/12/20/rollout-1.jsonl", lines: lines + [Fixture.codexTokens(input: 150, cached: 0, output: 17)])
+        #expect(scanner.scan(only: only).today.output == 17)
+    }
+
+    @MainActor @Test func compressedLogsNeverHideAFormatThatStoppedReading() {
+        let store = Store(demo: true)
+        store.codex.gap = CodexUsageScanner.compressedWarning
+        #expect(store.formatWarning == CodexUsageScanner.compressedWarning)
+        store.sessionsWarning = ClaudeSessions.formatWarning
+        #expect(store.formatWarning == ClaudeSessions.formatWarning)
+    }
+
     @Test func codexSpacedJSONIsRead() throws {
         let fx = try Fixture(); defer { fx.remove() }
         let url = fx.root.appendingPathComponent("2026/11/06/rollout-1.jsonl")

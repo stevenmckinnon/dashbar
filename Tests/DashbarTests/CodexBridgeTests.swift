@@ -323,4 +323,48 @@ import Testing
         try fx.append(log, lines: [["type": "event_msg", "timestamp": f.string(from: now), "payload": ["type": "turn_aborted"]]])
         #expect(read().map { !$0.isBusy && !$0.isWaiting } == true)
     }
+
+    /// Under automatic review the hook fires before the reviewer decides, so its state says nothing about you.
+    @Test func aPromptCodexReviewsItselfIsNotWaitingForYou() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let home = try fx.dir(".codex")
+        let account = ResolvedAccount(kind: .codex, path: home.path, label: "Default", isDefault: true)
+        let states = try fx.dir("states")
+        let now = Date()
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        func started(_ ago: TimeInterval) -> [String: Any] {
+            ["type": "event_msg", "timestamp": f.string(from: now.addingTimeInterval(-ago)), "payload": ["type": "task_started"]]
+        }
+        func context(_ reviewer: String?) -> [String: Any] {
+            var payload: [String: Any] = ["cwd": "/Users/x/dev/shop", "model": "gpt-6.1-sol", "approval_policy": "on-request"]
+            payload["approvals_reviewer"] = reviewer
+            return ["type": "turn_context", "timestamp": f.string(from: now), "payload": payload]
+        }
+        let log = try fx.write(".codex/sessions/rollout-a.jsonl", lines: [
+            ["type": "session_meta", "payload": ["id": "019a-abc", "cwd": "/Users/x/dev/shop", "originator": "codex-tui"]],
+            started(30), context("auto_review"),
+        ])
+        let o: [String: Any] = ["sessionId": "019a-abc", "cwd": "/Users/x/dev/shop", "state": "needsYou",
+                                "timestamp": Int(now.addingTimeInterval(-5).timeIntervalSince1970)]
+        try JSONSerialization.data(withJSONObject: o).write(to: states.appendingPathComponent("019a-abc.json"))
+        let real = realpath(log.path, nil).map { p -> String in defer { free(p) }; return String(cString: p) } ?? log.path
+        let collector = CodexCollector(hookDir: states)
+        func read(_ c: CodexCollector) -> LiveSession? {
+            c.read(accounts: [account], processes: [.init(pid: 10, openFiles: [real])], now: now).sessions.first
+        }
+        #expect(read(collector)?.isBusy == true)
+
+        // The setting is each turn's own: the next is yours to answer, the one after is reviewed again (by its older name),
+        // and a log that names no reviewer is yours. Followed as it grows, or read fresh, the answer is the same.
+        for (reviewer, waits) in [("user", true), ("guardian_subagent", false), (nil, true)] as [(String?, Bool)] {
+            try fx.append(log, lines: [started(20), context(reviewer)])
+            #expect(read(collector)?.isWaiting == waits)
+            #expect(read(CodexCollector(hookDir: states))?.isWaiting == waits)
+        }
+
+        // Words in a message are not the setting.
+        try fx.append(log, lines: [["type": "response_item", "payload": ["text": "\"turn_context\" approvals_reviewer auto_review"]]])
+        #expect(read(collector)?.isWaiting == true)
+    }
 }

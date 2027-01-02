@@ -241,6 +241,7 @@ extension Diagnostics {
         add(.claude, store.sessionsWarning)
         add(.claude, store.subagentsWarning)
         add(.codex, store.codex.warning)
+        add(.codex, store.codex.gap)
         add(.codex, store.codexSessionsWarning)
         add(.geminiCLI, store.google.warning)
         add(store.googleWarning == AntigravityApp.formatWarning ? .antigravity : .geminiCLI, store.googleWarning)

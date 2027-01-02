@@ -13,6 +13,7 @@ import Foundation
 ///   price after its promotion.
 /// - Google: https://ai.google.dev/gemini-api/docs/pricing (Standard, paid tier; text prices), now at
 ///   https://aistudio.google.com/docs/pricing. Re-read on 15 December 2026 for Gemini 4's price after its promotion.
+/// Re-read on 2 January 2027: Anthropic for Opus 5.6 and Sonnet 5.6, Google for Gemini 3.8 and 3.6 Flash from 1 January.
 enum Pricing {
     static let asOf = "14 Nov 2026"
 
@@ -55,6 +56,7 @@ enum Pricing {
         "claude-mythos-5-1": claude(10, 50, 12.50, 20, 0.25),
         "claude-fable-5": claude(10, 50, 12.50, 20, 1),
         "claude-mythos-5": claude(10, 50, 12.50, 20, 1),
+        "claude-opus-5-6": claude(4, 20, 5, 8, 0.20, fast: 2),          // fast mode $8 / $40
         "claude-opus-5-5": claude(4, 20, 5, 8, 0.20, fast: 2),          // fast mode $8 / $40
         "claude-opus-5": claude(5, 25, 6.25, 10, 0.50, fast: 2),        // fast mode $10 / $50
         "claude-opus-4-8": claude(5, 25, 6.25, 10, 0.50, fast: 2),
@@ -63,6 +65,7 @@ enum Pricing {
         "claude-opus-4-5": claude(5, 25, 6.25, 10, 0.50),
         "claude-opus-4-1": claude(15, 75, 18.75, 30, 1.50),
         "claude-opus-4": claude(15, 75, 18.75, 30, 1.50),
+        "claude-sonnet-5-6": claude(2, 10, 2.50, 4, 0.10),
         "claude-sonnet-5-5": claude(2, 10, 2.50, 4, 0.10),
         "claude-sonnet-5": claude(2, 10, 2.50, 4, 0.20),
         "claude-sonnet-4-6": claude(3, 15, 3.75, 6, 0.30),
@@ -132,8 +135,8 @@ enum Pricing {
         "gemini-4-carbon": gemini(4, 20, 0.20),
         "gemini-4-argon": gemini(4, 20, 0.20),             // retired 15 Dec 2026: requests go to Carbon, at its price
         "gemini-4-hydrogen": gemini(1.50, 7.50, 0.075),
-        "gemini-3.8-flash": gemini(0.75, 3.75, 0.075),     // until 31 Dec 2026, then $1.50 / $7.50 / $0.15
-        "gemini-3.6-flash": gemini(0.75, 3.75, 0.075),     // until 31 Dec 2026, then $1.50 / $7.50 / $0.15
+        "gemini-3.8-flash": gemini(1.50, 7.50, 0.15),      // half that until 31 Dec 2026: `googleIn2026`
+        "gemini-3.6-flash": gemini(1.50, 7.50, 0.15),      // half that until 31 Dec 2026: `googleIn2026`
         "gemini-3.5-flash-lite": gemini(0.30, 2.50, 0.03),
         "gemini-3.1-pro-preview": gemini(2, 12, 0.20, long: (4, 18, 0.40)),
         "gemini-3.1-flash-lite": gemini(0.25, 1.50, 0.025),
@@ -142,6 +145,13 @@ enum Pricing {
         "gemini-2.5-flash": gemini(0.30, 2.50, 0.03),
         "gemini-2.5-flash-lite": gemini(0.10, 0.40, 0.01),
     ]
+
+    /// Prices that ended with 2026, for usage from before then. Google gives the day, not a time zone: UTC is used.
+    private static let googleIn2026: [String: ModelPrice] = [
+        "gemini-3.8-flash": gemini(0.75, 3.75, 0.075),
+        "gemini-3.6-flash": gemini(0.75, 3.75, 0.075),
+    ]
+    private static let start2027 = Date(timeIntervalSince1970: 1_798_761_600)
 
     /// Reduces a logged model id to its table key: lower case, no provider prefix ("us.anthropic.", "openai/"),
     /// no "[1m]"-style tag, no date or Bedrock version suffix. Matching is exact after this, so
@@ -161,8 +171,10 @@ enum Pricing {
         return s
     }
 
-    static func price(for model: String) -> ModelPrice? {
+    /// The price on `date`; nil is today's.
+    static func price(for model: String, at date: Date? = nil) -> ModelPrice? {
         let key = normalize(model)
+        if let date, date < start2027, let old = googleIn2026[key] { return old }
         return anthropic[key] ?? openAI[key] ?? google[key]
     }
 
@@ -178,13 +190,14 @@ enum Pricing {
     }
 
     /// Cost in US dollars of `t` on `model`, or nil when the model has no known price.
+    /// - date: when the tokens were used, for a model whose price has changed. Nil prices at today's.
     /// - promptTokens: the whole request's prompt, to pick a long-context tier (Claude: input + cache reads + cache
     ///   writes; Codex: input including cached). Nil prices at the standard tier.
     /// - oneHourShare: the part of the cache writes that used the 1-hour cache (0...1).
     /// - ultrafast: OpenAI's Ultrafast tier; nil for a model with no Ultrafast price, rather than a Standard guess.
-    static func cost(_ t: TokenTotals, model: String, promptTokens: Int? = nil, oneHourShare: Double = 0,
+    static func cost(_ t: TokenTotals, model: String, at date: Date? = nil, promptTokens: Int? = nil, oneHourShare: Double = 0,
                      fast: Bool = false, ultrafast: Bool = false, usOnly: Bool = false) -> Double? {
-        guard let price = price(for: model) else { return nil }
+        guard let price = price(for: model, at: date) else { return nil }
         if ultrafast && price.ultrafastMultiplier == nil { return nil }
         let r = price.rates(promptTokens: promptTokens)
         let share = min(1, max(0, oneHourShare))

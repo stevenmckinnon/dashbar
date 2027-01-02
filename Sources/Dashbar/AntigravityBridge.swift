@@ -536,7 +536,7 @@ final class AntigravityUsageTracker {
             let model = s.model ?? "Antigravity"
             var cost: Double?
             if let now = s.costUSD { cost = max(0, now - (old.cost ?? 0)) }
-            else { cost = Pricing.cost(delta, model: Pricing.normalize(displayName: model)) }
+            else { cost = Pricing.cost(delta, model: Pricing.normalize(displayName: model), at: s.writtenAt) }
             book.add(delta, at: s.writtenAt, model: model, project: Fmt.project(fromCwd: s.folder.isEmpty ? homeDir.path : s.folder),
                      session: s.id, cost: cost)
             last[s.id] = snapshot

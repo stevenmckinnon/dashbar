@@ -101,7 +101,7 @@ final class GeminiUsageScanner {
         seen[file, default: [:]][id] = totals.fieldMax(old)
         guard delta.total > 0 else { return }
         let model = obj["model"] as? String ?? "gemini"
-        let cost = Pricing.cost(delta, model: model, promptTokens: input + tool)
+        let cost = Pricing.cost(delta, model: model, at: date, promptTokens: input + tool)
         book.add(delta, at: date, model: model, project: project(ofFile: file), session: file, cost: cost)
     }
 

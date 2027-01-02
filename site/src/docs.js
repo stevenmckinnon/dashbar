@@ -160,7 +160,7 @@ export const DOCS = {
       parent: "integrations",
       heading: "Codex",
       blocks: [
-        { text: "Dashbar shows Codex’s sessions as working or idle, and its usage and plan limits, without any setup. Codex doesn’t log when it’s waiting for your approval, so to see that, **Add to Codex** adds a hook, using Codex’s own hooks. Codex asks you to trust it the next time it starts. It works with Codex in the terminal; the ChatGPT app’s Codex doesn’t load it yet, so its sessions show working or idle only." },
+        { text: "Dashbar shows Codex’s sessions as working or idle, and its usage and plan limits, without any setup. Codex doesn’t log when it’s waiting for your approval, so to see that, **Add to Codex** adds a hook, using Codex’s own hooks. Codex asks you to trust it the next time it starts. It works with Codex in the terminal; the ChatGPT app’s Codex doesn’t load it yet, so its sessions show working or idle only. While Codex’s automatic review answers approvals, a session stays working, even if the review passes one on to you." },
         { facts: [
           ["Adds", "Dashbar’s entries to `~/.codex/hooks.json` (`$CODEX_HOME/hooks.json` if set), beside any hooks of yours. A copy of the file from before is kept in `~/Library/Application Support/Dashbar/Backups`."],
           ["Saves", "Only each session’s id, folder, state and time, to `~/Library/Caches/Dashbar/codex-sessions/`. Never prompts, commands or output."],

@@ -328,8 +328,8 @@ import SQLite3
         #expect(t.input == 620 && t.cacheRead == 400 && t.output == 80 && t.messages == 1)
         #expect(s.period(.today).projects.first?.name == "site")
         #expect(s.period(.today).models.first?.name == "gemini-3.8-flash")
-        // 620 × $0.75 + 80 × $3.75 + 400 × $0.075 per million
-        #expect(abs(s.period(.today).cost - (620 * 0.75 + 80 * 3.75 + 400 * 0.075) / 1_000_000) < 1e-12)
+        // 620 × $1.50 + 80 × $7.50 + 400 × $0.15 per million
+        #expect(abs(s.period(.today).cost - (620 * 1.50 + 80 * 7.50 + 400 * 0.15) / 1_000_000) < 1e-12)
 
         // The same message written again with the same counts, and again with more: only the growth is added.
         try fx.append(file, lines: [gemini("m1", tokens: ["input": 1000, "output": 50, "cached": 400, "thoughts": 30, "tool": 20]),
@@ -468,7 +468,14 @@ import SQLite3
 @Suite struct GooglePricingTests {
     @Test func geminiModelsHavePricesAndLongPromptsPayMore() throws {
         let t = TokenTotals(input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000)
-        #expect(Pricing.cost(t, model: "gemini-3.8-flash") == 0.75 + 3.75 + 0.075)
+        #expect(Pricing.cost(t, model: "gemini-3.8-flash") == 1.50 + 7.50 + 0.15)
+        // Its 2026 price still holds for usage from 2026, up to the last second.
+        let newYear = try #require(Date.fromISO("2027-01-01T00:00:00Z"))
+        for model in ["gemini-3.8-flash", "gemini-3.6-flash"] {
+            #expect(Pricing.cost(t, model: model, at: newYear.addingTimeInterval(-1)) == 0.75 + 3.75 + 0.075)
+            #expect(Pricing.cost(t, model: model, at: newYear) == 1.50 + 7.50 + 0.15)
+        }
+        #expect(Pricing.cost(t, model: "gemini-2.5-flash", at: newYear.addingTimeInterval(-1)) == Pricing.cost(t, model: "gemini-2.5-flash"))
         #expect(Pricing.cost(t, model: "models/gemini-2.5-pro", promptTokens: 100_000) == 1.25 + 10 + 0.125)
         #expect(Pricing.cost(t, model: "gemini-2.5-pro", promptTokens: 300_000) == 2.50 + 15 + 0.25)
         #expect(Pricing.cost(t, model: "gemini-9-unknown") == nil)

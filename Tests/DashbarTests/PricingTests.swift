@@ -32,6 +32,40 @@ import Testing
         #expect(Pricing.price(for: "claude-sonnet-5-5")?.rates.cacheRead == 0.10)
     }
 
+    @Test func opusAndSonnet56HaveTheirPrices() {
+        let t = TokenTotals(input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000, cacheWrite: 1_000_000)
+        #expect(close(Pricing.cost(t, model: "claude-opus-5-6"), 4 + 20 + 0.20 + 5))
+        #expect(close(Pricing.cost(t, model: "claude-opus-5-6[1m]", oneHourShare: 1, fast: true), 2 * (4 + 20 + 0.20 + 8)))
+        #expect(close(Pricing.cost(t, model: "claude-sonnet-5-6"), 2 + 10 + 0.10 + 2.50))
+        #expect(close(Pricing.cost(t, model: "claude-sonnet-5-6", oneHourShare: 1), 2 + 10 + 0.10 + 4))
+    }
+
+    @Test func aLedgerSavedBeforeAModelHadAPriceIsReadAgain() throws {
+        let fx = try Fixture(); defer { fx.remove() }
+        let logs = try fx.dir("logs")
+        try fx.write("logs/-p/s.jsonl", lines: [Fixture.claude(id: "a", model: "claude-opus-5-6", input: 1_000_000)])
+        let cache = fx.root.appendingPathComponent("cache.json")
+        let first = ClaudeUsageScanner(root: logs, cache: cache)
+        _ = first.scan(); first.save()
+        // As 0.19.1 left it: the older format, with the tokens counted and no price for them.
+        var saved = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: cache)) as? [String: Any])
+        var state = try #require(saved["state"] as? [String: Any])
+        var book = try #require(state["book"] as? [String: Any])
+        var days = try #require(book["days"] as? [String: [String: Any]])
+        for key in days.keys {
+            days[key]?["costByModel"] = [String: Double]()
+            days[key]?["costByProject"] = [String: Double]()
+            days[key]?["unpricedByModel"] = ["Opus 5.6": 1_000_000]
+        }
+        book["days"] = days; state["book"] = book; state["format"] = 2; saved["state"] = state
+        try JSONSerialization.data(withJSONObject: saved).write(to: cache)
+
+        let today = ClaudeUsageScanner(root: logs, cache: cache).scan().period(.today)
+        #expect(today.unpriced.isEmpty)
+        #expect(close(today.models.first?.cost, 4))
+        #expect(today.totals.input == 1_000_000)
+    }
+
     @Test func unknownModelHasNoEstimateRatherThanZero() {
         let t = TokenTotals(input: 1_000_000, output: 1_000_000)
         #expect(Pricing.cost(t, model: "codex") == nil)

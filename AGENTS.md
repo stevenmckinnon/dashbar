@@ -130,7 +130,7 @@ images stay clean.
 - Codex's live sessions (`CodexSessions.swift`): live means a `codex` process holds the rollout file open (listed with
   libproc; never open or lock Codex's `thread-writer-locks`, which could make Codex refuse its own write). From the first
   line only `id`, `cwd`, `originator`, `source` and `parent_thread_id`; from the rest only the type and time of
-  `task_started`, `task_complete` and `turn_aborted`. Never message text. The terminal UI's background daemon
+  `task_started`, `task_complete` and `turn_aborted`, and `approvals_reviewer` from `turn_context`. Never message text. The terminal UI's background daemon
   (`--managed-daemon`) keeps a quit session's file open (seen on 0.163.0), so its session shows only while a turn runs or
   a `codex` terminal is open in its folder. Approvals and questions aren't logged, so waiting comes from the opt-in hook (`CodexBridge.swift`): Dashbar's
   handlers in `$CODEX_HOME/hooks.json` beside the user's, all `"async": true` (Codex neither waits for them nor acts on
@@ -139,8 +139,10 @@ images stay clean.
   Dashbar never writes `hooks.state`. Add backs up the file and re-reads it before writing; an unreadable file is left
   alone; Remove takes out only handlers running its script. The script writes exactly `sessionId`, `cwd`, `state` and
   `timestamp` to `~/Library/Caches/Dashbar/codex-sessions/`. A `needsYou` counts only while the log's turn runs and
-  was written during it. Not checked: automatic review (`approvals_reviewer = "auto_review"`), where the hook fires
-  before the reviewer decides, and the ChatGPT app's Codex (0.171 alpha), which doesn't load `hooks.json` at all: its Hooks page showed none.
+  was written during it, and never while the turn's `approvals_reviewer` is `auto_review`: the hook fires before the reviewer
+  decides, so it can't tell who is asked (read in 0.180.0's source, not seen live; an approval passed on to the user then reads
+  as working). Codex can compress finished logs to `.jsonl.zst` (off by default in 0.180.0): Dashbar can't read those, and warns
+  when one in the last 30 days was never counted. Not checked: the ChatGPT app's Codex (0.171 alpha), which doesn't load `hooks.json` at all: its Hooks page showed none.
   Checked 27 Nov 2026 with Codex 0.163.0, a temp `CODEX_HOME` and a local stand-in model server; never test against the
   real `~/.codex`.
 - OpenCode (`OpenCode.swift`, `OpenCodeBridge.swift`; write the name "OpenCode" in anything people read, as opencode.ai/brand asks, and `opencode` only for the command, paths, the status file's tool id and identifiers): its database (`~/.local/share/opencode/opencode.db`, `$XDG_DATA_HOME`

@@ -19,7 +19,8 @@ import Darwin
 ///   waiting for you reads as working.
 ///
 /// Read, and kept: from the first line (`session_meta`) only `id`, `cwd`, `originator`, `source` and `parent_thread_id`;
-/// from the rest, only the `type` and `timestamp` of turn events. Never message text, prompts or tool input or output.
+/// from the rest, only the `type` and `timestamp` of turn events, and from `turn_context` only `approvals_reviewer` (who
+/// answers approvals: you, or Codex's automatic review; checked in 0.180.0's source, 2 Jan 2027). Never message text, prompts or tool input or output.
 enum CodexSessions {
     static let formatWarning = "Couldn't read Codex's live sessions. Its session log format may have changed, so check for a Dashbar update."
 
@@ -77,6 +78,18 @@ enum CodexSessions {
         return Turn(working: starts.contains(type), at: (o["timestamp"] as? String).flatMap(Date.fromISO))
     }
 
+    private static let context = Data("\"turn_context\"".utf8)
+
+    /// Whether a `turn_context` line gives the turn's approvals to Codex's automatic review; nil for any other line. One
+    /// naming no reviewer (before automatic review) leaves them to you.
+    static func autoReview(line: Data) -> Bool? {
+        guard line.range(of: context) != nil,
+              let o = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              o["type"] as? String == "turn_context" else { return nil }
+        let reviewer = (o["payload"] as? [String: Any])?["approvals_reviewer"] as? String
+        return reviewer == "auto_review" || reviewer == "guardian_subagent"   // its older name
+    }
+
     /// Where a session was started from, as `LiveSession.entrypoint`.
     static func entrypoint(originator: String) -> String {
         let o = originator.lowercased()
@@ -92,6 +105,8 @@ enum CodexSessions {
 struct CodexRollout {
     private(set) var meta: CodexSessions.Meta?
     private(set) var turn: CodexSessions.Turn?
+    /// Codex's automatic review answers the latest turn's approvals, not you.
+    private(set) var autoReview = false
     /// The first line is complete and isn't metadata Dashbar understands.
     private(set) var unreadable = false
     /// The whole log has been read, it reports tokens (so turns have run), and none of its turns could be found.
@@ -115,6 +130,7 @@ struct CodexRollout {
         } else {
             // First sight (or the file was replaced): look back from the end until a turn boundary turns up.
             turn = nil
+            autoReview = false
             for window in Self.lookBack {
                 let start = size > window ? size - window : 0
                 read(h, from: start, to: size, skipFirst: start > 0)
@@ -152,6 +168,7 @@ struct CodexRollout {
         let tokens = Data("\"token_count\"".utf8)
         for line in lines {
             if let t = CodexSessions.turn(line: line) { turn = t }
+            else if let auto = CodexSessions.autoReview(line: line) { autoReview = auto }
             else if turn == nil, !sawTokens, line.range(of: tokens) != nil { sawTokens = true }
         }
     }
@@ -178,6 +195,7 @@ final class CodexCollector {
     private struct Found {
         var meta: CodexSessions.Meta
         var turn: CodexSessions.Turn?
+        var autoReview: Bool
         var modified: Date
         var account: ResolvedAccount
         var process: Process
@@ -227,7 +245,7 @@ final class CodexCollector {
                 if rollout.unreadable || rollout.missingTurns { out.warning = CodexSessions.formatWarning }
                 guard let meta = rollout.meta, !meta.isSubagent, ids.insert(meta.id).inserted else { continue }
                 let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date ?? now
-                found.append(Found(meta: meta, turn: rollout.turn, modified: modified, account: account, process: process))
+                found.append(Found(meta: meta, turn: rollout.turn, autoReview: rollout.autoReview, modified: modified, account: account, process: process))
             }
         }
         // Terminals attached to a daemon: running `codex` with no log of their own. Each is paired with one session,
@@ -253,8 +271,10 @@ final class CodexCollector {
                                 entrypoint: CodexSessions.entrypoint(originator: f.meta.originator), root: root)
             s.agent = .codex
             s.account = accounts.count > 1 ? f.account.label : nil
-            // The hook saw an approval prompt during this turn, with nothing since: Codex is waiting for you.
-            if working, let h = hooked[f.meta.id], h.state == "needsYou",
+            // The hook saw an approval prompt during this turn, with nothing since: Codex is waiting for you. Under
+            // automatic review the hook fires just the same, before the reviewer decides, so there it says nothing about
+            // you (and an approval the review passes on to you reads as working).
+            if working, !f.autoReview, let h = hooked[f.meta.id], h.state == "needsYou",
                h.writtenAt >= (f.turn?.at ?? .distantPast).addingTimeInterval(-1) {
                 s = LiveSession(id: s.id, pid: s.pid, name: s.name, cwd: s.cwd, status: "waiting", since: h.writtenAt,
                                 entrypoint: s.entrypoint, root: s.root, waitingFor: "permission prompt")

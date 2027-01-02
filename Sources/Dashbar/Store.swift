@@ -147,7 +147,7 @@ final class Store: ObservableObject {
     /// A log or session format Dashbar can no longer read. Shown instead of quietly reporting nothing.
     var formatWarning: String? {
         claude.warning ?? codex.warning ?? sessionsWarning ?? codexSessionsWarning ?? subagentsWarning ?? google.warning ?? googleWarning ?? opencode.warning
-            ?? copilot.summary.warning
+            ?? copilot.summary.warning ?? codex.gap   // last: it can stand for weeks, and mustn't hide the others
     }
 
     /// Which tools show (Settings → Integrations → Show in Dashbar). Hidden tools' readings never reach the store.
@@ -1342,6 +1342,7 @@ final class Worker: @unchecked Sendable {
         if found.count <= 1 { return found.first?.summary ?? .empty }
         var s = UsageBook.merged(found.map(\.book)).summary(found: true)
         s.warning = found.compactMap(\.summary.warning).first
+        s.gap = found.compactMap(\.summary.gap).first
         // Still scanning while any account is, final only from the latest point any of them has reached.
         s.scanning = found.contains { $0.summary.scanning }
         s.finalSince = s.scanning ? found.compactMap(\.summary.finalSince).max() : nil
