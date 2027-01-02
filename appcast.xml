@@ -3,6 +3,18 @@
     <channel>
         <title>Dashbar</title>
         <item>
+            <title>0.19.3</title>
+            <pubDate>Sat, 02 Jan 2027 15:46:07 +0000</pubDate>
+            <sparkle:version>386</sparkle:version>
+            <sparkle:shortVersionString>0.19.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[- Two Codex sessions in the same folder now each say when they started ("Codex, started 14:02"), so you can tell which one needs you.
+- Clicking one of them brings forward its own tab in Terminal, iTerm2 or Ghostty. Before, it could be the other one's. When Dashbar can't be sure which tab a session is in, such as after `/new`, it brings the terminal forward and picks no tab.
+- Codex's background updater is no longer mistaken for a terminal, which could leave a Codex session with no tab to go back to.
+]]></description>
+            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.19.3/Dashbar-0.19.3.dmg" length="13467243" type="application/octet-stream" sparkle:edSignature="aEsfAJj12jc29Xz0p8638A2nwmXvcRbkjEFdPqOMt3RXrv3pH44rzXGUdKy/rLPbULG+3B1ZL95d9dtmvTfkAg=="/>
+        </item>
+        <item>
             <title>0.19.2</title>
             <pubDate>Sat, 02 Jan 2027 12:52:11 +0000</pubDate>
             <sparkle:version>384</sparkle:version>
@@ -24,24 +36,6 @@
             <description sparkle:format="markdown"><![CDATA[- Google's usage now goes by the same name as its plan limits. If you use Antigravity and still have old Gemini CLI logs, the Usage tab called the same tool "Antigravity" in one place and "Gemini CLI" in another. It now says "Antigravity", or "Antigravity · Gemini CLI" if the last 30 days have usage and you have both.
 ]]></description>
             <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.19.1/Dashbar-0.19.1.dmg" length="13412623" type="application/octet-stream" sparkle:edSignature="W+aQdKmmEGk0Kp1NzEkBo39RBWg1QPmQIiFiE+ONSfmNbfaLbWehkK34X+osWmHP2T3N2xptkjXAcJctZAl7Dw=="/>
-        </item>
-        <item>
-            <title>0.19.0</title>
-            <pubDate>Thu, 31 Dec 2026 22:53:22 +0000</pubDate>
-            <sparkle:version>379</sparkle:version>
-            <sparkle:shortVersionString>0.19.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[- Dashbar is much calmer to look at. Every tab in the panel, and every page in the window, opens with one sentence and one large figure, then one line per thing. Details show when you point at a line, move to it with the keyboard or open it.
-- Plan limits are now bars: solid for what you've used, faint for where it's heading by the reset. One that would run out first turns amber and says when. Click a limit for its chart, the forecast in words and, for weekly limits, today's share.
-- The panel's Usage tab lists every plan limit, the closest to running out first, then each tool's tokens. Click a tool for its models, estimated cost and sessions. The hourly chart and the in, out and cache figures are on the window's Usage page.
-- Servers and Clean-up are each one list, largest first. In Clean-up, the bar for moving folders to the Trash appears once you tick something.
-- The window's Overview lists workspaces by what needs you first. Point at one for its agent, context, CPU and memory, or right-click it for its quick actions. A context window that is filling up always shows. The table and the "Today" figures are gone, along with Today's setting.
-- A workspace's page starts with what its agent is doing and for how long. Finished subagents and the list of processes open with a click.
-- History says how close you came to each limit in one line, and shows 7 or 30 days on one chart. Click a day for its own figures, or open the table of every day.
-- Every keyboard shortcut still works. They're now in the tooltips and the docs instead of along the bottom of the panel. Permission prompts are answered exactly as before.
-- Lighter in the background: a closed panel or window no longer keeps its clocks running, and the menu bar icon sweeps every 15 seconds while agents work instead of every 5.
-]]></description>
-            <enclosure url="https://github.com/stevenmckinnon/dashbar/releases/download/v0.19.0/Dashbar-0.19.0.dmg" length="13410693" type="application/octet-stream" sparkle:edSignature="FQi0DQNyWTj+Wopm0haCQNNjSPuNeocXfBsF8wIbvB1zspaI2dUz+ueEb1y/b5hM0Wt1TDrhMPd+M0BWaGk0Aw=="/>
         </item>
     </channel>
 </rss>
